@@ -288,6 +288,20 @@ mod tests {
     use super::separate_wake;
     use crate::model_hashes::PIPER_REV;
 
+    /// A real download over HTTPS, checked against its pinned SHA-256: for
+    /// changes to the TLS stack. `cargo test -p fsc-core -- --ignored real_download`
+    #[test]
+    #[ignore]
+    fn real_download() {
+        let dir = std::env::temp_dir().join(format!("fsc-download-test-{}", std::process::id()));
+        let [_, mut config] = super::voice_files("en_GB-alan-medium");
+        config.path = dir.join(config.path.file_name().unwrap());
+        assert!(config.sha256().is_some());
+        super::download(&config, |_, _| {}).unwrap();
+        assert!(config.path.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn wake_model_only_when_smaller() {
         assert!(separate_wake("small-q8_0", "large-v3-turbo-q5_0"));
