@@ -288,8 +288,9 @@ pub fn ensure_home(home: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(home)?;
     let persona = home.join("persona.md");
     let stale = || {
-        std::fs::read(&persona).is_ok_and(|text| {
-            let hash: String = Sha256::digest(&text).iter().map(|b| format!("{b:02x}")).collect();
+        std::fs::read_to_string(&persona).is_ok_and(|text| {
+            // Compared with LF line ends: a Windows checkout or editor may use CRLF.
+            let hash: String = Sha256::digest(text.replace("\r\n", "\n")).iter().map(|b| format!("{b:02x}")).collect();
             OLD_PERSONAS.contains(&hash.as_str())
         })
     };
@@ -950,6 +951,10 @@ mod tests {
         );
         std::fs::create_dir_all(&home).unwrap();
         std::fs::write(&file, &old).unwrap();
+        ensure_home(&home).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), PERSONA);
+        // The same with CRLF line ends.
+        std::fs::write(&file, old.replace("\r\n", "\n").replace('\n', "\r\n")).unwrap();
         ensure_home(&home).unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), PERSONA);
         let edited = format!("{old}\nCall me Captain.\n");
