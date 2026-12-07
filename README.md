@@ -495,6 +495,10 @@ If the update notes ask for new speech models, run `fsc fetch-models`. Version 0
 adds a small model for the wake phrase (about 250 MB); until you fetch it, the wake phrase
 is heard by the full model, more slowly.
 
+Version 0.11.0 adds `fsc setup-keys` and `fsc autostart on`. If you pasted the Hyprland
+lines from an earlier version, they keep working (with Super+A). To use the commands
+instead, take those lines out of your config first: both commands stop if they find them.
+
 ---
 
 To build from source, run `cd packaging/arch && makepkg -si`. For working on the code, see
