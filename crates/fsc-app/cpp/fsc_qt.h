@@ -11,6 +11,11 @@
 #include <QtGui/QIcon>
 #include <QtGui/QWindow>
 
+#ifdef __linux__
+#include <cstring>
+#include <wayland-client.h>
+#endif
+
 #ifdef __APPLE__
 #include <CoreGraphics/CGGeometry.h>
 #include <objc/message.h>
@@ -40,6 +45,34 @@ inline void set_margins(QObject* layer_window, int left, int top, int right, int
 inline void quit_app()
 {
     QCoreApplication::exit(0);
+}
+
+// Whether the Wayland compositor offers wlr-layer-shell, which the layer
+// popup needs (GNOME's doesn't). Asked over a short connection of its own.
+// Elsewhere: false.
+inline bool has_layer_shell()
+{
+#ifdef __linux__
+    wl_display* display = wl_display_connect(nullptr);
+    if (!display)
+        return false;
+    bool found = false;
+    static const wl_registry_listener listener = {
+        [](void* data, wl_registry*, uint32_t, const char* interface, uint32_t) {
+            if (std::strcmp(interface, "zwlr_layer_shell_v1") == 0)
+                *static_cast<bool*>(data) = true;
+        },
+        [](void*, wl_registry*, uint32_t) {},
+    };
+    wl_registry* registry = wl_display_get_registry(display);
+    wl_registry_add_listener(registry, &listener, &found);
+    wl_display_roundtrip(display);
+    wl_registry_destroy(registry);
+    wl_display_disconnect(display);
+    return found;
+#else
+    return false;
+#endif
 }
 
 // The window icon, from the installed icon theme.

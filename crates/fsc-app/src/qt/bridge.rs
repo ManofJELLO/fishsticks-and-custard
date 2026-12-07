@@ -35,6 +35,11 @@ pub mod qobject {
         #[namespace = "fsc"]
         fn quit_app();
 
+        /// Linux: the compositor offers wlr-layer-shell (the layer popup's
+        /// protocol). False elsewhere.
+        #[namespace = "fsc"]
+        fn has_layer_shell() -> bool;
+
         /// macOS: the popup floats on every Space and over full-screen apps;
         /// with `activate`, fscd becomes the active app; with `glass`, the
         /// system's glass is behind it. Nothing elsewhere.

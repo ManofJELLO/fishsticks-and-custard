@@ -138,7 +138,12 @@ fn run() -> Result<()> {
     #[cfg(target_os = "macos")]
     eprintln!("fsc: {path_note}");
 
-    let cfg = Config::load()?;
+    let mut cfg = Config::load()?;
+    // GNOME has no layer shell: the popup is a window there.
+    if cfg.ui.surface == Surface::Layer && cfg!(target_os = "linux") && !offscreen() && !qt::bridge::qobject::has_layer_shell() {
+        eprintln!("fsc: this desktop has no layer shell, so the popup is a window (ui.surface = \"layer\" needs one)");
+        cfg.ui.surface = Surface::Window;
+    }
     #[cfg(not(target_os = "linux"))]
     let keys = cfg.keys.clone();
     // A hex colour in the config pins the accent; otherwise follow the desktop.
