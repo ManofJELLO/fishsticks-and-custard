@@ -32,14 +32,18 @@ pub fn wake_language(phrase: &str, language: &str) -> String {
     }
 }
 
-/// Biases whisper toward the wake phrase's spelling (and the desktop's
-/// names). English only: in another language whisper treats a prompt as
+/// Biases whisper toward the wake phrase's spelling (and the names of the
+/// system and desktop it runs on). English only: in another language whisper treats a prompt as
 /// already said, dropping the phrase from what it hears, and reads it into
 /// short answers ("Ja." heard as "Arch Linux, Hyprland."). Tested with real
 /// models; the wake matcher's fuzziness covers the spelling instead.
 fn prompt_for(language: &str, phrase: &str) -> String {
     if language == "en" {
-        format!("Talking to my desktop assistant, {}, on Arch Linux and Hyprland.", crate::wake::spelling(phrase))
+        format!(
+            "Talking to my desktop assistant, {}, on {}.",
+            crate::wake::spelling(phrase),
+            fsc_core::system::spoken_names()
+        )
     } else {
         String::new()
     }

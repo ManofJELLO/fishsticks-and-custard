@@ -1,5 +1,5 @@
-//! What computer fscd is running on, in words: for the agent's prompt and
-//! the log. Found out once, at first use, from the system itself, so it is
+//! What computer fscd is running on, in words: for the agent's prompt,
+//! speech recognition's hint and the log. Found out once, at first use, from the system itself, so it is
 //! right on any Linux distribution and desktop, on macOS and on Windows.
 
 use std::sync::OnceLock;
@@ -16,18 +16,42 @@ pub fn describe() -> &'static str {
     })
 }
 
+/// The names someone would say: "Arch Linux and Hyprland", "Ubuntu and
+/// GNOME", "macOS". For speech recognition, so it spells them right.
+pub fn spoken_names() -> &'static str {
+    static ONCE: OnceLock<String> = OnceLock::new();
+    ONCE.get_or_init(|| {
+        let os = if cfg!(target_os = "linux") {
+            os_release().and_then(|t| os_release_field(&t, "NAME")).unwrap_or_else(|| "Linux".into())
+        } else if cfg!(target_os = "macos") {
+            "macOS".into()
+        } else if cfg!(windows) {
+            "Windows".into()
+        } else {
+            std::env::consts::OS.into()
+        };
+        match desktop_name(env("XDG_CURRENT_DESKTOP").as_deref()) {
+            Some(desktop) if !cfg!(any(target_os = "macos", windows)) => format!("{os} and {desktop}"),
+            _ => os,
+        }
+    })
+}
+
+/// os-release(5): /etc first, /usr/lib as the fallback.
+fn os_release() -> Option<String> {
+    ["/etc/os-release", "/usr/lib/os-release"].iter().find_map(|f| std::fs::read_to_string(f).ok())
+}
+
+fn env(key: &str) -> Option<String> {
+    std::env::var(key).ok().filter(|v| !v.trim().is_empty())
+}
+
 /// The operating system's own name for itself, with its version where the
 /// system offers one.
 fn os_name() -> String {
     #[cfg(target_os = "linux")]
     {
-        // os-release(5): /etc first, /usr/lib as the fallback.
-        for file in ["/etc/os-release", "/usr/lib/os-release"] {
-            if let Some(name) = std::fs::read_to_string(file).ok().and_then(|s| os_release_name(&s)) {
-                return name;
-            }
-        }
-        "Linux".into()
+        os_release().and_then(|t| os_release_name(&t)).unwrap_or_else(|| "Linux".into())
     }
     #[cfg(target_os = "macos")]
     {
@@ -57,14 +81,22 @@ fn os_name() -> String {
 /// PRETTY_NAME, or NAME, from an os-release file.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn os_release_name(text: &str) -> Option<String> {
-    let field = |key: &str| {
-        text.lines().find_map(|line| {
-            let value = line.trim().strip_prefix(key)?.strip_prefix('=')?.trim();
-            let value = value.trim_matches(|c| c == '"' || c == '\'').trim();
-            (!value.is_empty()).then(|| value.to_string())
-        })
-    };
-    field("PRETTY_NAME").or_else(|| field("NAME"))
+    os_release_field(text, "PRETTY_NAME").or_else(|| os_release_field(text, "NAME"))
+}
+
+fn os_release_field(text: &str, key: &str) -> Option<String> {
+    text.lines().find_map(|line| {
+        let value = line.trim().strip_prefix(key)?.strip_prefix('=')?.trim();
+        let value = value.trim_matches(|c| c == '"' || c == '\'').trim();
+        (!value.is_empty()).then(|| value.to_string())
+    })
+}
+
+/// XDG_CURRENT_DESKTOP is a list, most specific first ("ubuntu:GNOME"); the
+/// last entry is the desktop people know it by. "X-Cinnamon" is Cinnamon.
+fn desktop_name(list: Option<&str>) -> Option<String> {
+    let name = list?.split(':').map(str::trim).rfind(|n| !n.is_empty())?;
+    Some(name.strip_prefix("X-").filter(|n| !n.is_empty()).unwrap_or(name).to_string())
 }
 
 /// The desktop and display server on Linux and the BSDs ("GNOME desktop on
@@ -74,21 +106,16 @@ fn desktop() -> Option<String> {
     if cfg!(any(target_os = "macos", windows)) {
         return None;
     }
-    let var = |key: &str| std::env::var(key).ok().filter(|v| !v.trim().is_empty());
-    let name = var("XDG_CURRENT_DESKTOP")
-        .or_else(|| var("XDG_SESSION_DESKTOP"))
-        .or_else(|| var("DESKTOP_SESSION"));
-    let session = var("XDG_SESSION_TYPE")
+    let name = env("XDG_CURRENT_DESKTOP").or_else(|| env("XDG_SESSION_DESKTOP")).or_else(|| env("DESKTOP_SESSION"));
+    let session = env("XDG_SESSION_TYPE")
         .filter(|t| t != "tty" && t != "unspecified")
-        .or_else(|| var("WAYLAND_DISPLAY").map(|_| "wayland".into()))
-        .or_else(|| var("DISPLAY").map(|_| "x11".into()));
+        .or_else(|| env("WAYLAND_DISPLAY").map(|_| "wayland".into()))
+        .or_else(|| env("DISPLAY").map(|_| "x11".into()));
     desktop_words(name.as_deref(), session.as_deref())
 }
 
 fn desktop_words(name: Option<&str>, session: Option<&str>) -> Option<String> {
-    // XDG_CURRENT_DESKTOP is a list, most specific first ("ubuntu:GNOME").
-    // The last entry is the desktop people know it by.
-    let name = name.and_then(|n| n.split(':').map(str::trim).rfind(|n| !n.is_empty()));
+    let name = desktop_name(name);
     let session = session.map(|s| match s.to_ascii_lowercase().as_str() {
         "wayland" => "Wayland".to_string(),
         "x11" => "X11".to_string(),
@@ -117,6 +144,7 @@ mod tests {
         // PRETTY_NAME_EXTRA isn't PRETTY_NAME; an empty value is no value.
         assert_eq!(os_release_name("PRETTY_NAME_EXTRA=x\nPRETTY_NAME=\"\"\nNAME=Void\n").as_deref(), Some("Void"));
         assert_eq!(os_release_name("ID=x\n"), None);
+        assert_eq!(os_release_field(ubuntu, "NAME").as_deref(), Some("Ubuntu"));
     }
 
     #[test]
@@ -126,6 +154,7 @@ mod tests {
         assert_eq!(desktop_words(Some("KDE"), None).as_deref(), Some("KDE desktop"));
         assert_eq!(desktop_words(None, Some("wayland")).as_deref(), Some("Wayland"));
         assert_eq!(desktop_words(Some(":"), None), None);
+        assert_eq!(desktop_words(Some("X-Cinnamon"), Some("x11")).as_deref(), Some("Cinnamon desktop on X11"));
         assert_eq!(desktop_words(None, None), None);
     }
 
