@@ -27,8 +27,17 @@ use crate::permission::{Answer, PermissionAsk};
 
 pub use claude::pretty_tool;
 
-/// The persona seeded into the assistant's home as `persona.md`.
+/// The persona seeded into the assistant's home as `persona.md`. It names
+/// no system: [`session_prompt`] adds the one fscd is running on.
 const PERSONA: &str = include_str!("../../../../voice-home/persona.md");
+
+/// SHA-256 of personas this app used to seed, which told the agent it was on
+/// "Arch Linux + Hyprland" whatever the system. One still unedited is
+/// replaced with today's; an edited one is the user's and is left alone.
+const OLD_PERSONAS: [&str; 2] = [
+    "c3425f7accda69bdf6b5f536a19d47c0a3bb352f6a3c28a058c0562ec50abb46",
+    "7cc2d7373f4243ffd29ee3892b30c5d8eea86f056bb0d89c95cba7b7acf48fc3",
+];
 
 #[derive(Debug, Clone)]
 pub enum AgentEvent {
@@ -273,20 +282,33 @@ pub(crate) trait Conn: Send {
 }
 
 /// Create the assistant's working directory with the default persona.
-/// An existing persona is never overwritten.
+/// A persona the user may have edited is never overwritten.
 pub fn ensure_home(home: &Path) -> std::io::Result<()> {
+    use sha2::{Digest, Sha256};
     std::fs::create_dir_all(home)?;
     let persona = home.join("persona.md");
-    if !persona.exists() {
+    let stale = || {
+        std::fs::read(&persona).is_ok_and(|text| {
+            let hash: String = Sha256::digest(&text).iter().map(|b| format!("{b:02x}")).collect();
+            OLD_PERSONAS.contains(&hash.as_str())
+        })
+    };
+    if !persona.exists() || stale() {
         std::fs::write(persona, PERSONA)?;
     }
     Ok(())
 }
 
-/// persona.md plus remembered facts (and the user's language, when it isn't
-/// English), fresh for each session.
+/// persona.md, the system it runs on, and remembered facts (and the user's
+/// language, when it isn't English), fresh for each session.
 fn session_prompt(home: &Path, memory: bool) -> String {
     let persona = std::fs::read_to_string(home.join("persona.md")).unwrap_or_else(|_| PERSONA.to_string());
+    let persona = format!(
+        "{}\n\n## This computer\n\nYou are running on {}. Use commands, paths and app names that suit it, \
+and check before assuming a program is installed.\n",
+        persona.trim_end(),
+        crate::system::describe()
+    );
     let persona = match LANGUAGE.lock().unwrap_or_else(|e| e.into_inner()).as_deref() {
         Some(note) => format!("{}\n\n## Language\n\n{note}\n", persona.trim_end()),
         None => persona,
@@ -914,6 +936,31 @@ pub fn pretty_model(model: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_default_persona_is_replaced_edited_kept() {
+        let home = std::env::temp_dir().join(format!("fsc-persona-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let file = home.join("persona.md");
+        // The persona seeded up to 0.10.0: today's, but for its first line.
+        let old = PERSONA.replacen(
+            PERSONA.lines().next().unwrap(),
+            "You are \"Fishsticks and Custard\", a voice-first desktop assistant running on the user's Arch Linux + Hyprland desktop. The user summons you with the wake phrase, a hotkey, or a tray icon.",
+            1,
+        );
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(&file, &old).unwrap();
+        ensure_home(&home).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), PERSONA);
+        let edited = format!("{old}\nCall me Captain.\n");
+        std::fs::write(&file, &edited).unwrap();
+        ensure_home(&home).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), edited);
+        assert!(!PERSONA.contains("Arch") && !PERSONA.contains("Hyprland"));
+        let prompt = session_prompt(&home, false);
+        assert!(prompt.contains("## This computer") && prompt.contains(crate::system::describe()));
+        std::fs::remove_dir_all(&home).unwrap();
+    }
 
     #[test]
     fn model_names() {

@@ -363,7 +363,10 @@ mic) for listening: choose it in the tray's **Microphone** menu.
   No audio is sent anywhere.
 - **The wake phrase:** it listens locally and sends nothing until it hears the phrase.
 - **What is sent:** the text of your questions goes to the agent you chose, and through
-  it to that company, just as if you typed it into that agent yourself.
+  it to that company, just as if you typed it into that agent yourself. So that its
+  answers suit your computer, the agent is also told your system's name, its processor
+  type and your desktop (for example "Fedora Linux 41 (x86_64), GNOME desktop on
+  Wayland"). The log shows exactly what it is told, on its `system:` line.
 - **Your memory file:** kept on your computer. You can read, edit or delete it.
 - **Speech models:** downloaded from fixed versions on Hugging Face and GitHub, and each
   file is checked against a fingerprint (SHA-256) built into the app before it's used.
@@ -404,7 +407,8 @@ sets them) and your desktop's light or dark mode. On a Mac it sits on the system
 and follows its light or dark mode.
 
 **Personality:** how the assistant talks is described in `persona.md` in the assistant's
-home. Edit it and press **Ctrl+N** to start a conversation with the change.
+home. Edit it and press **Ctrl+N** to start a conversation with the change. Leave out
+which system you're on: the app adds that itself each time.
 
 **What Claude may do without asking:** your **ALWAYS** answers are saved in
 `.claude/settings.local.json` in the assistant's home. Remove an entry from its `allow`

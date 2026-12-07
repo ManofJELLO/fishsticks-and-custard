@@ -130,6 +130,7 @@ fn open() -> std::io::Result<PathBuf> {
         drain();
     }));
     eprintln!("fscd {} started {}", env!("CARGO_PKG_VERSION"), now("%Y-%m-%d %H:%M:%S %:z"));
+    eprintln!("system: {}", fsc_core::system::describe());
     Ok(path)
 }
 
