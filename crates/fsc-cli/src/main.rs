@@ -3,6 +3,7 @@ use fsc_core::ipc::{self, Command};
 use std::process::ExitCode;
 
 mod fetch;
+mod setup_keys;
 
 /// Control the Fishsticks & Custard assistant daemon (fscd).
 #[derive(Parser)]
@@ -99,6 +100,23 @@ enum Cmd {
     },
     /// Quit the daemon
     Quit,
+    /// Bind the keys in [keys] (type, hold to talk) in this desktop's shortcuts:
+    /// Hyprland, GNOME, KDE Plasma, COSMIC, Sway or niri. Shows the changes
+    /// and asks first.
+    SetupKeys {
+        /// The desktop, if it can't be told: hyprland, gnome, kde, cosmic, sway or niri
+        #[arg(long)]
+        desktop: Option<String>,
+        /// Take the keys back out
+        #[arg(long)]
+        remove: bool,
+        /// Don't ask before changing anything
+        #[arg(long, short)]
+        yes: bool,
+        /// Bind them even where the desktop already uses those keys
+        #[arg(long)]
+        force: bool,
+    },
     /// Download any missing speech models (whisper, silero VAD, piper voice)
     FetchModels {
         /// Print the default models' URLs instead (for the release check)
@@ -126,6 +144,9 @@ fn main() -> ExitCode {
     let cmd = match Cli::parse().cmd {
         Cmd::FetchModels { urls: true } => return fetch::print_default_urls(),
         Cmd::FetchModels { urls: false } => return fetch::run(),
+        Cmd::SetupKeys { desktop, remove, yes, force } => {
+            return setup_keys::run(setup_keys::Args { desktop, remove, yes, force });
+        }
         Cmd::Toggle => Command::Toggle,
         Cmd::Show => Command::Show,
         Cmd::Hide => Command::Hide,

@@ -19,8 +19,8 @@ pub struct Config {
     pub keys: KeysConfig,
 }
 
-/// Global keys fscd binds itself: on macOS and Windows. (On Linux the
-/// compositor binds them, e.g. Hyprland's `bind`s running `fsc type`.)
+/// The global keys. On macOS and Windows fscd binds them itself; on Linux
+/// the desktop does, and `fsc setup-keys` writes them into its shortcuts.
 /// Written like "alt+a", "option+shift+a", "ctrl+alt+space"; empty for none.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default)]

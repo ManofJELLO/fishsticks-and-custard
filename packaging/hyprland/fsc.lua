@@ -1,4 +1,8 @@
 -- Fishsticks & Custard: paste into ~/.config/hypr/hyprland.lua
+--
+-- Or let `fsc setup-keys` do it: it writes the keys from [keys] in fsc's
+-- settings (Alt+A, Alt+Shift+A) and the window rule into
+-- ~/.config/hypr/fsc-keys.lua, and loads that from hyprland.lua.
 
 -- Window mode (ui.surface = "window", the default) -----------------------
 -- The popup is a normal window with class dev.fsc.FishsticksAndCustard, so
