@@ -668,6 +668,13 @@ fn apply(changes: &[Change]) -> Result<()> {
     Ok(())
 }
 
+/// `base` joined with `rel`'s parts one by one, so the path is spelled with
+/// the platform's separator throughout: lines written into configs and
+/// lines looked for when taking them out must match exactly.
+fn under(base: &Path, rel: &str) -> PathBuf {
+    rel.split('/').fold(base.to_path_buf(), |path, part| path.join(part))
+}
+
 /// The line marking a config fsc copied from the desktop's default.
 fn copied_marker(path: &Path, seed: &Path) -> String {
     let comment = if path.extension().is_some_and(|e| e == "kdl") { "//" } else { "#" };
@@ -725,12 +732,12 @@ fn removal(desktop: Desktop, env: &Env) -> Result<Plan> {
     let mut plan = Plan::default();
     match desktop {
         Desktop::Hyprland => {
-            let file = env.config.join("hypr/fsc-keys.lua");
-            plan.changes.push(Change::RemoveLine { path: env.config.join("hypr/hyprland.lua"), line: hyprland_include(&file) });
+            let file = under(&env.config, "hypr/fsc-keys.lua");
+            plan.changes.push(Change::RemoveLine { path: under(&env.config, "hypr/hyprland.lua"), line: hyprland_include(&file) });
             plan.changes.push(Change::Remove { path: file });
         }
         Desktop::Sway => {
-            let file = env.config.join("sway/fsc-keys");
+            let file = under(&env.config, "sway/fsc-keys");
             if let Some(main) = sway_config(env) {
                 plan.changes.push(Change::RemoveLine { path: main.clone(), line: sway_include(&file) });
                 if let Some(original) = sway_default() {
@@ -926,7 +933,7 @@ fn hyprlang(k: &Combo) -> String {
 // --- Sway
 
 fn sway_config(env: &Env) -> Option<PathBuf> {
-    [env.config.join("sway/config"), env.home.join(".sway/config")].into_iter().find(|p| p.exists())
+    [under(&env.config, "sway/config"), under(&env.home, ".sway/config")].into_iter().find(|p| p.exists())
 }
 
 /// The config Sway uses when the user has none.
@@ -939,12 +946,12 @@ fn sway_include(file: &Path) -> String {
 }
 
 fn sway(env: &Env, keys: &Keys) -> Result<Plan> {
-    let file = env.config.join("sway/fsc-keys");
+    let file = under(&env.config, "sway/fsc-keys");
     let (main, seed) = match sway_config(env) {
         Some(main) => (main, None),
         None => {
             let seed = sway_default().context("no Sway config found (~/.config/sway/config or /etc/sway/config)")?;
-            (env.config.join("sway/config"), Some(seed))
+            (under(&env.config, "sway/config"), Some(seed))
         }
     };
     let mut plan = Plan::default();
@@ -1023,7 +1030,7 @@ fn kdl_string(s: &str) -> String {
 
 /// The config niri writes when it first starts.
 fn niri_default(env: &Env) -> Option<PathBuf> {
-    env.data_dirs.iter().map(|d| d.join("doc/niri/default-config.kdl")).find(|p| p.exists())
+    env.data_dirs.iter().map(|d| under(d, "doc/niri/default-config.kdl")).find(|p| p.exists())
 }
 
 /// niri's config: $NIRI_CONFIG, else ~/.config/niri/config.kdl.
@@ -1031,7 +1038,7 @@ fn niri_config(env: &Env) -> PathBuf {
     std::env::var_os("NIRI_CONFIG")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| env.config.join("niri/config.kdl"))
+        .unwrap_or_else(|| under(&env.config, "niri/config.kdl"))
 }
 
 fn niri(env: &Env, keys: &Keys) -> Result<Plan> {
@@ -1215,7 +1222,7 @@ fn gnome(env: &Env, keys: &Keys) -> Result<Plan> {
 // --- KDE Plasma
 
 fn kde_file(env: &Env, name: &str) -> PathBuf {
-    env.data.join(format!("applications/dev.fsc.keys.{name}.desktop"))
+    under(&env.data, &format!("applications/dev.fsc.keys.{name}.desktop"))
 }
 
 fn kde(env: &Env, keys: &Keys) -> Result<Plan> {
@@ -1279,11 +1286,11 @@ fn kde(env: &Env, keys: &Keys) -> Result<Plan> {
 // --- COSMIC
 
 fn cosmic_shortcuts(env: &Env) -> PathBuf {
-    env.config.join("cosmic/com.system76.CosmicSettings.Shortcuts/v1/custom")
+    under(&env.config, "cosmic/com.system76.CosmicSettings.Shortcuts/v1/custom")
 }
 
 fn cosmic_rules(env: &Env) -> PathBuf {
-    env.config.join("cosmic/com.system76.CosmicSettings.WindowRules/v1/tiling_exception_custom")
+    under(&env.config, "cosmic/com.system76.CosmicSettings.WindowRules/v1/tiling_exception_custom")
 }
 
 /// One of our entries: a shortcut that runs fsc, or the rule for its window.
@@ -1313,7 +1320,7 @@ fn cosmic(env: &Env, keys: &Keys) -> Result<Plan> {
     let mut sources: Vec<(PathBuf, Vec<String>)> = env
         .data_dirs
         .iter()
-        .map(|d| d.join("cosmic/com.system76.CosmicSettings.Shortcuts/v1/defaults"))
+        .map(|d| under(d, "cosmic/com.system76.CosmicSettings.Shortcuts/v1/defaults"))
         .filter_map(|p| Some((p.clone(), ron_entries(&std::fs::read_to_string(&p).ok()?, '{', '}')?)))
         .collect();
     sources.push((custom_path.clone(), custom.clone()));
@@ -1378,7 +1385,7 @@ fn starts_fscd(line: &str) -> bool {
 }
 
 fn xdg_autostart_file(env: &Env) -> PathBuf {
-    env.config.join(format!("autostart/{APP_ID}.desktop"))
+    under(&env.config, &format!("autostart/{APP_ID}.desktop"))
 }
 
 /// What starts fscd already, besides our own files: `main`'s lines, and for
@@ -1433,12 +1440,12 @@ fn autostart_on(desktop: Desktop, env: &Env) -> Result<Plan> {
             });
         }
         Desktop::Hyprland => {
-            let main = env.config.join("hypr/hyprland.lua");
+            let main = under(&env.config, "hypr/hyprland.lua");
             if !main.exists() {
                 bail!("no Hyprland Lua config at {}: add hl.exec_cmd(\"fscd\") to your startup yourself", env.show(&main));
             }
             plan.clashes = fscd_starters(env, Some(&main), false);
-            let file = env.config.join("hypr/fsc-autostart.lua");
+            let file = under(&env.config, "hypr/fsc-autostart.lua");
             plan.changes.push(Change::Write {
                 path: file.clone(),
                 text: format!(
@@ -1450,10 +1457,10 @@ fn autostart_on(desktop: Desktop, env: &Env) -> Result<Plan> {
             plan.changes.push(Change::AddLine { path: main, line: hyprland_include(&file), seed: None });
         }
         Desktop::Sway => {
-            let file = env.config.join("sway/fsc-autostart");
+            let file = under(&env.config, "sway/fsc-autostart");
             let (main, seed) = match sway_config(env) {
                 Some(main) => (main, None),
-                None => (env.config.join("sway/config"), Some(sway_default().context("no Sway config found")?)),
+                None => (under(&env.config, "sway/config"), Some(sway_default().context("no Sway config found")?)),
             };
             plan.clashes = fscd_starters(env, Some(seed.as_deref().unwrap_or(&main)), false);
             plan.changes.push(Change::Write {
@@ -1500,12 +1507,12 @@ fn autostart_off(desktop: Desktop, env: &Env) -> Result<Plan> {
     match desktop {
         Desktop::Gnome | Desktop::Kde | Desktop::Cosmic => plan.changes.push(Change::Remove { path: xdg_autostart_file(env) }),
         Desktop::Hyprland => {
-            let file = env.config.join("hypr/fsc-autostart.lua");
-            plan.changes.push(Change::RemoveLine { path: env.config.join("hypr/hyprland.lua"), line: hyprland_include(&file) });
+            let file = under(&env.config, "hypr/fsc-autostart.lua");
+            plan.changes.push(Change::RemoveLine { path: under(&env.config, "hypr/hyprland.lua"), line: hyprland_include(&file) });
             plan.changes.push(Change::Remove { path: file });
         }
         Desktop::Sway => {
-            let file = env.config.join("sway/fsc-autostart");
+            let file = under(&env.config, "sway/fsc-autostart");
             if let Some(main) = sway_config(env) {
                 plan.changes.push(Change::RemoveLine { path: main.clone(), line: sway_include(&file) });
                 if let Some(original) = sway_default() {
