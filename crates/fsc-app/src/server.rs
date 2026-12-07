@@ -1,4 +1,4 @@
-//! Control server used by the `fsc` CLI (and Hyprland binds), over the
+//! Control server used by the `fsc` CLI (and desktop shortcuts), over the
 //! platform's local IPC (`fsc_core::ipc::Listener`).
 
 use anyhow::Result;

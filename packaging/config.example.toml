@@ -36,7 +36,7 @@ setting_sources = "project,local"   # the assistant's own settings (+ your "alwa
 extra_args = []
 
 [ui]
-surface = "window"            # "window" (Hyprland rules decorate/place it), "layer" (edge/corner popup), "headless" (voice + tray only)
+surface = "window"            # "window" (your desktop places/decorates it), "layer" (edge/corner popup; not on GNOME), "headless" (voice + tray only)
 # Layer mode only:
 anchor = "top"                # top, top-left, top-right, bottom, bottom-left, bottom-right, left, right, center
 margin = 80                   # px from the top/bottom edge it's pinned to (added below Waybar)

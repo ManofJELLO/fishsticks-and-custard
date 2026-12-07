@@ -6,8 +6,10 @@ post_install() {
     2. Download the speech models (~900 MB, with a voice for your desktop's
        language):                                 fsc fetch-models
        and check them:                            fscd --self-test
-    3. Add the Hyprland lines from /usr/share/fishsticks-and-custard/hyprland/fsc.lua
-       to your config, including `hl.exec_cmd("fscd")` in your startup block.
+    3. Bind the keys (Alt+A to type, Alt+Shift+A to talk) in your desktop's
+       shortcuts, and start it at login (each asks first):
+                                                  fsc setup-keys
+                                                  fsc autostart on
     4. Optional settings: /usr/share/fishsticks-and-custard/config.example.toml
        -> ~/.config/fsc/config.toml
 MSG

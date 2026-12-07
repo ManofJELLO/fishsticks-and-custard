@@ -7,7 +7,7 @@
 pkgname=fishsticks-and-custard
 pkgver=0.10.1
 pkgrel=1
-pkgdesc="Voice desktop assistant for Hyprland on Claude, Codex, Antigravity or OpenCode (wake word, push-to-talk, tray)"
+pkgdesc="Voice desktop assistant for Wayland desktops on Claude, Codex, Antigravity or OpenCode (wake word, push-to-talk, tray)"
 arch=(x86_64)
 url="https://github.com/ManofJELLO/fishsticks-and-custard"
 license=(MIT)
@@ -19,7 +19,6 @@ depends=(
 makedepends=(git cargo clang cmake vulkan-headers shaderc)
 optdepends=(
   'vulkan-driver: speech recognition on the GPU (vulkan-radeon, vulkan-intel, nvidia-utils or vulkan-nouveau); without it, the CPU'
-  'hyprland: the compositor this is designed for (any wlroots-style layer-shell compositor works)'
   'noto-fonts-cjk: Chinese and Korean text in the popup'
   'noto-fonts: Hindi (Devanagari) text in the popup'
   'libnotify: desktop notifications when a reply finishes while the popup is hidden'

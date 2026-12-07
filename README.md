@@ -1,6 +1,7 @@
 # Fishsticks & Custard
 
-A voice assistant for your Mac or your Hyprland desktop. Say *"fishsticks and custard"*,
+A voice assistant for your Mac or your Linux desktop (GNOME, KDE Plasma, COSMIC, Hyprland,
+Sway or niri). Say *"fishsticks and custard"*,
 press a key or click its icon in the menu bar or tray, then ask it something. It answers in
 a small popup and, if you spoke, reads the reply aloud.
 
@@ -27,6 +28,7 @@ a small popup and, if you spoke, reads the reply aloud.
 - [When it asks first](#when-it-asks-first)
 - [The tray icon](#the-tray-icon)
 - [Keys and commands](#keys-and-commands)
+- [Desktops](#desktops)
 - [Choosing an agent](#choosing-an-agent)
 - [Languages and voices](#languages-and-voices)
 - [The wake phrase](#the-wake-phrase)
@@ -41,9 +43,11 @@ a small popup and, if you spoke, reads the reply aloud.
 
 - **A Mac with Apple Silicon** (M1 or newer) on macOS 13 Ventura or later, with
   [Homebrew](https://brew.sh). Speech recognition runs on the Mac's GPU.
-- **Or Arch Linux with Hyprland.** Other Wayland compositors may work, but it's made for
-  Hyprland. It doesn't run on X11. You also need a system tray for the icon, such as
-  Waybar's `tray` module.
+- **Or Linux on a Wayland desktop:** GNOME, KDE Plasma, COSMIC, Hyprland, Sway or niri
+  (see [Desktops](#desktops)). It doesn't run on X11. Packages are for Arch Linux and
+  Arch-based distributions so far. The tray icon needs a tray: KDE, COSMIC and Sway have
+  one, Hyprland and niri need a bar with one (such as Waybar's `tray` module), and GNOME
+  needs the AppIndicator extension. It works without one too.
 - **An account with one of the agents** (see [Choosing an agent](#choosing-an-agent)).
   Claude Code is the default. OpenCode needs no account at all.
 - **For voice:** a microphone, and speakers or headphones. Typing works without either.
@@ -124,28 +128,32 @@ microphone access again.
    The self-test speaks a sentence out loud and transcribes it back, so turn your
    volume up.
 
-6. **Add the Hyprland lines.** Copy the contents of
-   `/usr/share/fishsticks-and-custard/hyprland/fsc.lua` into `~/.config/hypr/hyprland.lua`.
-   They set up the following:
-   - the popup floats near the top of the screen on every workspace;
-   - **Super+A** opens it for typing;
-   - holding **Super+Shift+A** lets you talk.
+6. **Set up the keys, and start it at login:**
 
-   To start the assistant when you log in, add `hl.exec_cmd("fscd")` inside your
-   existing `hl.on("hyprland.start", ...)` block.
+   ```sh
+   fsc setup-keys
+   fsc autostart on
+   ```
+
+   Each shows what it will change in your desktop's settings and asks first. The keys
+   are **Alt+A** to type and **Alt+Shift+A** to talk; to use others, change `[keys]` in
+   the [settings](#settings) and run `fsc setup-keys` again. On Hyprland, Sway, niri and
+   COSMIC it also makes the popup float. To undo them: `fsc setup-keys --remove` and
+   `fsc autostart off`. On Hyprland you can paste
+   `/usr/share/fishsticks-and-custard/hyprland/fsc.lua` into your config instead.
 
 7. **Start it.** Run `fscd`, or open **Fishsticks & Custard** from your app launcher. The
    police box appears in your tray.
 
-Below, **Super+A** and **Super+Shift+A** are the Linux keys. On a Mac they're
-**Option+A** and **Option+Shift+A**, and the popup's **Ctrl** keys are **Cmd**.
+Below, **Alt+A** and **Alt+Shift+A** are the keys. On a Mac, Alt is **Option**, and the
+popup's **Ctrl** keys are **Cmd**.
 
 ## Getting started
 
-**Type a question:** press **Super+A** (or click the tray icon), type, and press
+**Type a question:** press **Alt+A** (or click the tray icon), type, and press
 **Enter**. Press **Esc** to hide the popup again.
 
-**Ask out loud:** hold **Super+Shift+A**, speak, and let go. Or tap it once and just
+**Ask out loud:** hold **Alt+Shift+A**, speak, and let go. Or tap it once and just
 talk: it stops listening when you stop talking.
 
 **Use the wake phrase:** say *"Fishsticks and custard"*, then your question. You can say
@@ -225,17 +233,18 @@ Changes made from the menu take effect straight away and are saved.
 
 | Key | What it does |
 |---|---|
-| **Super+A** (Mac: **Option+A**) | Opens the popup for typing. |
-| **Super+Shift+A** (Mac: **Option+Shift+A**) | Hold to talk, or tap to talk until you stop. |
+| **Alt+A** (Mac: **Option+A**) | Opens the popup for typing. |
+| **Alt+Shift+A** (Mac: **Option+Shift+A**) | Hold to talk, or tap to talk until you stop. On GNOME, KDE, COSMIC and niri, tap it: their shortcuts can't act when a key is let go. |
 | **Enter** | Sends your message. |
 | **Esc** | Hides the popup, and hangs up a voice conversation. A reply still in progress finishes as text, and you get a notification. |
 | **Ctrl+C** | Copies the text you highlighted in the popup. With nothing highlighted, stops the reply. |
 | **Ctrl+Shift+C** | Copies the whole conversation in the popup, questions and replies, as plain text. |
 | **Ctrl+N** | Starts a new conversation. |
 
-On a Mac, use **Cmd** for the **Ctrl** keys in the popup. The Mac's global keys are set in
-the `[keys]` section of the settings. Option+A normally types "å", so change them if you
-need that letter or another app (such as AeroSpace) uses them.
+On a Mac, use **Cmd** for the **Ctrl** keys in the popup. The global keys are set in the
+`[keys]` section of the settings; on Linux, run `fsc setup-keys` after changing them. On a
+Mac, Option+A normally types "å", so change them if you need that letter or another app
+(such as AeroSpace) uses them.
 
 The `fsc` command does the same from a terminal or a script. Run `fsc --help` for the
 full list.
@@ -256,7 +265,33 @@ full list.
 | `fsc language [code]` / `fsc voice [name]` | Lists the languages or voices, or switches. |
 | `fsc memory` / `fsc forget` | Shows what it remembers, or deletes it. |
 | `fsc settings` | Opens your settings. |
+| `fsc setup-keys [--remove]` | Linux: puts the keys from `[keys]` in your desktop's shortcuts, or takes them out. |
+| `fsc autostart on\|off` | Linux: starts the assistant when you log in, or stops doing that. |
 | `fsc quit` | Closes the assistant. |
+
+## Desktops
+
+It runs on Wayland desktops. `fsc setup-keys` and `fsc autostart on` set it up on each of
+these the way that desktop's own settings would:
+
+| Desktop | Keys | Hold to talk | Popup | Tray icon |
+|---|---|---|---|---|
+| **GNOME** | Custom shortcuts (Settings > Keyboard) | Tap instead | A window | With the AppIndicator extension |
+| **KDE Plasma** | Shortcuts (System Settings > Keyboard) | Tap instead | Window or layer | Yes |
+| **COSMIC** | Custom shortcuts (Settings > Keyboard) | Tap instead | Window or layer | Yes |
+| **Hyprland** | `~/.config/hypr/fsc-keys.lua` | Yes | Window or layer | With a bar that has a tray |
+| **Sway** | `~/.config/sway/fsc-keys` | Yes | Window or layer | Yes (swaybar) |
+| **niri** | `~/.config/niri/fsc.kdl` | Tap instead | Window or layer | With a bar that has a tray |
+
+- **Tap instead:** these desktops' shortcuts can't do anything when a key is let go, so
+  tap the talk key and just talk; it stops listening when you stop talking.
+- **Popup:** a normal window by default (`surface = "window"` in the settings), or
+  `surface = "layer"` for one pinned to an edge or corner of the screen. GNOME has no layer
+  shell, so there it's always a window.
+- **No tray icon?** The keys, the wake phrase and the app launcher's **Fishsticks &
+  Custard** entry (it opens the popup when the assistant is running) all work without one.
+- Both commands stop without changing anything if the keys are already taken or the
+  assistant already starts at login, and tell you where.
 
 ## Choosing an agent
 
@@ -386,7 +421,7 @@ Some settings you might want to change:
 
 | Setting | What it does |
 |---|---|
-| `[ui] surface` | `"window"` (default) is a normal floating window. `"layer"` pins the popup to a screen edge or corner (`anchor`, `margin`). `"headless"` shows no popup: you talk to it, and questions and typed replies arrive as notifications. |
+| `[ui] surface` | `"window"` (default) is a normal floating window. `"layer"` pins the popup to a screen edge or corner (`anchor`, `margin`); not on GNOME, where it stays a window. `"headless"` shows no popup: you talk to it, and questions and typed replies arrive as notifications. |
 | `[ui] tray_icon` | `"police-box"` (default), `"fishbone"` or `"fez"` (the default on macOS, where the menu bar shows icons in one colour). |
 | `[ui] glass`, `opacity` | macOS: the popup sits on the system's glass (Liquid Glass on macOS 26 and later), like the system's own launcher. `opacity` adds a tint over it (0, none, by default; higher is darker in dark mode, lighter in light mode). `glass = false` gives a solid panel. |
 | `[ui] visualiser` | `"spectrum"` (default) shows bars, `"loudness"` shows a level over time. |
@@ -431,9 +466,9 @@ list to be asked again, or add one to `deny` to refuse it every time.
   word** isn't ticked. Run `fscd --self-test` to check the speech models.
 - **It cuts you off mid-sentence:** raise `end_silence_ms` in the `[voice]` settings.
 - **It wakes up by accident:** choose a longer or more unusual phrase with `fsc wake`.
-- **Nothing happens when you press Super+A:** check that the Hyprland lines are in your
-  config, and that the assistant is running (`fsc status`). On a Mac, check that no other
-  app uses Option+A, or choose other keys in `[keys]`.
+- **Nothing happens when you press Alt+A:** check that the assistant is running
+  (`fsc status`), and run `fsc setup-keys` again: it says if another shortcut has the key.
+  On a Mac, check that no other app uses Option+A, or choose other keys in `[keys]`.
 - **On a Mac, it can't find your agent:** it looks where your shell does (your login
   shell's PATH). Check that `claude` (or your agent) runs in a new Terminal window.
 - **To see what it's doing:** read its log, `fscd.log` (see
@@ -451,7 +486,8 @@ quit it from the menu and open it again. To uninstall, run
 memory, models and log as well.
 
 **Arch Linux:** updates arrive with your normal `sudo pacman -Syu`. Afterwards, restart
-the assistant with `fsc quit`, then `fscd`. To uninstall, run
+the assistant with `fsc quit`, then `fscd`. To uninstall, first run
+`fsc setup-keys --remove` and `fsc autostart off`, then
 `sudo pacman -Rns fishsticks-and-custard`. Your settings and data stay in
 `~/.config/fsc` and `~/.local/share/fsc`. Delete those folders to remove them too.
 

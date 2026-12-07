@@ -34,11 +34,11 @@ hl.layer_rule({
 })
 
 -- Keys ---------------------------------------------------------------------
--- SUPER+A: type a question.
-hl.bind("SUPER + A", hl.dsp.exec_cmd("fsc type"))
--- SUPER+SHIFT+A: hold to talk. A quick tap also works: it listens until you stop talking.
-hl.bind("SUPER + SHIFT + A", hl.dsp.exec_cmd("fsc listen"))
-hl.bind("SUPER + SHIFT + A", hl.dsp.exec_cmd("fsc release"), { release = true })
+-- ALT+A: type a question (the same keys as [keys] in fsc's settings).
+hl.bind("ALT + A", hl.dsp.exec_cmd("fsc type"))
+-- ALT+SHIFT+A: hold to talk. A quick tap also works: it listens until you stop talking.
+hl.bind("ALT + SHIFT + A", hl.dsp.exec_cmd("fsc listen"))
+hl.bind("ALT + SHIFT + A", hl.dsp.exec_cmd("fsc release"), { release = true })
 
 -- Autostart: add this line inside your existing hl.on("hyprland.start", ...) block:
 --     hl.exec_cmd("fscd")

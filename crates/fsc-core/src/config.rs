@@ -361,10 +361,12 @@ impl Default for ClaudeConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Surface {
-    /// A normal window: Hyprland's window rules place, decorate and animate it.
+    /// A normal window: the desktop places, decorates and animates it (with
+    /// rules from `fsc setup-keys` on Hyprland, Sway, niri and COSMIC).
     #[default]
     Window,
-    /// A layer-shell popup pinned to a screen edge or corner (`anchor`).
+    /// A layer-shell popup pinned to a screen edge or corner (`anchor`). Where
+    /// the compositor has no layer shell (GNOME) it's a window instead.
     Layer,
     /// No popup at all: voice only, the tray icon shows the state.
     Headless,

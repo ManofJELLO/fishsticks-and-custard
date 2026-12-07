@@ -10,7 +10,7 @@ crates/fsc-audio  mic/speaker (cpal), Silero VAD + Piper (ONNX Runtime), whisper
 crates/fsc-app    `fscd`: controller (the popup's logic, no toolkit), Qt Quick popup via cxx-qt
                   (window or layer-shell), tiny-skia drawing, ksni tray, portal theme/accent watcher,
                   socket server
-crates/fsc-cli    `fsc`: control CLI for Hyprland binds and scripts
+crates/fsc-cli    `fsc`: control CLI for desktop shortcuts and scripts; `fsc setup-keys` and `fsc autostart` (setup_keys.rs) write desktop configs
 voice-home/       defaults seeded into ~/.local/share/fsc/home (persona + tool allow-list)
 packaging/        Hyprland snippet, example config, Arch PKGBUILD + signing key, release check
 .github/workflows CI: build, sign and publish the pacman repository
@@ -33,7 +33,8 @@ packaging/        Hyprland snippet, example config, Arch PKGBUILD + signing key,
   talks to, and `Raster`, which shows the parts drawn in Rust with tiny-skia (panel,
   dot-matrix status, visualiser; `draw/`). The QML in `crates/fsc-app/qml` is the
   view. Layer mode uses layer-shell-qt's QML module (`LayerPopup.qml`), so nothing
-  links against it.
+  links against it. Where the compositor has no `zwlr_layer_shell_v1` (GNOME),
+  `fsc::has_layer_shell()` in `cpp/fsc_qt.h` says so at start and fscd uses the window.
 - **Platforms:** the IPC transport (`fsc_core::ipc`: Unix socket, or a named pipe on
   Windows), paths, the mic list (`pw-dump` on Linux, cpal elsewhere) and desktop calls
   (`fsc-app/src/platform.rs`) are the platform-specific parts. The tray and the
