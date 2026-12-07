@@ -24,6 +24,7 @@ impl Scratch {
             data_dirs: vec![home.join("usr/share")],
             home,
             fsc: "fsc".into(),
+            fscd: "fscd".into(),
             gnome: None,
         };
         Scratch { env }
@@ -233,10 +234,22 @@ fn niri_without_a_config_starts_from_its_default() {
     apply_files(&binding(Desktop::Niri, &s.env, &keys()).unwrap().changes);
     let main = s.read(".config/niri/config.kdl");
     assert!(main.starts_with("binds {") && main.ends_with("include \"fsc.kdl\"\n"));
-    // Taken out again, the copy of niri's default goes too.
+    assert!(main.contains("// fsc copied this file from"));
+    // Autostart shares the copy; taking one out keeps it for the other.
+    apply_files(&autostart_on(Desktop::Niri, &s.env).unwrap().changes);
     apply_files(&removal(Desktop::Niri, &s.env).unwrap().changes);
+    assert!(s.env.config.join("niri/config.kdl").exists());
+    // Both out: the copy goes.
+    apply_files(&autostart_off(Desktop::Niri, &s.env).unwrap().changes);
     assert!(!s.env.config.join("niri/config.kdl").exists());
     assert!(!s.env.config.join("niri/fsc.kdl").exists());
+
+    // A config the user had, even one identical to the default, stays.
+    let default = s.read("usr/share/doc/niri/default-config.kdl");
+    s.write(".config/niri/config.kdl", &default);
+    apply_files(&binding(Desktop::Niri, &s.env, &keys()).unwrap().changes);
+    apply_files(&removal(Desktop::Niri, &s.env).unwrap().changes);
+    assert_eq!(s.read(".config/niri/config.kdl"), default);
 }
 
 #[test]
@@ -341,4 +354,64 @@ fn removing_a_line_restores_the_file() {
     assert_eq!(without_line("a\nb\n\ninclude x\n", "include x"), "a\nb\n");
     assert_eq!(without_line("a\n", "include x"), "a\n");
     assert_eq!(without_line("include x\n", "include x"), "");
+}
+
+#[test]
+fn fscd_starts_recognised() {
+    assert!(starts_fscd("hl.exec_cmd(\"fscd\")"));
+    assert!(starts_fscd("exec /usr/bin/fscd"));
+    assert!(starts_fscd("spawn-at-startup \"fscd\""));
+    assert!(starts_fscd("Exec=fscd"));
+    assert!(!starts_fscd("exec fscd --self-test"));
+    assert!(!starts_fscd("bindsym Mod1+a exec fsc type"));
+}
+
+#[test]
+fn autostart_entry_on_gnome_kde_cosmic() {
+    let s = Scratch::new("autostart-xdg");
+    let plan = autostart_on(Desktop::Kde, &s.env).unwrap();
+    assert!(plan.clashes.is_empty());
+    apply_files(&plan.changes);
+    let entry = s.read(".config/autostart/dev.fsc.FishsticksAndCustard.desktop");
+    assert!(entry.contains("\nExec=fscd\n") && entry.contains("[Desktop Entry]"));
+    assert!(entry.starts_with("# Written by `fsc autostart on`") && entry.contains("`fsc autostart off`"));
+    // Rerun: still nothing else starting it, ours is replaced.
+    assert!(autostart_on(Desktop::Gnome, &s.env).unwrap().clashes.is_empty());
+    apply_files(&autostart_off(Desktop::Cosmic, &s.env).unwrap().changes);
+    assert!(!s.env.config.join("autostart/dev.fsc.FishsticksAndCustard.desktop").exists());
+    assert!(autostart_off(Desktop::Gnome, &s.env).unwrap().changes.is_empty());
+
+    // Someone else's entry that starts fscd; a hidden one doesn't count.
+    s.write(".config/autostart/mine.desktop", "[Desktop Entry]\nExec=/usr/bin/fscd\n");
+    s.write(".config/autostart/off.desktop", "[Desktop Entry]\nExec=fscd\nHidden=true\n");
+    let plan = autostart_on(Desktop::Gnome, &s.env).unwrap();
+    assert_eq!(plan.clashes.len(), 1, "{:?}", plan.clashes);
+    assert!(plan.clashes[0].ends_with("mine.desktop"));
+}
+
+#[test]
+fn autostart_in_compositor_configs() {
+    let s = Scratch::new("autostart-comp");
+    let own = "hl.bind(\"SUPER + Q\", hl.dsp.exec_cmd(\"kitty\"))\n";
+    s.write(".config/hypr/hyprland.lua", own);
+    apply_files(&autostart_on(Desktop::Hyprland, &s.env).unwrap().changes);
+    assert!(s.read(".config/hypr/fsc-autostart.lua").contains("hl.on(\"hyprland.start\", function()\n    hl.exec_cmd(\"fscd\")\nend)"));
+    // The keys file sits beside it; each has its own line.
+    apply_files(&binding(Desktop::Hyprland, &s.env, &keys()).unwrap().changes);
+    let main = s.read(".config/hypr/hyprland.lua");
+    assert!(main.contains("fsc-autostart.lua\") -- Fishsticks & Custard autostart") && main.contains("fsc-keys.lua"));
+    apply_files(&autostart_off(Desktop::Hyprland, &s.env).unwrap().changes);
+    assert!(!s.read(".config/hypr/hyprland.lua").contains("fsc-autostart"));
+    apply_files(&removal(Desktop::Hyprland, &s.env).unwrap().changes);
+    assert_eq!(s.read(".config/hypr/hyprland.lua"), own);
+
+    s.write(".config/sway/config", "exec waybar\n");
+    apply_files(&autostart_on(Desktop::Sway, &s.env).unwrap().changes);
+    assert_eq!(s.read(".config/sway/fsc-autostart").lines().last(), Some("exec fscd"));
+    apply_files(&autostart_off(Desktop::Sway, &s.env).unwrap().changes);
+    assert_eq!(s.read(".config/sway/config"), "exec waybar\n");
+
+    s.write(".config/niri/config.kdl", "spawn-at-startup \"fscd\"\n");
+    let plan = autostart_on(Desktop::Niri, &s.env).unwrap();
+    assert_eq!(plan.clashes.len(), 1, "the user already starts it");
 }

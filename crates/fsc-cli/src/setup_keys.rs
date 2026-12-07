@@ -23,7 +23,16 @@ const GNOME_SCHEMA: &str = "org.gnome.settings-daemon.plugins.media-keys";
 const GNOME_ENTRY_SCHEMA: &str = "org.gnome.settings-daemon.plugins.media-keys.custom-keybinding";
 const GNOME_DIR: &str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum What {
+    /// `fsc setup-keys`: the keys in [keys].
+    Keys,
+    /// `fsc autostart`: start fscd at login.
+    Autostart,
+}
+
 pub struct Args {
+    pub what: What,
     pub desktop: Option<String>,
     pub remove: bool,
     pub yes: bool,
@@ -42,7 +51,11 @@ pub fn run(args: Args) -> ExitCode {
 
 fn setup(args: Args) -> Result<ExitCode> {
     if !cfg!(target_os = "linux") {
-        println!("Nothing to set up here: on this system fscd binds the keys in [keys] itself.");
+        let say = match args.what {
+            What::Keys => "Nothing to set up here: on this system fscd binds the keys in [keys] itself.",
+            What::Autostart => "Not on this system yet: on a Mac, add Fishsticks & Custard in System Settings > General > Login Items.",
+        };
+        println!("{say}");
         return Ok(ExitCode::SUCCESS);
     }
     let desktop = match &args.desktop {
@@ -52,14 +65,31 @@ fn setup(args: Args) -> Result<ExitCode> {
         })?,
     };
     let env = Env::from_system()?;
-    let plan = if args.remove {
-        removal(desktop, &env)?
-    } else {
-        let cfg = Config::load()?;
-        let keys = Keys::from_config(&cfg.keys.type_key, &cfg.keys.talk)?;
-        binding(desktop, &env, &keys)?
+    let undo = |env: &Env| match args.what {
+        What::Keys => removal(desktop, env),
+        What::Autostart => autostart_off(desktop, env),
+    };
+    let plan = match (args.what, args.remove) {
+        (What::Keys, false) => {
+            let cfg = Config::load()?;
+            let keys = Keys::from_config(&cfg.keys.type_key, &cfg.keys.talk)?;
+            binding(desktop, &env, &keys)?
+        }
+        (What::Autostart, false) => autostart_on(desktop, &env)?,
+        (_, true) => undo(&env)?,
+    };
+    let (command, doing, undoing) = match args.what {
+        What::Keys => ("fsc setup-keys", "To bind the keys", "To remove the keys"),
+        What::Autostart => ("fsc autostart on", "To start fscd when you log in", "To stop starting fscd at login"),
     };
 
+    if args.what == What::Autostart && !plan.clashes.is_empty() {
+        println!("fscd already starts when you log in, so nothing was changed:");
+        for c in &plan.clashes {
+            println!("  - {c}");
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
     if !plan.clashes.is_empty() && !args.force {
         eprintln!("fsc: not changing anything on {}:", desktop.name());
         for c in &plan.clashes {
@@ -70,6 +100,14 @@ fn setup(args: Args) -> Result<ExitCode> {
         );
         return Ok(ExitCode::FAILURE);
     }
+    // A config that's broken already would make the check after the change blame it.
+    if let Some(check) = &plan.check
+        && plan.changes.iter().all(|c| !matches!(c, Change::AddLine { path, .. } if !path.exists()))
+        && let Err(e) = check.run()
+    {
+        eprintln!("fsc: {}'s config has errors already, so nothing was changed. Fix them first:\n{e:#}", desktop.name());
+        return Ok(ExitCode::FAILURE);
+    }
     for note in &plan.notes {
         println!("{note}");
     }
@@ -77,13 +115,18 @@ fn setup(args: Args) -> Result<ExitCode> {
         println!("Nothing to change on {}.", desktop.name());
         return Ok(ExitCode::SUCCESS);
     }
-    println!("{} on {}:", if args.remove { "To remove the keys" } else { "To bind the keys" }, desktop.name());
+    println!("{} on {}:", if args.remove { undoing } else { doing }, desktop.name());
     for line in plan.changes.iter().filter_map(|c| c.describe(&env)) {
         println!("  - {line}");
     }
     if !args.yes {
         if !std::io::stdin().is_terminal() {
-            println!("Nothing was changed. Run `fsc setup-keys{}` in a terminal, or add --yes.", if args.remove { " --remove" } else { "" });
+            let command = match (args.what, args.remove) {
+                (What::Keys, true) => "fsc setup-keys --remove",
+                (What::Autostart, true) => "fsc autostart off",
+                _ => command,
+            };
+            println!("Nothing was changed. Run `{command}` in a terminal, or add --yes.");
             return Ok(ExitCode::FAILURE);
         }
         print!("Make these changes? [y/N] ");
@@ -111,17 +154,23 @@ fn setup(args: Args) -> Result<ExitCode> {
     {
         eprintln!("fsc: {} doesn't accept the change:\n{e:#}", desktop.name());
         eprintln!("Taking it back out; nothing was changed.");
-        apply(&removal(desktop, &env)?.changes)?;
+        apply(&undo(&env)?.changes)?;
         for path in seeded {
             let _ = std::fs::remove_file(path);
         }
         return Ok(ExitCode::FAILURE);
     }
-    if args.remove {
-        println!("Done: the keys are gone.");
-    } else {
-        println!("Done. {}", plan.done);
-        println!("To take them away again: fsc setup-keys --remove");
+    match (args.what, args.remove) {
+        (What::Keys, true) => println!("Done: the keys are gone."),
+        (What::Autostart, true) => println!("Done: fscd won't start at login."),
+        (What::Keys, false) => {
+            println!("Done. {}", plan.done);
+            println!("To take them away again: fsc setup-keys --remove");
+        }
+        (What::Autostart, false) => {
+            println!("Done. {}", plan.done);
+            println!("To stop it: fsc autostart off");
+        }
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -215,6 +264,8 @@ pub struct Env {
     pub data_dirs: Vec<PathBuf>,
     /// How binds run fsc: "fsc" when that's this program, else its path.
     pub fsc: String,
+    /// How to start fscd, found the same way (next to fsc).
+    pub fscd: String,
     /// GNOME's settings, read with `gsettings` (tests give their own).
     pub gnome: Option<GnomeState>,
 }
@@ -239,6 +290,7 @@ impl Env {
             home,
             data_dirs,
             fsc: fsc_program(),
+            fscd: fscd_program(),
             gnome: None,
         })
     }
@@ -263,14 +315,23 @@ impl Env {
 /// program's full path. A plain "fsc" survives updates that move the file
 /// (Nix store paths change with every version).
 fn fsc_program() -> String {
-    let me = std::env::current_exe().ok().and_then(|p| p.canonicalize().ok());
+    program_named("fsc")
+}
+
+/// fscd, installed next to this fsc, the same way.
+fn fscd_program() -> String {
+    program_named("fscd")
+}
+
+fn program_named(name: &str) -> String {
+    let mine = std::env::current_exe().ok().and_then(|p| p.canonicalize().ok()).map(|p| p.with_file_name(name));
     let on_path = std::env::var_os("PATH").and_then(|path| {
-        std::env::split_paths(&path).map(|d| d.join("fsc")).find(|p| p.is_file()).and_then(|p| p.canonicalize().ok())
+        std::env::split_paths(&path).map(|d| d.join(name)).find(|p| p.is_file()).and_then(|p| p.canonicalize().ok())
     });
-    match (me, on_path) {
-        (Some(me), Some(found)) if me == found => "fsc".into(),
-        (Some(me), _) => me.display().to_string(),
-        (None, _) => "fsc".into(),
+    match (mine, on_path) {
+        (Some(mine), Some(found)) if mine == found => name.into(),
+        (Some(mine), _) if mine.is_file() => mine.display().to_string(),
+        _ => name.into(),
     }
 }
 
@@ -486,7 +547,7 @@ impl Change {
             Change::AddLine { path, line, .. } => format!("add the line `{line}` to the end of {}", env.show(path)),
             Change::RemoveLine { path, line } => format!("take the line `{line}` out of {}", env.show(path)),
             Change::RemoveCopy { path, original } => {
-                format!("delete {}: it's an unchanged copy of {}", env.show(path), env.show(original))
+                format!("delete {}: fsc copied it from {} and it's unchanged", env.show(path), env.show(original))
             }
             Change::Run { program, args, .. } => {
                 let args: Vec<String> =
@@ -559,7 +620,12 @@ fn apply(changes: &[Change]) -> Result<()> {
                 let text = match std::fs::read_to_string(path) {
                     Ok(text) => text,
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => match seed {
-                        Some(seed) => std::fs::read_to_string(seed).with_context(|| format!("reading {}", seed.display()))?,
+                        // Marked, so taking fsc's lines out can delete the copy.
+                        Some(seed) => {
+                            let text = std::fs::read_to_string(seed).with_context(|| format!("reading {}", seed.display()))?;
+                            let sep = if text.is_empty() || text.ends_with('\n') { "" } else { "\n" };
+                            format!("{text}{sep}\n{}\n", copied_marker(path, seed))
+                        }
                         None => String::new(),
                     },
                     Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
@@ -581,8 +647,8 @@ fn apply(changes: &[Change]) -> Result<()> {
                 }
             }
             Change::RemoveCopy { path, original } => {
-                if let (Ok(a), Ok(b)) = (std::fs::read(path), std::fs::read(original))
-                    && a == b
+                if let (Ok(text), Ok(orig)) = (std::fs::read_to_string(path), std::fs::read_to_string(original))
+                    && is_our_copy(&text, &orig, path, original)
                 {
                     std::fs::remove_file(path).with_context(|| format!("deleting {}", path.display()))?;
                 }
@@ -600,6 +666,20 @@ fn apply(changes: &[Change]) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The line marking a config fsc copied from the desktop's default.
+fn copied_marker(path: &Path, seed: &Path) -> String {
+    let comment = if path.extension().is_some_and(|e| e == "kdl") { "//" } else { "#" };
+    format!("{comment} fsc copied this file from {}; it deletes it again once fsc's lines are out.", seed.display())
+}
+
+/// `text` (a config with fsc's lines taken out) is a copy fsc made of
+/// `original` and still unchanged: then it can go. A copy the user made
+/// themselves has no marker and stays.
+fn is_our_copy(text: &str, original: &str, path: &Path, seed: &Path) -> bool {
+    let marker = copied_marker(path, seed);
+    text.lines().any(|l| l.trim() == marker) && without_line(text, &marker) == original
 }
 
 /// `text` without the lines equal to `line`, and without the blank line
@@ -705,7 +785,12 @@ fn removal(desktop: Desktop, env: &Env) -> Result<Plan> {
             }
         }
     }
-    // Only what exists: removing twice says there's nothing to do.
+    Ok(only_whats_there(plan))
+}
+
+/// A removal plan without the steps that have nothing to remove, so removing
+/// twice says there's nothing to do.
+fn only_whats_there(mut plan: Plan) -> Plan {
     let lines_out: Vec<(PathBuf, String)> = plan
         .changes
         .iter()
@@ -719,11 +804,11 @@ fn removal(desktop: Desktop, env: &Env) -> Result<Plan> {
         Change::RemoveLine { path, line } => {
             std::fs::read_to_string(path).is_ok_and(|t| t.lines().any(|l| l.trim() == line.trim()))
         }
-        // A copy once our line is out of it.
+        // Our copy, once our line is out of it.
         Change::RemoveCopy { path, original } => match (std::fs::read_to_string(path), std::fs::read_to_string(original)) {
             (Ok(text), Ok(orig)) => {
                 let text = lines_out.iter().filter(|(p, _)| p == path).fold(text, |t, (_, l)| without_line(&t, l));
-                text == orig
+                is_our_copy(&text, &orig, path, original)
             }
             _ => false,
         },
@@ -733,7 +818,7 @@ fn removal(desktop: Desktop, env: &Env) -> Result<Plan> {
     if plan.changes.iter().all(|c| matches!(c, Change::Run { needed: false, .. })) {
         plan.changes.clear();
     }
-    Ok(plan)
+    plan
 }
 
 /// Lines of the user's own config that already use one of our keys or run
@@ -768,7 +853,8 @@ fn scan_config(
 // --- Hyprland
 
 fn hyprland_include(file: &Path) -> String {
-    format!("dofile(\"{}\") -- Fishsticks & Custard keys (fsc setup-keys)", lua_escape(&file.display().to_string()))
+    let what = if file.ends_with("fsc-autostart.lua") { "autostart (fsc autostart)" } else { "keys (fsc setup-keys)" };
+    format!("dofile(\"{}\") -- Fishsticks & Custard {what}", lua_escape(&file.display().to_string()))
 }
 
 fn lua_escape(s: &str) -> String {
@@ -1275,6 +1361,169 @@ fn cosmic(env: &Env, keys: &Keys) -> Result<Plan> {
     });
     plan.done = "COSMIC picks them up straight away; they're in Settings > Keyboard > Custom shortcuts.".into();
     Ok(plan)
+}
+
+// ---------------------------------------------------------------------------
+// Autostart
+
+/// Whether a config line starts fscd (not a one-off like --self-test).
+fn starts_fscd(line: &str) -> bool {
+    let words: Vec<&str> = line
+        .split(|c: char| c.is_whitespace() || c == '"' || c == '\'' || c == '(' || c == ')' || c == ',' || c == '=')
+        .filter(|w| !w.is_empty())
+        .collect();
+    words.iter().enumerate().any(|(i, w)| {
+        Path::new(w).file_name().is_some_and(|n| n == "fscd") && !words.get(i + 1).is_some_and(|next| next.starts_with("--"))
+    })
+}
+
+fn xdg_autostart_file(env: &Env) -> PathBuf {
+    env.config.join(format!("autostart/{APP_ID}.desktop"))
+}
+
+/// What starts fscd already, besides our own files: `main`'s lines, and for
+/// desktops that run them, other autostart entries.
+fn fscd_starters(env: &Env, main: Option<&Path>, xdg: bool) -> Vec<String> {
+    let mut found = Vec::new();
+    if let Some(main) = main
+        && let Ok(text) = std::fs::read_to_string(main)
+    {
+        for (n, line) in text.lines().enumerate() {
+            let t = line.trim();
+            let comment = t.starts_with('#') || t.starts_with("--") || t.starts_with("//");
+            if !comment && !t.contains("fsc-autostart") && starts_fscd(t) {
+                found.push(format!("{} line {}: {t}", env.show(main), n + 1));
+            }
+        }
+    }
+    if xdg && let Ok(dir) = std::fs::read_dir(env.config.join("autostart")) {
+        let ours = xdg_autostart_file(env);
+        for entry in dir.flatten() {
+            let path = entry.path();
+            if path == ours || path.extension().is_none_or(|e| e != "desktop") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            let hidden = text.lines().any(|l| l.trim() == "Hidden=true");
+            if !hidden && text.lines().any(|l| l.trim().strip_prefix("Exec=").is_some_and(starts_fscd)) {
+                found.push(env.show(&path));
+            }
+        }
+    }
+    found
+}
+
+fn autostart_on(desktop: Desktop, env: &Env) -> Result<Plan> {
+    let mut plan = Plan::default();
+    match desktop {
+        Desktop::Gnome | Desktop::Kde | Desktop::Cosmic => {
+            plan.clashes = fscd_starters(env, None, true);
+            let exec = if env.fscd.contains([' ', '"', '\'', '\\']) {
+                format!("\"{}\"", env.fscd.replace('\\', "\\\\").replace('"', "\\\""))
+            } else {
+                env.fscd.clone()
+            };
+            plan.changes.push(Change::Write {
+                path: xdg_autostart_file(env),
+                text: format!(
+                    "# Written by `fsc autostart on`; `fsc autostart off` takes it away.\n[Desktop Entry]\n\
+                     Type=Application\nName=Fishsticks & Custard\nComment=Voice assistant\n\
+                     Exec={exec}\nIcon={APP_ID}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
+                ),
+            });
+        }
+        Desktop::Hyprland => {
+            let main = env.config.join("hypr/hyprland.lua");
+            if !main.exists() {
+                bail!("no Hyprland Lua config at {}: add hl.exec_cmd(\"fscd\") to your startup yourself", env.show(&main));
+            }
+            plan.clashes = fscd_starters(env, Some(&main), false);
+            let file = env.config.join("hypr/fsc-autostart.lua");
+            plan.changes.push(Change::Write {
+                path: file.clone(),
+                text: format!(
+                    "-- Written by `fsc autostart on`; `fsc autostart off` takes it away.\n\
+                     hl.on(\"hyprland.start\", function()\n    hl.exec_cmd(\"{}\")\nend)\n",
+                    lua_escape(shell_cmd(&env.fscd, "").trim_end())
+                ),
+            });
+            plan.changes.push(Change::AddLine { path: main, line: hyprland_include(&file), seed: None });
+        }
+        Desktop::Sway => {
+            let file = env.config.join("sway/fsc-autostart");
+            let (main, seed) = match sway_config(env) {
+                Some(main) => (main, None),
+                None => (env.config.join("sway/config"), Some(sway_default().context("no Sway config found")?)),
+            };
+            plan.clashes = fscd_starters(env, Some(seed.as_deref().unwrap_or(&main)), false);
+            plan.changes.push(Change::Write {
+                path: file.clone(),
+                text: format!(
+                    "# Written by `fsc autostart on`; `fsc autostart off` takes it away.\nexec {}\n",
+                    shell_cmd(&env.fscd, "").trim_end()
+                ),
+            });
+            plan.changes.push(Change::AddLine { path: main.clone(), line: sway_include(&file), seed });
+            plan.check = Some(Check {
+                program: "sway".into(),
+                args: vec!["--validate".into(), "--config".into(), main.display().to_string()],
+                env: vec![("WLR_BACKENDS", "headless"), ("WLR_LIBINPUT_NO_DEVICES", "1"), ("WLR_RENDERER", "pixman")],
+            });
+        }
+        Desktop::Niri => {
+            let main = niri_config(env);
+            let seed = if main.exists() {
+                None
+            } else {
+                Some(niri_default(env).context("niri has no config yet: start niri once (it writes one), then run this again")?)
+            };
+            plan.clashes = fscd_starters(env, Some(seed.as_deref().unwrap_or(&main)), false);
+            plan.changes.push(Change::Write {
+                path: main.with_file_name("fsc-autostart.kdl"),
+                text: format!(
+                    "// Written by `fsc autostart on`; `fsc autostart off` takes it away.\nspawn-at-startup {}\n",
+                    kdl_string(&env.fscd)
+                ),
+            });
+            plan.changes.push(Change::AddLine { path: main.clone(), line: NIRI_AUTOSTART_INCLUDE.into(), seed });
+            plan.check = Some(Check { program: "niri".into(), args: vec!["validate".into(), "-c".into(), main.display().to_string()], env: vec![] });
+        }
+    }
+    plan.done = "fscd starts when you log in.".into();
+    Ok(plan)
+}
+
+const NIRI_AUTOSTART_INCLUDE: &str = "include \"fsc-autostart.kdl\"";
+
+fn autostart_off(desktop: Desktop, env: &Env) -> Result<Plan> {
+    let mut plan = Plan::default();
+    match desktop {
+        Desktop::Gnome | Desktop::Kde | Desktop::Cosmic => plan.changes.push(Change::Remove { path: xdg_autostart_file(env) }),
+        Desktop::Hyprland => {
+            let file = env.config.join("hypr/fsc-autostart.lua");
+            plan.changes.push(Change::RemoveLine { path: env.config.join("hypr/hyprland.lua"), line: hyprland_include(&file) });
+            plan.changes.push(Change::Remove { path: file });
+        }
+        Desktop::Sway => {
+            let file = env.config.join("sway/fsc-autostart");
+            if let Some(main) = sway_config(env) {
+                plan.changes.push(Change::RemoveLine { path: main.clone(), line: sway_include(&file) });
+                if let Some(original) = sway_default() {
+                    plan.changes.push(Change::RemoveCopy { path: main, original });
+                }
+            }
+            plan.changes.push(Change::Remove { path: file });
+        }
+        Desktop::Niri => {
+            let main = niri_config(env);
+            plan.changes.push(Change::Remove { path: main.with_file_name("fsc-autostart.kdl") });
+            plan.changes.push(Change::RemoveLine { path: main.clone(), line: NIRI_AUTOSTART_INCLUDE.into() });
+            if let Some(original) = niri_default(env) {
+                plan.changes.push(Change::RemoveCopy { path: main, original });
+            }
+        }
+    }
+    Ok(only_whats_there(plan))
 }
 
 /// The entries of a RON map or list (`{ a: b, c: d }`, `[ x, y ]`), split at

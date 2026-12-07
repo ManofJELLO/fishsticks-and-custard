@@ -117,6 +117,18 @@ enum Cmd {
         #[arg(long)]
         force: bool,
     },
+    /// Start fscd when you log in (on), or stop doing that (off), the way
+    /// this desktop does it. Shows the changes and asks first.
+    Autostart {
+        #[arg(value_enum)]
+        state: OnOff,
+        /// The desktop, if it can't be told: hyprland, gnome, kde, cosmic, sway or niri
+        #[arg(long)]
+        desktop: Option<String>,
+        /// Don't ask before changing anything
+        #[arg(long, short)]
+        yes: bool,
+    },
     /// Download any missing speech models (whisper, silero VAD, piper voice)
     FetchModels {
         /// Print the default models' URLs instead (for the release check)
@@ -133,6 +145,12 @@ enum SpeakArg {
     Never,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum OnOff {
+    On,
+    Off,
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 enum MuteMode {
     On,
@@ -145,7 +163,11 @@ fn main() -> ExitCode {
         Cmd::FetchModels { urls: true } => return fetch::print_default_urls(),
         Cmd::FetchModels { urls: false } => return fetch::run(),
         Cmd::SetupKeys { desktop, remove, yes, force } => {
-            return setup_keys::run(setup_keys::Args { desktop, remove, yes, force });
+            return setup_keys::run(setup_keys::Args { what: setup_keys::What::Keys, desktop, remove, yes, force });
+        }
+        Cmd::Autostart { state, desktop, yes } => {
+            let remove = state == OnOff::Off;
+            return setup_keys::run(setup_keys::Args { what: setup_keys::What::Autostart, desktop, remove, yes, force: false });
         }
         Cmd::Toggle => Command::Toggle,
         Cmd::Show => Command::Show,
