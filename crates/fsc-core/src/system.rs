@@ -38,6 +38,23 @@ pub fn spoken_names() -> &'static str {
 }
 
 /// os-release(5): /etc first, /usr/lib as the fallback.
+/// This computer's name ("arch-desktop", "Anns-MacBook-Air"), or
+/// "computer" if it can't be told.
+pub fn computer_name() -> String {
+    let name = if cfg!(target_os = "macos") {
+        std::process::Command::new("scutil")
+            .args(["--get", "LocalHostName"])
+            .output()
+            .ok()
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+    } else if cfg!(windows) {
+        std::env::var("COMPUTERNAME").ok()
+    } else {
+        std::fs::read_to_string("/proc/sys/kernel/hostname").or_else(|_| std::fs::read_to_string("/etc/hostname")).ok()
+    };
+    name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| "computer".into())
+}
+
 fn os_release() -> Option<String> {
     ["/etc/os-release", "/usr/lib/os-release"].iter().find_map(|f| std::fs::read_to_string(f).ok())
 }

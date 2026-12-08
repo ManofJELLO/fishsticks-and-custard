@@ -17,6 +17,26 @@ pub struct Config {
     pub ui: UiConfig,
     pub voice: VoiceConfig,
     pub keys: KeysConfig,
+    pub history: HistoryConfig,
+}
+
+/// Saving conversations (`fsc_core::conversations`). Off unless asked for.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct HistoryConfig {
+    /// Save each conversation as a Markdown file.
+    pub save: bool,
+    /// How many to keep: the oldest beyond this are deleted.
+    pub keep: usize,
+    /// With `[agent] memory_path` set, keep them on this computer anyway
+    /// instead of in that folder.
+    pub local: bool,
+}
+
+impl Default for HistoryConfig {
+    fn default() -> Self {
+        Self { save: false, keep: 25, local: false }
+    }
 }
 
 /// The global keys. On macOS and Windows fscd binds them itself; on Linux

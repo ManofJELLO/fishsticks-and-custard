@@ -17,6 +17,9 @@ FocusScope {
     // The conversation area at its larger size, for reading long replies.
     // Only the button changes it.
     property bool expanded: false
+    // Saved conversations shown in the conversation's place (Past.qml).
+    // Only the PAST button, Ctrl+H and Esc change it.
+    property bool pastOpen: false
     // Pinned to the bottom edge, the popup grows upward: the size button
     // goes by the text field there, so growing doesn't carry it away.
     readonly property bool growsUp: Backend.surface === "layer"
@@ -35,7 +38,13 @@ FocusScope {
         const ctrl = event.modifiers & Qt.ControlModifier
         const shift = event.modifiers & Qt.ShiftModifier
         if (event.key === Qt.Key_Escape) {
-            Backend.close()
+            // Back a step: from one saved conversation to the list, from
+            // the list to this one; then hide.
+            if (root.pastOpen && past.reading) past.showList()
+            else if (root.pastOpen) root.togglePast()
+            else Backend.close()
+        } else if (ctrl && event.key === Qt.Key_H) {
+            root.togglePast()
         } else if (ctrl && shift && event.key === Qt.Key_C) {
             // Ctrl+Shift+C: the whole conversation. Caps Lock's "C" without
             // Shift is still Ctrl+C.
@@ -61,13 +70,60 @@ FocusScope {
         history.settle()
     }
 
+    function togglePast() {
+        if (!root.pastOpen && !Backend.pastEnabled) return
+        root.pastOpen = !root.pastOpen
+        if (root.pastOpen) past.showList()
+        else history.settle()
+        root.paintPanelSoon()
+    }
+
+    // Saved conversations, or back to this one. Always in the layout
+    // (hidden when there are none to show), so it moves nothing.
+    component PastButton: Button {
+        id: pastButton
+        focusPolicy: Qt.NoFocus
+        enabled: Backend.pastEnabled
+        opacity: enabled ? 1 : 0
+        text: root.pastOpen ? "CURRENT" : "PAST"
+        Accessible.name: root.pastOpen ? "Back to this conversation" : "Saved conversations"
+        leftPadding: 10
+        rightPadding: 10
+        topPadding: 0
+        bottomPadding: 0
+        implicitWidth: widestPast.advanceWidth + leftPadding + rightPadding
+        implicitHeight: 18
+        TextMetrics {
+            id: widestPast
+            font: pastLabel.font
+            text: "CURRENT"
+        }
+        contentItem: Text {
+            id: pastLabel
+            text: pastButton.text
+            font.family: Backend.fontFamily
+            font.pixelSize: 9
+            font.letterSpacing: 2
+            color: root.fg(pastButton.hovered ? 0.95 : 0.72)
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
+        background: Rectangle {
+            radius: height / 2
+            color: pastButton.hovered ? root.fg(0.04) : "transparent"
+            border.width: 1
+            border.color: pastButton.hovered ? root.fg(0.55) : root.fg(0.22)
+        }
+        onClicked: root.togglePast()
+    }
+
     // The button that gives the conversation more room, or takes it back.
     // Always in the layout (hidden while there's no conversation), so its
     // coming and going moves nothing else.
     component SizeButton: Button {
         id: sizeButton
         focusPolicy: Qt.NoFocus
-        enabled: Backend.historyShown
+        enabled: Backend.historyShown || root.pastOpen
         opacity: enabled ? 1 : 0
         text: root.expanded ? "COLLAPSE" : "EXPAND"
         Accessible.name: root.expanded ? "Make the conversation smaller" : "Make the conversation bigger"
@@ -121,7 +177,7 @@ FocusScope {
         const headerBottom = header.mapToItem(root, 0, header.height).y
         const vizTop = viz.mapToItem(root, 0, 0).y
         const vizBottom = viz.mapToItem(root, 0, viz.height).y
-        const textItem = history.visible ? history : entry
+        const textItem = history.visible ? history : past.visible ? past : entry
         const textTop = textItem.mapToItem(root, 0, 0).y
         Backend.paintPanel(width, height, headerBottom, vizTop, vizBottom, textTop)
     }
@@ -144,6 +200,16 @@ FocusScope {
             root.paintPanelSoon()
         }
         function onShowPopup(focus) { history.settle() }
+        // `fsc history --open [N]`.
+        function onShowPast(path) {
+            if (!root.pastOpen) root.togglePast()
+            if (path !== "") past.open(path)
+            else past.showList()
+        }
+        // Hidden: it opens on this conversation next time.
+        function onHidePopup() { if (root.pastOpen) root.togglePast() }
+        // You sent a prompt: show this conversation, where its reply goes.
+        function onScrollToEnd(force) { if (force && root.pastOpen) root.togglePast() }
         function onClearPick() {
             if (root.picked) root.picked.deselect()
             root.picked = null
@@ -216,6 +282,10 @@ FocusScope {
                 style: Text.Outline
                 styleColor: Qt.rgba(Backend.bg.r, Backend.bg.g, Backend.bg.b, 0.5)
             }
+            PastButton {
+                Layout.alignment: Qt.AlignVCenter
+                visible: !root.growsUp
+            }
             SizeButton {
                 Layout.alignment: Qt.AlignVCenter
                 visible: !root.growsUp
@@ -234,7 +304,7 @@ FocusScope {
             id: history
             Layout.fillWidth: true
             Layout.preferredHeight: held
-            visible: Backend.historyShown
+            visible: Backend.historyShown && !root.pastOpen
             clip: true
             contentWidth: width
             contentHeight: blocks.implicitHeight
@@ -371,6 +441,15 @@ FocusScope {
             }
         }
 
+        Past {
+            id: past
+            popup: root
+            visible: root.pastOpen
+            Layout.fillWidth: true
+            Layout.preferredHeight: root.pastOpen ? history.limit() : 0
+            onYChanged: root.paintPanelSoon()
+        }
+
         RowLayout {
             id: entryRow
             Layout.fillWidth: true
@@ -421,6 +500,10 @@ FocusScope {
                 onTextChanged: Backend.setEntryEmpty(text.length === 0)
             }
 
+            PastButton {
+                Layout.alignment: Qt.AlignVCenter
+                visible: root.growsUp
+            }
             SizeButton {
                 Layout.alignment: Qt.AlignVCenter
                 visible: root.growsUp

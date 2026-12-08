@@ -66,6 +66,9 @@ pub enum Effect {
     /// Drop the highlight in the line last clicked.
     ClearPick,
     Copy(String),
+    /// Show the saved conversations in the conversation's place: the list
+    /// (empty), or the one in this file.
+    Past(String),
 }
 
 /// A timer the controller set, come due (`AppEvent::Timer`).
@@ -192,6 +195,8 @@ struct State {
     empty_follow_ups: u32,
     /// The agent session has exchanges since it started (worth saving).
     session_dirty: bool,
+    /// The session's conversation, as it's saved (`[history] save`).
+    saved: Option<fsc_core::conversations::Conversation>,
     last_activity: Option<Instant>,
     /// A session's memory update was requested and hasn't reported back.
     memory_saving: bool,
@@ -336,6 +341,7 @@ impl Controller {
                 follow_up: false,
                 empty_follow_ups: 0,
                 session_dirty: false,
+                saved: None,
                 last_activity: None,
                 memory_saving: false,
                 quitting: false,
@@ -537,6 +543,22 @@ impl Controller {
             Command::Mic { name } => return self.set_mic(name),
             Command::Speak { mode } => return self.set_speak(mode),
             Command::Settings => return self.open_settings(),
+            Command::Past { .. } if self.headless() => return Reply::err("headless mode has no popup: use `fsc history`"),
+            Command::Past { number } => {
+                let all = fsc_core::conversations::list(&fsc_core::conversations::dir(&self.cfg));
+                if all.is_empty() && !self.cfg.history.save {
+                    return Reply::err("conversations aren't being saved: set `save = true` in [history] and restart");
+                }
+                let path = match number {
+                    None => String::new(),
+                    Some(n) => match n.checked_sub(1).and_then(|i| all.get(i)) {
+                        Some(c) => c.path.display().to_string(),
+                        None => return Reply::err(format!("there's no conversation {n}; `fsc history` lists {}", all.len())),
+                    },
+                };
+                self.show(false);
+                self.effects.push(Effect::Past(path));
+            }
             Command::Language { code } => return self.set_language(code),
             Command::Voice { name } => return self.set_voice(name),
             Command::Quit => self.quit(),
@@ -600,6 +622,8 @@ impl Controller {
                     self.speak(rest);
                 }
                 if let Some(cur) = &cur {
+                    let note = if interrupted { Some("(stopped)".to_string()) } else { error.as_ref().map(|e| format!("! {e}")) };
+                    self.record_answer(&cur.text, note);
                     self.history.update(cur.reply, |b| b.finished = true);
                     if cur.text.trim().is_empty() {
                         self.history.set_visible(cur.reply, false);
@@ -922,6 +946,7 @@ impl Controller {
             self.rotate_session();
         }
         self.st.session_dirty = true;
+        self.record_question(text, voice);
 
         self.show_current();
         let group = self.history.new_group();
@@ -943,6 +968,85 @@ impl Controller {
         }
         self.scroll_to_end(true);
         true
+    }
+
+    /// The saved conversations, newest first, for the popup (JSON).
+    pub fn past_list(&self) -> String {
+        let list: Vec<serde_json::Value> = fsc_core::conversations::list(&fsc_core::conversations::dir(&self.cfg))
+            .into_iter()
+            .map(|c| {
+                serde_json::json!({
+                    "path": c.path.display().to_string(),
+                    "title": c.title,
+                    "started": c.started,
+                    "computer": c.computer,
+                    "agent": c.agent,
+                })
+            })
+            .collect();
+        serde_json::Value::Array(list).to_string()
+    }
+
+    /// One saved conversation, for the popup (JSON), if `path` is one of
+    /// them: the view can't read just any file.
+    pub fn past_read(&self, path: &str) -> String {
+        let all = fsc_core::conversations::list(&fsc_core::conversations::dir(&self.cfg));
+        let Some(c) = all.iter().find(|c| c.path.display().to_string() == path) else { return "null".into() };
+        let Ok(exchanges) = fsc_core::conversations::read(&c.path) else { return "null".into() };
+        let exchanges: Vec<serde_json::Value> = exchanges
+            .into_iter()
+            .map(|e| serde_json::json!({ "question": e.question, "spoken": e.spoken, "answer": e.answer }))
+            .collect();
+        serde_json::json!({
+            "title": c.title,
+            "started": c.started,
+            "computer": c.computer,
+            "agent": c.agent,
+            "exchanges": exchanges,
+        })
+        .to_string()
+    }
+
+    /// With `[history] save` on, add a question to the conversation being
+    /// saved (starting one at the session's first question).
+    fn record_question(&mut self, text: &str, voice: bool) {
+        if !self.cfg.history.save {
+            return;
+        }
+        let name = self.st.agent.name();
+        let model = self.st.model.as_str();
+        let agent = if model.is_empty() || model.eq_ignore_ascii_case(name) {
+            name.to_string()
+        } else {
+            format!("{name} ({model})")
+        };
+        let conv = self.st.saved.get_or_insert_with(|| {
+            fsc_core::conversations::Conversation::new(
+                crate::log::now("%Y-%m-%d %H:%M:%S"),
+                fsc_core::system::computer_name(),
+                agent,
+            )
+        });
+        conv.exchanges.push(fsc_core::conversations::Exchange {
+            question: text.to_string(),
+            spoken: voice,
+            answer: String::new(),
+        });
+    }
+
+    /// The reply to the last recorded question has ended: save the file.
+    fn record_answer(&mut self, text: &str, note: Option<String>) {
+        let Some(conv) = self.st.saved.as_mut() else { return };
+        let Some(last) = conv.exchanges.last_mut() else { return };
+        last.answer = match note {
+            Some(note) if text.trim().is_empty() => note,
+            Some(note) => format!("{}\n\n{note}", text.trim()),
+            None => text.trim().to_string(),
+        };
+        let dir = fsc_core::conversations::dir(&self.cfg);
+        if let Err(e) = fsc_core::conversations::save(&dir, conv, self.cfg.history.keep) {
+            eprintln!("fsc: could not save the conversation in {}: {e}", dir.display());
+        }
     }
 
     /// Bring the current reply line up to date with its text.
@@ -994,6 +1098,7 @@ impl Controller {
         }
         st.memory_saving |= save && st.memory_on;
         st.session_dirty = false;
+        st.saved = None;
         st.last_activity = None;
     }
 
@@ -1426,6 +1531,7 @@ impl Controller {
             st.memory_saving |= st.session_dirty && st.memory_on;
             st.memory_on = cfg.memory();
             st.session_dirty = false;
+            st.saved = None;
             st.last_activity = None;
             st.agent = kind;
             st.model = pretty_model(&cfg.model_hint());

@@ -117,6 +117,18 @@ enum Cmd {
         #[arg(long)]
         force: bool,
     },
+    /// Saved conversations ([history] save): list them, newest first, or
+    /// print one by its number in that list.
+    History {
+        /// Which to print (1 is the newest).
+        number: Option<usize>,
+        /// Print the folder they're kept in.
+        #[arg(long)]
+        path: bool,
+        /// Show them in the popup instead (with a number: that one).
+        #[arg(long)]
+        open: bool,
+    },
     /// Start fscd when you log in (on), or stop doing that (off), the way
     /// this desktop does it. Shows the changes and asks first.
     Autostart {
@@ -165,6 +177,8 @@ fn main() -> ExitCode {
         Cmd::SetupKeys { desktop, remove, yes, force } => {
             return setup_keys::run(setup_keys::Args { what: setup_keys::What::Keys, desktop, remove, yes, force });
         }
+        Cmd::History { number, open: true, .. } => Command::Past { number },
+        Cmd::History { number, path, open: false } => return history(number, path),
         Cmd::Autostart { state, desktop, yes } => {
             let remove = state == OnOff::Off;
             return setup_keys::run(setup_keys::Args { what: setup_keys::What::Autostart, desktop, remove, yes, force: false });
@@ -225,4 +239,51 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// `fsc history`: reads the saved files itself, so fscd needn't be running.
+fn history(number: Option<usize>, path: bool) -> ExitCode {
+    let cfg = match fsc_core::config::Config::load() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("fsc: {e:#}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let dir = fsc_core::conversations::dir(&cfg);
+    if path {
+        println!("{}", dir.display());
+        return ExitCode::SUCCESS;
+    }
+    let all = fsc_core::conversations::list(&dir);
+    match number {
+        None if all.is_empty() => {
+            if cfg.history.save {
+                println!("No saved conversations yet (in {}).", dir.display());
+            } else {
+                println!("Conversations aren't being saved. To save them, set `save = true` in [history] (fsc settings) and restart.");
+            }
+        }
+        None => {
+            let wide = all.len().to_string().len();
+            for (i, c) in all.iter().enumerate() {
+                let when = c.started.get(..16).unwrap_or(&c.started);
+                println!("{:>wide$}  {when}  {}  {}", i + 1, c.title, format_args!("({})", c.computer));
+            }
+        }
+        Some(n) => match n.checked_sub(1).and_then(|i| all.get(i)) {
+            Some(c) => match std::fs::read_to_string(&c.path) {
+                Ok(text) => print!("{text}"),
+                Err(e) => {
+                    eprintln!("fsc: reading {}: {e}", c.path.display());
+                    return ExitCode::FAILURE;
+                }
+            },
+            None => {
+                eprintln!("fsc: there's no conversation {n}; `fsc history` lists {}", all.len());
+                return ExitCode::FAILURE;
+            }
+        },
+    }
+    ExitCode::SUCCESS
 }

@@ -9,6 +9,7 @@ fn main() {
         "qml/Block.qml",
         "qml/LayerPopup.qml",
         "qml/Line.qml",
+        "qml/Past.qml",
         "qml/PillButton.qml",
         "qml/Popup.qml",
         "qml/Shot.qml",

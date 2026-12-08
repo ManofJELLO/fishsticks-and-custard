@@ -45,6 +45,9 @@ pub enum Command {
     Status,
     /// Print what the assistant remembers between sessions.
     Memory,
+    /// Show the saved conversations in the popup, or the `number`th of
+    /// them (1 is the newest).
+    Past { number: Option<usize> },
     /// Delete long-term memory and start a fresh session.
     Forget,
     /// Switch to another agent (a `config::AgentKind` key: "claude", "codex", ...)

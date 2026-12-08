@@ -240,6 +240,7 @@ Changes made from the menu take effect straight away and are saved.
 | **Ctrl+C** | Copies the text you highlighted in the popup. With nothing highlighted, stops the reply. |
 | **Ctrl+Shift+C** | Copies the whole conversation in the popup, questions and replies, as plain text. |
 | **Ctrl+N** | Starts a new conversation. |
+| **Ctrl+H** | Shows saved conversations, or goes back to this one (see [Saving conversations](#saving-conversations)). |
 
 On a Mac, use **Cmd** for the **Ctrl** keys in the popup. The global keys are set in the
 `[keys]` section of the settings; on Linux, run `fsc setup-keys` after changing them. On a
@@ -264,6 +265,7 @@ full list.
 | `fsc speak [voice\|always\|never]` | Sets when replies are read aloud. |
 | `fsc language [code]` / `fsc voice [name]` | Lists the languages or voices, or switches. |
 | `fsc memory` / `fsc forget` | Shows what it remembers, or deletes it. |
+| `fsc history [n] [--open]` | Lists saved conversations, or prints one; `--open` shows them in the popup. |
 | `fsc settings` | Opens your settings. |
 | `fsc setup-keys [--remove]` | Linux: puts the keys from `[keys]` in your desktop's shortcuts, or takes them out. |
 | `fsc autostart on\|off` | Linux: starts the assistant when you log in, or stops doing that. |
@@ -383,6 +385,32 @@ kept in `memory.md` in the assistant's home, a plain text file you can read and 
 - `fsc forget` or **Forget memories** in the tray deletes it.
 - To turn memory off, set `memory = false` in the `[agent]` section of the settings.
 
+### Saving conversations
+
+Conversations aren't kept once they've scrolled away, unless you ask for that. To save
+them, set this in the settings and restart the assistant:
+
+```toml
+[history]
+save = true
+keep = 25        # the newest 25 are kept; older ones are deleted
+```
+
+Each conversation is then saved as a Markdown file, after every reply, with your
+questions and the replies (not screenshots). To read them:
+
+- **PAST** at the top of the popup (or **Ctrl+H**) lists them, newest first. Click one to
+  read it, and **Esc** to step back. **CURRENT** returns to this conversation.
+- `fsc history` lists them in a terminal, and `fsc history 3` prints the third.
+  `fsc history --open` shows the list in the popup, and `fsc history --open 3` that one.
+- `fsc history --path` says which folder they're in, to open them in another app.
+
+They're kept on your computer, in `~/.local/share/fsc/conversations` (Mac:
+`~/Library/Application Support/fsc/conversations`). If you've set
+[`memory_path`](#sharing-memory-between-computers), they go in its `conversations` folder
+instead, so your other computers can show them too. To keep them on this computer anyway,
+add `local = true` under `[history]`. The agent can't read them.
+
 ### Sharing memory between computers
 
 To have the same memory and personality on each of your computers (a Mac and a Linux
@@ -396,7 +424,8 @@ memory_path = "~/Sync/fsc"
 # On a Mac with iCloud Drive: "~/Library/Mobile Documents/com~apple~CloudDocs/fsc"
 ```
 
-`memory.md` and `persona.md` are then kept there. The first time a computer uses the
+`memory.md` and `persona.md` are then kept there, and [saved
+conversations](#saving-conversations) if you save them. The first time a computer uses the
 folder, its own memory is added to what's there, and its persona is copied in if the
 folder has none yet. If two computers change the memory at once and the sync service
 keeps both copies (a "conflicted copy" or `.sync-conflict` file), the assistant merges
@@ -432,6 +461,9 @@ mic) for listening: choose it in the tray's **Microphone** menu.
   Wayland"). The log shows exactly what it is told, on its `system:` line.
 - **Your memory file:** kept on your computer, unless you choose a synced folder for it
   ([`memory_path`](#sharing-memory-between-computers)). You can read, edit or delete it.
+- **Conversations:** not saved unless you turn [saving](#saving-conversations) on. Then
+  they're files on your computer (or in your synced folder), and only the newest 25 by
+  default.
 - **Speech models:** downloaded from fixed versions on Hugging Face and GitHub, and each
   file is checked against a fingerprint (SHA-256) built into the app before it's used.
 - **Actions:** anything that changes your computer or opens a web page is asked about
@@ -484,7 +516,8 @@ list to be asked again, or add one to `deny` to refuse it every time.
 |---|---|---|
 | Settings | `~/.config/fsc/config.toml` | `~/Library/Application Support/fsc/config.toml` |
 | The assistant's home (memory, persona, workspace) | `~/.local/share/fsc/home` | `~/Library/Application Support/fsc/home` |
-| Memory and persona, if you set `memory_path` | that folder | that folder |
+| Saved conversations, if you save them | `~/.local/share/fsc/conversations` | `~/Library/Application Support/fsc/conversations` |
+| Memory, persona and saved conversations, if you set `memory_path` | that folder | that folder |
 | Speech models | `~/.local/share/fsc/models` | `~/Library/Application Support/fsc/models` |
 | Log | `~/.local/state/fsc/fscd.log` | `~/Library/Application Support/fsc/state/fscd.log` |
 

@@ -61,6 +61,8 @@ pub mod qobject {
         #[qproperty(QString, meta)]
         #[qproperty(bool, shown)]
         #[qproperty(bool, history_shown, cxx_name = "historyShown")]
+        /// Saved conversations can be shown: saving is on, or some exist.
+        #[qproperty(bool, past_enabled, cxx_name = "pastEnabled")]
         /// A reply is on its way (the popup keeps room for it).
         #[qproperty(bool, busy)]
         /// A voice is loaded: replies' speakers can read them aloud.
@@ -120,6 +122,11 @@ pub mod qobject {
         #[cxx_name = "clearPick"]
         fn clear_pick(self: Pin<&mut Backend>);
 
+        /// Show the saved conversations: the list (`path` empty), or one.
+        #[qsignal]
+        #[cxx_name = "showPast"]
+        fn show_past(self: Pin<&mut Backend>, path: &QString);
+
         /// Put the popup up; `focus`: with the text field focused.
         #[qsignal]
         #[cxx_name = "showPopup"]
@@ -159,6 +166,19 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "copyHistory"]
         fn copy_history(self: Pin<&mut Backend>);
+
+        /// The saved conversations, newest first, as JSON: [{path, title,
+        /// started, computer, agent}].
+        #[qinvokable]
+        #[cxx_name = "pastList"]
+        fn past_list(self: Pin<&mut Backend>) -> QString;
+
+        /// One saved conversation (a `path` from `pastList`) as JSON:
+        /// {title, started, computer, agent, exchanges: [{question, spoken,
+        /// answer}]}, or "null".
+        #[qinvokable]
+        #[cxx_name = "pastRead"]
+        fn past_read(self: Pin<&mut Backend>, path: &QString) -> QString;
 
         /// Copy `text` (a highlight) and say so.
         #[qinvokable]
@@ -264,6 +284,7 @@ pub struct BackendRust {
     meta: QString,
     shown: bool,
     history_shown: bool,
+    past_enabled: bool,
     busy: bool,
     can_speak: bool,
     fg: QColor,
@@ -315,6 +336,9 @@ impl cxx_qt::Initialize for qobject::Backend {
         self.as_mut().set_font_family(QString::from(&ui.font));
         self.as_mut().set_popup_width(ui.width);
         self.as_mut().set_max_height(ui.max_height);
+        let history = &start.ctl.cfg.history;
+        let past = history.save || !fsc_core::conversations::list(&fsc_core::conversations::dir(&start.ctl.cfg)).is_empty();
+        self.as_mut().set_past_enabled(past);
         let (top, bottom, left, right) = ui.anchor.edges();
         // LayerShellQt's anchor bits.
         let anchors = top as i32 | (bottom as i32) << 1 | (left as i32) << 2 | (right as i32) << 3;
@@ -465,6 +489,10 @@ impl qobject::Backend {
                 Effect::Scroll { force } => self.as_mut().scroll_to_end(force),
                 Effect::ClearPick => self.as_mut().clear_pick(),
                 Effect::Copy(text) => qobject::set_clipboard(&QString::from(&text)),
+                Effect::Past(path) => {
+                    self.as_mut().set_past_enabled(true);
+                    self.as_mut().show_past(&QString::from(&path));
+                }
             }
         }
     }
@@ -509,6 +537,15 @@ impl qobject::Backend {
 
     pub fn copy_history(self: Pin<&mut Self>) {
         self.with_ctl(Controller::copy_history);
+    }
+
+    pub fn past_list(self: Pin<&mut Self>) -> QString {
+        QString::from(&self.with_ctl(|c| c.past_list()))
+    }
+
+    pub fn past_read(self: Pin<&mut Self>, path: &QString) -> QString {
+        let path = path.to_string();
+        QString::from(&self.with_ctl(|c| c.past_read(&path)))
     }
 
     pub fn copy_text(self: Pin<&mut Self>, text: &QString) {

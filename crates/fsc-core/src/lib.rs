@@ -2,6 +2,7 @@
 
 pub mod agent;
 pub mod config;
+pub mod conversations;
 pub mod ipc;
 pub mod lang;
 pub mod memory;

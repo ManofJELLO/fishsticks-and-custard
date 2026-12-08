@@ -80,6 +80,11 @@ hang_up_after_secs = 60                  # end a conversation after this much si
 wake_word = true                         # watch for the wake phrase (also talks over a reply); Mute wake word sets this
 wake_phrase = "fishsticks and custard"  # or change it live with `fsc wake <phrase>`; 5+ letters, up to 5 words
 
+[history]
+save = false                  # save each conversation as a Markdown file (the popup's PAST button, `fsc history`)
+keep = 25                     # how many to keep; older ones are deleted
+local = false                 # with memory_path set they're kept in that folder (and synced); true keeps them here
+
 [keys]                        # on Linux, run `fsc setup-keys` after changing these
 type = "alt+a"                # open the popup to type ("alt" is Option on a Mac; "" for none)
 talk = "alt+shift+a"          # hold to talk, or tap and just talk
