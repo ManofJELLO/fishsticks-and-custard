@@ -5,6 +5,8 @@ backend = "claude"            # "claude", "codex", "antigravity", "opencode", or
 # home = "~/.local/share/fsc/home"   # persona.md, memory.md and the agent's settings live here
 session_idle_minutes = 20     # start a fresh session after this long idle (0 = never)
 memory = true                 # remember durable facts across sessions (fsc memory / fsc forget)
+# memory_path = "~/Sync/fsc"   # keep memory.md and persona.md in this folder instead, e.g. one a sync
+#   service shares between your computers (restart after changing; see the README)
 # Switch from the tray's Agent menu or with `fsc agent <name>`; that rewrites `backend` here.
 # auto_allow = ["read", "search", "think"]   # ACP agents: tool kinds that run without asking
 #   ("fetch" would open web pages unasked; a page can carry instructions for the agent)

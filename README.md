@@ -383,6 +383,34 @@ kept in `memory.md` in the assistant's home, a plain text file you can read and 
 - `fsc forget` or **Forget memories** in the tray deletes it.
 - To turn memory off, set `memory = false` in the `[agent]` section of the settings.
 
+### Sharing memory between computers
+
+To have the same memory and personality on each of your computers (a Mac and a Linux
+desktop, say), keep them in a folder that a sync service shares: Syncthing, Dropbox,
+iCloud Drive, Google Drive, OneDrive or Nextcloud. Set `memory_path` in the `[agent]`
+section of the settings on each computer to that folder, then restart the assistant:
+
+```toml
+[agent]
+memory_path = "~/Sync/fsc"
+# On a Mac with iCloud Drive: "~/Library/Mobile Documents/com~apple~CloudDocs/fsc"
+```
+
+`memory.md` and `persona.md` are then kept there. The first time a computer uses the
+folder, its own memory is added to what's there, and its persona is copied in if the
+folder has none yet. If two computers change the memory at once and the sync service
+keeps both copies (a "conflicted copy" or `.sync-conflict` file), the assistant merges
+them back into `memory.md` the next time it starts a conversation.
+
+What each computer is allowed to do without asking (your **ALWAYS** answers) stays on that
+computer. Deleting the memory with `fsc forget` deletes it on all of them. Removing
+`memory_path` goes back to the files in this computer's home, as they were before.
+
+Before you choose a folder, two things to know:
+- **The sync service can read the files.** They're no longer only on your computer.
+- **Whoever can change the folder can steer the assistant.** Both files become part of the
+  agent's instructions, so don't use a folder that other people can write to.
+
 ## Bluetooth headsets
 
 Bluetooth earbuds and headsets have to switch into headset mode before their microphone
@@ -402,7 +430,8 @@ mic) for listening: choose it in the tray's **Microphone** menu.
   answers suit your computer, the agent is also told your system's name, its processor
   type and your desktop (for example "Fedora Linux 41 (x86_64), GNOME desktop on
   Wayland"). The log shows exactly what it is told, on its `system:` line.
-- **Your memory file:** kept on your computer. You can read, edit or delete it.
+- **Your memory file:** kept on your computer, unless you choose a synced folder for it
+  ([`memory_path`](#sharing-memory-between-computers)). You can read, edit or delete it.
 - **Speech models:** downloaded from fixed versions on Hugging Face and GitHub, and each
   file is checked against a fingerprint (SHA-256) built into the app before it's used.
 - **Actions:** anything that changes your computer or opens a web page is asked about
@@ -442,7 +471,7 @@ sets them) and your desktop's light or dark mode. On a Mac it sits on the system
 and follows its light or dark mode.
 
 **Personality:** how the assistant talks is described in `persona.md` in the assistant's
-home. Edit it and press **Ctrl+N** to start a conversation with the change. Leave out
+home (or the [`memory_path`](#sharing-memory-between-computers) folder). Edit it and press **Ctrl+N** to start a conversation with the change. Leave out
 which system you're on: the app adds that itself each time.
 
 **What Claude may do without asking:** your **ALWAYS** answers are saved in
@@ -455,6 +484,7 @@ list to be asked again, or add one to `deny` to refuse it every time.
 |---|---|---|
 | Settings | `~/.config/fsc/config.toml` | `~/Library/Application Support/fsc/config.toml` |
 | The assistant's home (memory, persona, workspace) | `~/.local/share/fsc/home` | `~/Library/Application Support/fsc/home` |
+| Memory and persona, if you set `memory_path` | that folder | that folder |
 | Speech models | `~/.local/share/fsc/models` | `~/Library/Application Support/fsc/models` |
 | Log | `~/.local/state/fsc/fscd.log` | `~/Library/Application Support/fsc/state/fscd.log` |
 

@@ -6,6 +6,10 @@
 //! lives in `<home>/memory.md`, a plain file the user can read or edit, and
 //! is appended to the system prompt of every new session. `fsc forget`
 //! deletes it.
+//!
+//! The folder it's in is `Config::memory_dir`: the assistant's home, or a
+//! folder of the user's choosing (`[agent] memory_path`) that a sync
+//! service may share between computers. Hence `merge_conflicts`.
 
 use std::path::{Path, PathBuf};
 
@@ -97,6 +101,56 @@ From earlier conversations. Use it naturally; don't recite it unless asked.\n\n{
     out
 }
 
+/// `facts` with `more` added after them (those not already there), at most
+/// `MAX_FACTS`. Near-duplicates are left for the next memory update to merge.
+pub fn union(facts: &[String], more: &[String]) -> Vec<String> {
+    let mut out = facts.to_vec();
+    for f in more {
+        if !out.contains(f) {
+            out.push(f.clone());
+        }
+    }
+    out.truncate(MAX_FACTS);
+    out
+}
+
+/// Fold copies a sync service made of `memory.md` when two computers changed
+/// it at once (Dropbox's "memory (conflicted copy …).md", Syncthing's
+/// "memory.sync-conflict-….md", iCloud's "memory 2.md", OneDrive's
+/// "memory-PC.md") back into it, and delete them. Only files that start with
+/// our header count. Returns the copies merged.
+pub fn merge_conflicts(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Ok(Vec::new()) };
+    let mut copies: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+            name != "memory.md"
+                && name.starts_with("memory")
+                && name.ends_with(".md")
+                && std::fs::read_to_string(p).is_ok_and(|t| t.starts_with(HEADER.lines().next().unwrap_or_default()) && t.contains(MARK))
+        })
+        .collect();
+    if copies.is_empty() {
+        return Ok(copies);
+    }
+    copies.sort();
+    let mut facts = load(dir);
+    for copy in &copies {
+        let theirs = std::fs::read_to_string(copy).map(|t| bullets(&t)).unwrap_or_default();
+        facts = union(&facts, &theirs);
+    }
+    save(dir, &facts)?;
+    for copy in &copies {
+        std::fs::remove_file(copy)?;
+    }
+    Ok(copies)
+}
+
+/// Words in `HEADER` that mark a file as ours.
+const MARK: &str = "Facts Fishsticks & Custard remembers";
+
 fn bullets(s: &str) -> Vec<String> {
     s.lines()
         .map(str::trim)
@@ -155,6 +209,35 @@ mod tests {
         forget(&dir).unwrap();
         assert!(load(&dir).is_empty());
         forget(&dir).unwrap(); // idempotent
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn union_keeps_order_and_cap() {
+        let a = facts(&["- a", "- b"]);
+        assert_eq!(union(&a, &facts(&["- b", "- c"])), facts(&["- a", "- b", "- c"]));
+        let many: Vec<String> = (0..50).map(|i| format!("- {i}")).collect();
+        assert_eq!(union(&a, &many).len(), MAX_FACTS);
+        assert_eq!(union(&a, &many)[..2], a[..]);
+    }
+
+    #[test]
+    fn sync_conflict_copies_are_merged() {
+        let dir = std::env::temp_dir().join(format!("fsc-mem-conflict-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        save(&dir, &facts(&["- Has a cat", "- Lives in Leeds"])).unwrap();
+        let copy = |name: &str, f: &[&str]| std::fs::write(dir.join(name), format!("{HEADER}{}\n", f.join("\n"))).unwrap();
+        copy("memory (conflicted copy 2026-12-07).md", &["- Has a cat", "- Plays the cello"]);
+        copy("memory.sync-conflict-20261207-101010-ABCDEFG.md", &["- Drinks tea"]);
+        // Not ours: kept as it is.
+        std::fs::write(dir.join("memory notes.md"), "- my own notes\n").unwrap();
+        let merged = merge_conflicts(&dir).unwrap();
+        assert_eq!(merged.len(), 2);
+        assert_eq!(load(&dir), facts(&["- Has a cat", "- Lives in Leeds", "- Plays the cello", "- Drinks tea"]));
+        assert!(dir.join("memory notes.md").exists());
+        assert!(!dir.join("memory (conflicted copy 2026-12-07).md").exists());
+        assert!(merge_conflicts(&dir).unwrap().is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

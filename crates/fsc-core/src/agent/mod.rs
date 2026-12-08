@@ -284,9 +284,14 @@ pub(crate) trait Conn: Send {
 /// Create the assistant's working directory with the default persona.
 /// A persona the user may have edited is never overwritten.
 pub fn ensure_home(home: &Path) -> std::io::Result<()> {
-    use sha2::{Digest, Sha256};
     std::fs::create_dir_all(home)?;
-    let persona = home.join("persona.md");
+    seed_persona(home)
+}
+
+/// Seed `persona.md` in `dir`, or replace an unedited old default.
+fn seed_persona(dir: &Path) -> std::io::Result<()> {
+    use sha2::{Digest, Sha256};
+    let persona = dir.join("persona.md");
     let stale = || {
         std::fs::read_to_string(&persona).is_ok_and(|text| {
             // Compared with LF line ends: a Windows checkout or editor may use CRLF.
@@ -300,10 +305,44 @@ pub fn ensure_home(home: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Make `dir` (`Config::memory_dir`, when it isn't the home) ready: a
+/// folder chosen for memory, maybe shared with other computers. The first
+/// time this computer uses it, its persona is copied there if the folder has
+/// none, and its remembered facts are added to the folder's. Copies a sync
+/// service made in a conflict are merged back every time.
+pub fn adopt_memory_dir(home: &Path, dir: &Path) -> std::io::Result<()> {
+    if dir == home {
+        return Ok(());
+    }
+    std::fs::create_dir_all(dir)?;
+    let shared_persona = dir.join("persona.md");
+    if !shared_persona.exists() && home.join("persona.md").exists() {
+        std::fs::copy(home.join("persona.md"), &shared_persona)?;
+    }
+    seed_persona(dir)?;
+    // Once per folder: remembered in the home, which is this computer's own.
+    let marker = home.join(".memory-path");
+    let id = dir.display().to_string();
+    if std::fs::read_to_string(&marker).ok().as_deref() != Some(id.as_str()) {
+        let mine = memory::load(home);
+        if !mine.is_empty() {
+            let merged = memory::union(&memory::load(dir), &mine);
+            memory::save(dir, &merged)?;
+            eprintln!("fsc: added this computer's memory to {}", dir.display());
+        }
+        std::fs::write(&marker, id)?;
+    }
+    for copy in memory::merge_conflicts(dir)? {
+        eprintln!("fsc: merged the sync copy {} into memory.md", copy.display());
+    }
+    Ok(())
+}
+
 /// persona.md, the system it runs on, and remembered facts (and the user's
-/// language, when it isn't English), fresh for each session.
-fn session_prompt(home: &Path, memory: bool) -> String {
-    let persona = std::fs::read_to_string(home.join("persona.md")).unwrap_or_else(|_| PERSONA.to_string());
+/// language, when it isn't English), fresh for each session. `dir` is
+/// `Config::memory_dir`.
+fn session_prompt(dir: &Path, memory: bool) -> String {
+    let persona = std::fs::read_to_string(dir.join("persona.md")).unwrap_or_else(|_| PERSONA.to_string());
     let persona = format!(
         "{}\n\n## This computer\n\nYou are running on {}. Use commands, paths and app names that suit it, \
 and check before assuming a program is installed.\n",
@@ -314,7 +353,7 @@ and check before assuming a program is installed.\n",
         Some(note) => format!("{}\n\n## Language\n\n{note}\n", persona.trim_end()),
         None => persona,
     };
-    let facts = if memory { memory::load(home) } else { Vec::new() };
+    let facts = if memory { memory::load(dir) } else { Vec::new() };
     memory::session_prompt(&persona, &facts, memory)
 }
 
@@ -351,6 +390,8 @@ enum After {
 struct Session<B: Backend, F> {
     backend: B,
     home: PathBuf,
+    /// Where memory.md and persona.md are (`Config::memory_dir`).
+    files: PathBuf,
     memory: bool,
     emit: F,
     conn: Option<B::Conn>,
@@ -372,7 +413,7 @@ struct Session<B: Backend, F> {
 
 impl<B: Backend, F: Fn(AgentEvent)> Session<B, F> {
     async fn start(&mut self) {
-        let prompt = session_prompt(&self.home, self.memory);
+        let prompt = session_prompt(&self.files, self.memory);
         match self.backend.start(&self.home, &prompt).await {
             Ok((conn, events)) => {
                 self.conn = Some(conn);
@@ -409,7 +450,7 @@ impl<B: Backend, F: Fn(AgentEvent)> Session<B, F> {
     async fn restart(&mut self) {
         self.dirty = false;
         if !self.closing && let Some(c) = self.conn.as_mut() {
-            let prompt = session_prompt(&self.home, self.memory);
+            let prompt = session_prompt(&self.files, self.memory);
             match c.new_session(&self.home, &prompt).await {
                 Ok(events) => return self.apply(events),
                 Err(e) if !e.is_empty() => eprintln!("fsc: new session failed, restarting the agent: {e}"),
@@ -477,7 +518,7 @@ impl<B: Backend, F: Fn(AgentEvent)> Session<B, F> {
     fn memory_failed(&self, error: impl Into<String>) {
         (self.emit)(AgentEvent::MemorySaved {
             ok: false,
-            facts: memory::load(&self.home).len(),
+            facts: memory::load(&self.files).len(),
             error: Some(error.into()),
         });
     }
@@ -485,7 +526,7 @@ impl<B: Backend, F: Fn(AgentEvent)> Session<B, F> {
     /// Ask the session for its memory update. `false` (and a failed
     /// `MemorySaved`) if it couldn't be sent.
     async fn begin_save(&mut self) -> bool {
-        let prompt = memory::update_prompt(&memory::load(&self.home));
+        let prompt = memory::update_prompt(&memory::load(&self.files));
         let sent = match self.conn.as_mut() {
             Some(c) => c.prompt(&prompt).await,
             None => Err(std::io::Error::other("the agent is not running")),
@@ -637,7 +678,7 @@ impl<B: Backend, F: Fn(AgentEvent)> Session<B, F> {
                 eprintln!("fsc: new agent session");
             }
             Req::Forget => {
-                if let Err(e) = memory::forget(&self.home) {
+                if let Err(e) = memory::forget(&self.files) {
                     eprintln!("fsc: could not delete memory: {e}");
                 }
                 if self.turn.active && self.turn.internal {
@@ -680,7 +721,7 @@ impl<B: Backend, F: Fn(AgentEvent)> Session<B, F> {
                 After::Drained => self.begin_save().await,
                 After::Memory { ok, reply } => {
                     // The memory update finished: store it, then start the new session.
-                    let event = finish_save(&self.home, ok, reply);
+                    let event = finish_save(&self.files, ok, reply);
                     eprintln!("fsc: {event:?}");
                     (self.emit)(event);
                     false
@@ -730,14 +771,15 @@ where
     let mut carried = VecDeque::new();
     loop {
         let memory = cfg.memory();
+        let files = cfg.memory_dir();
         let next = match cfg.agent.backend {
             AgentKind::Claude => {
                 let backend = claude::ClaudeCli::new(cfg.claude.clone());
-                actor(backend, memory, home.clone(), &mut rx, &emit, carried).await
+                actor(backend, memory, (home.clone(), files), &mut rx, &emit, carried).await
             }
             kind => {
                 let backend = acp::Acp::new(kind, cfg.acp_agent(kind), &cfg.agent.auto_allow);
-                actor(backend, memory, home.clone(), &mut rx, &emit, carried).await
+                actor(backend, memory, (home.clone(), files), &mut rx, &emit, carried).await
             }
         };
         let Some((next, queued)) = next else { return };
@@ -751,7 +793,7 @@ where
 async fn actor<B, F>(
     backend: B,
     memory: bool,
-    home: PathBuf,
+    (home, files): (PathBuf, PathBuf),
     rx: &mut mpsc::UnboundedReceiver<Req>,
     emit: &F,
     queued: VecDeque<String>,
@@ -763,9 +805,13 @@ where
     if let Err(e) = ensure_home(&home).and_then(|()| backend.prepare(&home)) {
         eprintln!("fsc: could not prepare {}: {e}", home.display());
     }
+    if let Err(e) = adopt_memory_dir(&home, &files) {
+        eprintln!("fsc: could not use the memory folder {}: {e}", files.display());
+    }
     let mut s = Session {
         backend,
         home,
+        files,
         memory,
         emit,
         conn: None,
@@ -877,10 +923,10 @@ fn on_event<F: Fn(AgentEvent)>(event: Event, turn: &mut Turn, emit: &F) -> After
 }
 
 /// Store the memory update's reply and report the outcome.
-fn finish_save(home: &Path, ok: bool, reply: String) -> AgentEvent {
-    let current = memory::load(home);
+fn finish_save(dir: &Path, ok: bool, reply: String) -> AgentEvent {
+    let current = memory::load(dir);
     match (ok, memory::parse_reply(&reply, &current)) {
-        (true, Some(facts)) => match memory::save(home, &facts) {
+        (true, Some(facts)) => match memory::save(dir, &facts) {
             Ok(()) => AgentEvent::MemorySaved { ok: true, facts: facts.len(), error: None },
             Err(e) => AgentEvent::MemorySaved { ok: false, facts: current.len(), error: Some(e.to_string()) },
         },
@@ -937,6 +983,42 @@ pub fn pretty_model(model: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn memory_folder_is_adopted_once_and_shared() {
+        let root = std::env::temp_dir().join(format!("fsc-memdir-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (laptop, desktop, shared) = (root.join("laptop"), root.join("desktop"), root.join("sync/fsc"));
+        let facts = |v: &[&str]| v.iter().map(|f| f.to_string()).collect::<Vec<_>>();
+
+        // The laptop, with its own persona and memory, starts using the folder.
+        ensure_home(&laptop).unwrap();
+        std::fs::write(laptop.join("persona.md"), "You are Custard.\n").unwrap();
+        memory::save(&laptop, &facts(&["- Has a cat"])).unwrap();
+        adopt_memory_dir(&laptop, &shared).unwrap();
+        assert_eq!(std::fs::read_to_string(shared.join("persona.md")).unwrap(), "You are Custard.\n");
+        assert_eq!(memory::load(&shared), facts(&["- Has a cat"]));
+        assert!(session_prompt(&shared, true).starts_with("You are Custard."));
+
+        // Facts it later forgets aren't brought back from the laptop's old file.
+        memory::save(&shared, &facts(&["- Has two cats"])).unwrap();
+        adopt_memory_dir(&laptop, &shared).unwrap();
+        assert_eq!(memory::load(&shared), facts(&["- Has two cats"]));
+
+        // The desktop joins: its facts are added, the shared persona kept.
+        ensure_home(&desktop).unwrap();
+        memory::save(&desktop, &facts(&["- Works nights"])).unwrap();
+        adopt_memory_dir(&desktop, &shared).unwrap();
+        assert_eq!(memory::load(&shared), facts(&["- Has two cats", "- Works nights"]));
+        assert_eq!(std::fs::read_to_string(shared.join("persona.md")).unwrap(), "You are Custard.\n");
+
+        // No folder set: nothing happens.
+        let marker = std::fs::read_to_string(desktop.join(".memory-path")).unwrap();
+        adopt_memory_dir(&desktop, &desktop).unwrap();
+        assert_eq!(std::fs::read_to_string(desktop.join(".memory-path")).unwrap(), marker);
+        assert_eq!(memory::load(&desktop), facts(&["- Works nights"]));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn old_default_persona_is_replaced_edited_kept() {
@@ -1178,7 +1260,7 @@ mod tests {
                 let emit = move |e| {
                     let _ = etx.send(e);
                 };
-                actor(f, true, h, &mut rx, &emit, VecDeque::new()).await
+                actor(f, true, (h.clone(), h), &mut rx, &emit, VecDeque::new()).await
             });
             Self { fake, tx, events, home, done }
         }

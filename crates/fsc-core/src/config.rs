@@ -288,6 +288,10 @@ pub struct AgentConfig {
     /// Before a session ends, save durable facts about the user to
     /// `<home>/memory.md` and load them into new sessions. Default on.
     pub memory: Option<bool>,
+    /// A folder for `memory.md` and `persona.md` instead of the home, such
+    /// as one a sync service (Syncthing, Dropbox, iCloud Drive, Google Drive)
+    /// shares between computers. See `Config::memory_dir`.
+    pub memory_path: Option<PathBuf>,
 }
 
 impl Default for AgentConfig {
@@ -298,6 +302,7 @@ impl Default for AgentConfig {
             home: None,
             session_idle_minutes: None,
             memory: None,
+            memory_path: None,
         }
     }
 }
@@ -646,6 +651,15 @@ impl Config {
         Ok(path)
     }
 
+    /// Where `memory.md` and `persona.md` are kept: `[agent] memory_path`,
+    /// else the home.
+    pub fn memory_dir(&self) -> PathBuf {
+        match self.agent.memory_path.as_ref().filter(|p| !p.as_os_str().is_empty()) {
+            Some(p) => expand_tilde(p, directories::BaseDirs::new().as_ref().map(|d| d.home_dir())),
+            None => self.home(),
+        }
+    }
+
     /// The assistant's home (`[agent] home`).
     pub fn home(&self) -> PathBuf {
         let base = directories::BaseDirs::new();
@@ -810,6 +824,11 @@ mod tests {
         // [agent] wins when both are set.
         let c: Config = toml::from_str("[claude]\nmemory = false\n[agent]\nmemory = true\nhome = \"/srv/b\"\n").unwrap();
         assert!(c.memory());
+        assert_eq!(c.memory_dir(), PathBuf::from("/srv/b"));
+        let c: Config = toml::from_str("[agent]\nhome = \"/srv/b\"\nmemory_path = \"/sync/fsc\"\n").unwrap();
+        assert_eq!(c.memory_dir(), PathBuf::from("/sync/fsc"));
+        let c: Config = toml::from_str("[agent]\nhome = \"/srv/b\"\nmemory_path = \"\"\n").unwrap();
+        assert_eq!(c.memory_dir(), PathBuf::from("/srv/b"));
         assert_eq!(c.home(), PathBuf::from("/srv/b"));
     }
 

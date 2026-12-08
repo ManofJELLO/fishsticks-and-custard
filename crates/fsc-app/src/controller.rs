@@ -507,9 +507,9 @@ impl Controller {
                 return Reply::state(s);
             }
             Command::Memory => {
-                let home = self.cfg.home();
-                let path = fsc_core::memory::path(&home);
-                let facts = fsc_core::memory::load(&home);
+                let dir = self.cfg.memory_dir();
+                let path = fsc_core::memory::path(&dir);
+                let facts = fsc_core::memory::load(&dir);
                 return Reply::state(if facts.is_empty() {
                     "(nothing remembered yet)".to_string()
                 } else {
