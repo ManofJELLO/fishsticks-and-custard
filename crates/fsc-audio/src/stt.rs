@@ -37,7 +37,7 @@ pub fn wake_language(phrase: &str, language: &str) -> String {
 /// already said, dropping the phrase from what it hears, and reads it into
 /// short answers ("Ja." heard as "Arch Linux, Hyprland."). Tested with real
 /// models; the wake matcher's fuzziness covers the spelling instead.
-fn prompt_for(language: &str, phrase: &str) -> String {
+pub(crate) fn prompt_for(language: &str, phrase: &str) -> String {
     if language == "en" {
         format!(
             "Talking to my desktop assistant, {}, on {}.",
@@ -172,6 +172,15 @@ impl Stt {
         let language = wake_language(&phrase, &language);
         let state = self.wake.as_ref().map_or(&self.state, |(_, s)| s);
         self.run(state, pcm, &language, &prompt_for(&language, &phrase))
+    }
+
+    /// `transcribe_wake` with another prompt: for the false-wake probe.
+    #[cfg(test)]
+    pub(crate) fn transcribe_wake_prompted(&self, pcm: &[f32], prompt: &str) -> Result<String> {
+        let (language, phrase) = self.languages();
+        let language = wake_language(&phrase, &language);
+        let state = self.wake.as_ref().map_or(&self.state, |(_, s)| s);
+        self.run(state, pcm, &language, prompt)
     }
 
     /// The wake phrase has a (smaller) model of its own: what's said after

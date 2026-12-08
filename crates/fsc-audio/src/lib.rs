@@ -263,6 +263,10 @@ struct WakeDetector {
     spotted: bool,
     finishing: bool,
     dropped: bool,
+    /// For the log when a spot is dropped: what the early check heard, and
+    /// what the whole segment turned out to be.
+    spot_heard: String,
+    drop_heard: String,
 }
 
 #[derive(Default, PartialEq)]
@@ -419,7 +423,10 @@ impl WakeDetector {
                 if let Some(rest) = hit {
                     return Some((heard, command(rest)));
                 }
-                self.dropped |= job.heard;
+                if job.heard {
+                    self.dropped = true;
+                    self.drop_heard = heard.clone();
+                }
                 if job.heard && differs && let Some(m) = main {
                     self.dropped = false;
                     // The early look heard the phrase but the whole segment's
@@ -444,6 +451,7 @@ impl WakeDetector {
                 self.lead = wake::Lead::Any(usize::MAX);
                 self.heard = true;
                 self.spotted = true;
+                self.spot_heard = heard.clone();
             } else if wake::could_start(&heard, phrase) {
                 // Maybe mid-phrase ("hey, uh... fishsticks and"): look again later.
                 self.check = Check::Due(seg.len() + RECHECK);
@@ -457,6 +465,16 @@ impl WakeDetector {
         }
         None
     }
+}
+
+/// The first `n` words of `text`, with "…" if there were more.
+fn first_words(text: &str, n: usize) -> String {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let mut out = words.iter().take(n).copied().collect::<Vec<_>>().join(" ");
+    if words.len() > n {
+        out.push('…');
+    }
+    out
 }
 
 /// Feed fresh mic audio to `det`. Returns (what was heard, what followed the
@@ -1047,6 +1065,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         let (Some(vad), Some(stt)) = (self.vad.as_mut(), self.stt.as_ref()) else { return };
         let hit = detect_wake(&mut w.det, &fresh, vad, stt, &self.cfg);
         let news = w.det.take_news();
+        let spot_heard = news.dropped.then(|| (std::mem::take(&mut w.det.spot_heard), std::mem::take(&mut w.det.drop_heard)));
         if news.spotted && !self.own_voice() {
             self.spotted = true;
             (self.emit)(AudioEvent::WakeSpotted);
@@ -1055,7 +1074,10 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             (self.emit)(AudioEvent::Transcribing);
         }
         if news.dropped && std::mem::take(&mut self.spotted) {
-            eprintln!("fsc: not the wake phrase after all");
+            // What it took for the phrase, and the start of what it was:
+            // enough to see why, without logging the conversation.
+            let (early, full) = spot_heard.unwrap_or_default();
+            eprintln!("fsc: not the wake phrase after all: heard {early:?} at first, then {:?}", first_words(&full, 10));
             (self.emit)(AudioEvent::WakeDropped);
         }
         let Some(hit) = hit else { return };
@@ -1525,6 +1547,120 @@ mod tests {
         let mut c = say(&mut tts, "and then we walked all the way down to the harbour to look at the boats.");
         c.extend(&silence);
         assert!(run(&mut vad, &c).is_none());
+    }
+
+    /// How often the early wake check "hears" the phrase in short sounds that
+    /// aren't it, per prompt. `cargo test -p fsc-audio --release -- --ignored
+    /// false_wake_probe --nocapture`.
+    #[test]
+    #[ignore]
+    fn false_wake_probe() {
+        let cfg = VoiceConfig::default();
+        let env = test_env();
+        let voice = cfg.voice();
+        let mut tts = Tts::load(env, &models::piper_path(&voice), &models::piper_config_path(&voice), 1.0).unwrap();
+        let wake = models::wake_path(&cfg);
+        let stt = Stt::load(&models::whisper_path(&cfg), wake.as_deref(), &cfg.spoken().whisper, cfg.gpu, &cfg.wake_phrase).unwrap();
+        let say = |tts: &mut Tts, text: &str| {
+            let pcm = tts.synth(text).unwrap();
+            let mut rs = io::Resampler::new(tts.sample_rate(), MIC_RATE);
+            let mut out = Vec::new();
+            rs.push(&pcm, &mut out);
+            out
+        };
+        let rate = MIC_RATE as usize;
+        // A cheap repeatable noise source.
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut noise = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 11) as f32 / (1u64 << 53) as f32 * 2.0 - 1.0
+        };
+        let mut clips: Vec<(String, Vec<f32>)> = Vec::new();
+        for text in [
+            "Okay.", "Yes.", "No.", "Hmm.", "Uh huh.", "Thanks.", "What?", "Hey.", "Right.", "Oh no.", "Sure thing.",
+            "Fish.", "Custard.", "Dinner.", "Hello there.", "Come here.", "Good dog.", "See you later.", "One moment.",
+            "Let me think.", "I don't know.", "Oh, nice.", "Wait.", "Excuse me.", "Bless you.", "Alright then.",
+        ] {
+            let pcm = say(&mut tts, text);
+            clips.push((format!("said {text:?}"), pcm));
+        }
+        for (name, secs, level) in [("cough-like burst", 0.25, 0.5), ("breath", 0.8, 0.05), ("long noise", 1.5, 0.2), ("loud burst", 0.1, 0.9)] {
+            let n = (rate as f32 * secs) as usize;
+            let pcm = (0..n).map(|i| noise() * level * (1.0 - i as f32 / n as f32)).collect();
+            clips.push((name.into(), pcm));
+        }
+        // Key clicks: short decaying impulses.
+        let mut clicks = vec![0.0f32; rate * 3 / 2];
+        for k in 0..12 {
+            let at = k * rate / 9;
+            for i in 0..200 {
+                clicks[at + i] = noise() * 0.6 * (1.0 - i as f32 / 200.0);
+            }
+        }
+        clips.push(("typing".into(), clicks));
+        let hum: Vec<f32> = (0..rate * 3 / 2).map(|i| (i as f32 * 120.0 * std::f32::consts::TAU / rate as f32).sin() * 0.2).collect();
+        clips.push(("120 Hz hum".into(), hum));
+        let chord: Vec<f32> = (0..rate * 3 / 2)
+            .map(|i| {
+                let t = i as f32 / rate as f32;
+                [261.6f32, 329.6, 392.0].iter().map(|f| (t * f * std::f32::consts::TAU).sin()).sum::<f32>() * 0.08
+            })
+            .collect();
+        clips.push(("music chord".into(), chord));
+
+        let current = super::stt::prompt_for("en", &cfg.wake_phrase);
+        let prompts = [("current", current.clone()), ("none", String::new()), ("phrase only", "Fishsticks and custard.".to_string())];
+        for (label, prompt) in &prompts {
+            let mut hits = Vec::new();
+            for (name, pcm) in &clips {
+                // As the early check sees it: the preroll and up to 1.5 s.
+                let mut seg = vec![0.0f32; PREROLL / 2];
+                seg.extend(pcm.iter().take(EARLY_CHECK));
+                let heard = stt.transcribe_wake_prompted(&seg, prompt).unwrap_or_default();
+                if wake::match_wake_after(&heard, &cfg.wake_phrase, wake::Lead::Fillers, "en").is_some() {
+                    hits.push(format!("{name} -> {heard:?}"));
+                }
+                if std::env::var_os("FSC_PROBE_ALL").is_some() {
+                    eprintln!("  [{label}] {name}: {heard:?}");
+                }
+            }
+            eprintln!("prompt {label} ({prompt:?}): {} of {} clips heard as the wake phrase", hits.len(), clips.len());
+            for h in &hits {
+                eprintln!("    {h}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_dropped_spot_keeps_what_was_heard() {
+        let phrase = "fishsticks and custard";
+        let mut det = WakeDetector::default();
+        det.start(vec![0.0; EARLY_CHECK], EARLY_CHECK, wake::Lead::Fillers);
+        det.check = Check::Waiting;
+        let job = |det: &WakeDetector, done: bool, text: &str| {
+            let (tx, rx) = mpsc::channel();
+            tx.send((text.to_string(), None, false)).unwrap();
+            Job { generation: det.generation, done, lead: wake::Lead::Fillers, heard: det.heard, rx }
+        };
+        let early = job(&det, false, "Fish sticks and custard");
+        det.jobs.push_back(early);
+        assert!(det.poll(phrase, "en").is_none());
+        assert!(det.take_news().spotted);
+        let full = job(&det, true, "Fish, I said, sticks to the pan and the custard went everywhere today");
+        det.jobs.push_back(full);
+        assert!(det.poll(phrase, "en").is_none());
+        assert!(det.take_news().dropped);
+        assert_eq!(det.spot_heard, "Fish sticks and custard");
+        assert!(det.drop_heard.starts_with("Fish, I said"));
+    }
+
+    #[test]
+    fn first_words_cuts_long_text() {
+        assert_eq!(first_words("Fish sticks and custard", 10), "Fish sticks and custard");
+        assert_eq!(first_words("one two three four", 2), "one two…");
+        assert_eq!(first_words("", 3), "");
     }
 
     #[test]
