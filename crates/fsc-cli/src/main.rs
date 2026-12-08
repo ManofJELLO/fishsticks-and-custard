@@ -3,6 +3,7 @@ use fsc_core::ipc::{self, Command};
 use std::process::ExitCode;
 
 mod fetch;
+mod mcp;
 mod setup_keys;
 
 /// Control the Fishsticks & Custard assistant daemon (fscd).
@@ -117,6 +118,13 @@ enum Cmd {
         #[arg(long)]
         force: bool,
     },
+    /// Pick a part of the screen (drag a box, or click a window), then ask
+    /// about it: the popup opens with it attached to your next question
+    Look,
+    /// Run the screen tool the assistant gives its agent (an MCP server on
+    /// stdin/stdout; the agent starts it)
+    #[command(hide = true)]
+    Mcp,
     /// Saved conversations ([history] save): list them, newest first, or
     /// print one by its number in that list.
     History {
@@ -179,6 +187,8 @@ fn main() -> ExitCode {
         }
         Cmd::History { number, open: true, .. } => Command::Past { number },
         Cmd::History { number, path, open: false } => return history(number, path),
+        Cmd::Look => Command::Look,
+        Cmd::Mcp => return mcp::run(),
         Cmd::Autostart { state, desktop, yes } => {
             let remove = state == OnOff::Off;
             return setup_keys::run(setup_keys::Args { what: setup_keys::What::Autostart, desktop, remove, yes, force: false });

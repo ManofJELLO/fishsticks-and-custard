@@ -85,6 +85,11 @@ save = false                  # save each conversation as a Markdown file (the p
 keep = 25                     # how many to keep; older ones are deleted
 local = false                 # with memory_path set they're kept in that folder (and synced); true keeps them here
 
+[context]
+window = false                # send the window you were in (app and title) and any text you'd selected with each question
+screen_tool = "ask"           # the agent's tool to look at your screen: "ask" each time, "always", or "off"
+
 [keys]                        # on Linux, run `fsc setup-keys` after changing these
 type = "alt+a"                # open the popup to type ("alt" is Option on a Mac; "" for none)
 talk = "alt+shift+a"          # hold to talk, or tap and just talk
+look = "alt+s"                # pick a part of the screen to ask about (`fsc look`)

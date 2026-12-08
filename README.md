@@ -26,6 +26,7 @@ a small popup and, if you spoke, reads the reply aloud.
 - [Install](#install)
 - [Getting started](#getting-started)
 - [When it asks first](#when-it-asks-first)
+- [Showing it your screen](#showing-it-your-screen)
 - [The tray icon](#the-tray-icon)
 - [Keys and commands](#keys-and-commands)
 - [Desktops](#desktops)
@@ -203,6 +204,33 @@ asked first.
 Opening a page asks because a page can contain instructions aimed at the agent. Answer
 **ALWAYS** for a site you trust, and it won't ask about that site again.
 
+## Showing it your screen
+
+Press **Alt+S** (Mac: **Option+S**), or run `fsc look`, and pick a part of the screen:
+drag a box around it, or click a window. The popup opens with the screenshot attached to
+your next question ("what does this error mean?"); type or say it. Closing the popup
+drops the screenshot. **Esc** while picking cancels.
+
+The agent can also ask to look by itself, when you say something like "what's this on my
+screen?". A card asks **MAY I LOOK AT YOUR SCREEN?** first, every time, unless you answer
+**ALWAYS**. The popup steps aside while the screenshot is taken.
+
+| Desktop | How you pick |
+|---|---|
+| **Hyprland**, **Sway** | Drag a box, or click a window (needs `grim` and `slurp`). |
+| **niri** | Drag a box (needs `grim` and `slurp`). |
+| **GNOME**, **KDE Plasma**, **COSMIC** | The desktop's own screenshot tool opens; pick the area there. |
+| **macOS** | Drag a box, or press Space and click a window. The first time, allow **Screen Recording** in System Settings > Privacy & Security. |
+
+Screenshots go to the agent with your question and aren't kept: a saved conversation
+shows `[screenshot]` where one was. Codex, Antigravity and OpenCode get them in the
+message if they can take pictures; otherwise as a file in the assistant's workspace (the
+newest 10 are kept there).
+
+To tell the agent which window you were in, without a screenshot, set `window = true`
+under `[context]`. Each question then carries the app's name and window title, and any
+text you'd selected (up to 2,000 characters; not on GNOME). It's off by default.
+
 ## The tray icon
 
 <p align="center"><img src="docs/images/tray-icons.png" alt="Tray icons: police box when ready, with a red dot while recording, dimmed when the wake word is muted; the fishbone alternative; and the fez used in the macOS menu bar" width="780"></p>
@@ -235,6 +263,7 @@ Changes made from the menu take effect straight away and are saved.
 |---|---|
 | **Alt+A** (Mac: **Option+A**) | Opens the popup for typing. |
 | **Alt+Shift+A** (Mac: **Option+Shift+A**) | Hold to talk, or tap to talk until you stop. On GNOME, KDE, COSMIC and niri, tap it: their shortcuts can't act when a key is let go. |
+| **Alt+S** (Mac: **Option+S**) | Pick a part of the screen to ask about (see [Showing it your screen](#showing-it-your-screen)). |
 | **Enter** | Sends your message. |
 | **Esc** | Hides the popup, and hangs up a voice conversation. A reply still in progress finishes as text, and you get a notification. |
 | **Ctrl+C** | Copies the text you highlighted in the popup. With nothing highlighted, stops the reply. |
@@ -254,6 +283,7 @@ full list.
 |---|---|
 | `fsc ask "…"` | Asks a question without opening the text field. |
 | `fsc type` / `fsc listen` | Opens the popup for typing, or starts listening. |
+| `fsc look` | Picks a part of the screen to ask about. |
 | `fsc stop` / `fsc new` | Stops the reply, or starts a new conversation. |
 | `fsc allow [--always]` / `fsc deny` | Answers a permission question. |
 | `fsc status` | Prints what it's doing: `ready`, `listening`, `thinking`, and so on. |
@@ -464,6 +494,9 @@ mic) for listening: choose it in the tray's **Microphone** menu.
 - **Conversations:** not saved unless you turn [saving](#saving-conversations) on. Then
   they're files on your computer (or in your synced folder), and only the newest 25 by
   default.
+- **Your screen:** nothing is sent unless you take a screenshot (**Alt+S**) or allow the
+  agent's request to look. With `[context] window = true`, each question also carries the
+  name and title of the window you were in, and the text you'd selected.
 - **Speech models:** downloaded from fixed versions on Hugging Face and GitHub, and each
   file is checked against a fingerprint (SHA-256) built into the app before it's used.
 - **Actions:** anything that changes your computer or opens a web page is asked about
@@ -494,6 +527,8 @@ Some settings you might want to change:
 | `[voice] speech_rate` | How fast it talks. |
 | `[voice] wake_model` | The speech model that listens for the wake phrase: `"small-q8_0"` (default) is fast. `""` uses the full model for it too, slower to notice the phrase. It's only used when it's smaller than `whisper_model`. |
 | `[agent] session_idle_minutes` | Minutes without a message before a new conversation starts. |
+| `[context] window` | Send the window you were in (app and title) and the text you'd selected with each question. Off by default. |
+| `[context] screen_tool` | The agent's request to look at your screen: `"ask"` (default) asks each time, `"always"` doesn't, `"off"` takes the tool away. |
 
 The settings file lists them all, with explanations (on Linux it's also at
 `/usr/share/fishsticks-and-custard/config.example.toml`).

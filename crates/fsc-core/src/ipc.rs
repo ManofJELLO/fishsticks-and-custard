@@ -48,6 +48,14 @@ pub enum Command {
     /// Show the saved conversations in the popup, or the `number`th of
     /// them (1 is the newest).
     Past { number: Option<usize> },
+    /// Let the user pick a part of the screen, and attach it to the next
+    /// question (the popup opens for it).
+    Look,
+    /// For the agent's screen tool (`fsc mcp`): take a screenshot (`pick`:
+    /// of a part the user picks; else the screen they're on) and reply with
+    /// the path of a PNG file, which the caller deletes. `state` is empty if
+    /// the user cancelled.
+    Capture { pick: bool },
     /// Delete long-term memory and start a fresh session.
     Forget,
     /// Switch to another agent (a `config::AgentKind` key: "claude", "codex", ...)
@@ -101,9 +109,15 @@ const REPLY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Blocking client used by the `fsc` CLI.
 pub fn send(cmd: &Command) -> Result<Reply> {
+    send_waiting(cmd, REPLY_TIMEOUT)
+}
+
+/// `send`, waiting up to `wait` for the reply (a screenshot the user picks
+/// takes a while).
+pub fn send_waiting(cmd: &Command, wait: std::time::Duration) -> Result<Reply> {
     let mut line = serde_json::to_string(cmd)?;
     line.push('\n');
-    let reply = transport::exchange(line)?;
+    let reply = transport::exchange(line, wait)?;
     if reply.is_empty() {
         bail!("fscd closed the connection without replying");
     }
@@ -120,6 +134,19 @@ where
     let mut reply = String::new();
     BufReader::new(stream).read_line(&mut reply)?;
     Ok(reply)
+}
+
+/// A folder only this user can read, for files passed between fscd and fsc:
+/// the runtime dir (where the socket is) on Unix, the app's local data
+/// folder elsewhere.
+pub fn private_dir() -> PathBuf {
+    #[cfg(unix)]
+    if let Some(dir) = transport::socket_path().parent() {
+        return dir.to_path_buf();
+    }
+    directories::BaseDirs::new()
+        .map(|d| d.data_local_dir().join("fsc").join("run"))
+        .unwrap_or_else(|| PathBuf::from(".fsc-run"))
 }
 
 /// Where `fscd` listens, for messages: a socket path or a pipe name.
@@ -157,11 +184,11 @@ mod transport {
         socket_path().display().to_string()
     }
 
-    pub fn exchange(line: String) -> Result<String> {
+    pub fn exchange(line: String, wait: std::time::Duration) -> Result<String> {
         let path = socket_path();
         let stream = UnixStream::connect(&path)
             .with_context(|| format!("fscd is not running (no socket at {})", path.display()))?;
-        stream.set_read_timeout(Some(REPLY_TIMEOUT))?;
+        stream.set_read_timeout(Some(wait))?;
         Ok(talk(&stream, &line)?)
     }
 
@@ -219,9 +246,9 @@ mod transport {
         }
     }
 
-    pub fn exchange(line: String) -> Result<String> {
+    pub fn exchange(line: String, wait: std::time::Duration) -> Result<String> {
         let name = address();
-        let deadline = Instant::now() + REPLY_TIMEOUT;
+        let deadline = Instant::now() + wait;
         let pipe = loop {
             match std::fs::OpenOptions::new().read(true).write(true).open(&name) {
                 Ok(pipe) => break pipe,
@@ -246,9 +273,9 @@ mod transport {
         std::thread::spawn(move || {
             let _ = tx.send(talk(&pipe, &line));
         });
-        match rx.recv_timeout(REPLY_TIMEOUT) {
+        match rx.recv_timeout(wait) {
             Ok(reply) => Ok(reply?),
-            Err(_) => bail!("fscd did not reply within {} s", REPLY_TIMEOUT.as_secs()),
+            Err(_) => bail!("fscd did not reply within {} s", wait.as_secs()),
         }
     }
 

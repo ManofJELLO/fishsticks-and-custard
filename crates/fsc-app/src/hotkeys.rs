@@ -3,7 +3,8 @@
 //!
 //! `[keys]` in the config: `type` opens the popup to type; `talk` listens
 //! while held and stops when let go (a tap listens until you stop talking),
-//! just as the Linux binds do with `fsc listen` and `fsc release`.
+//! just as the Linux binds do with `fsc listen` and `fsc release`; `look`
+//! picks a part of the screen to ask about (`fsc look`).
 
 use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
@@ -53,7 +54,18 @@ pub fn start(keys: &KeysConfig, tx: async_channel::Sender<AppEvent>) -> Option<H
         }
     };
     let (type_id, talk_id) = (register("type", &keys.type_key), register("talk", &keys.talk));
+    let look_id = register("look", &keys.look);
+    let rt = tokio::runtime::Handle::current();
     GlobalHotKeyEvent::set_event_handler(Some(move |e: GlobalHotKeyEvent| {
+        if e.state == HotKeyState::Pressed && Some(e.id) == look_id {
+            let tx = tx.clone();
+            rt.spawn(async move {
+                if let Err(e) = crate::server::look(tx).await {
+                    eprintln!("fsc: can't take a screenshot: {e}");
+                }
+            });
+            return;
+        }
         let cmd = match e.state {
             HotKeyState::Pressed if Some(e.id) == type_id => Command::Type,
             HotKeyState::Pressed if Some(e.id) == talk_id => Command::Listen,

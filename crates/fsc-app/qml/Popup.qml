@@ -460,7 +460,7 @@ FocusScope {
                 id: entry
                 Layout.fillWidth: true
                 focus: true
-                placeholderText: "Ask anything…"
+                placeholderText: Backend.attached ? "Ask about the screenshot…" : "Ask anything…"
                 placeholderTextColor: root.fg(0.35)
                 color: root.fg(0.95)
                 selectionColor: root.accentA(0.35)

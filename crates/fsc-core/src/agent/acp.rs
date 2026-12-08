@@ -66,6 +66,8 @@ struct Settings {
     model: String,
     mode: String,
     auto_allow: Vec<String>,
+    /// The screen tool, offered to every session.
+    screen: Option<super::ScreenServer>,
 }
 
 impl Acp {
@@ -96,9 +98,23 @@ impl Acp {
                 model: cfg.model.clone(),
                 mode: if cfg.mode.is_empty() { mode.into() } else { cfg.mode.clone() },
                 auto_allow: auto_allow.to_vec(),
+                screen: None,
             },
         }
     }
+
+    pub(crate) fn with_screen(mut self, screen: Option<super::ScreenServer>) -> Self {
+        self.settings.screen = screen;
+        self
+    }
+}
+
+/// session/new's `mcpServers`: the screen tool, if there is one.
+fn mcp_servers(screen: Option<&super::ScreenServer>) -> Value {
+    let Some(s) = screen else { return json!([]) };
+    let env: Vec<Value> =
+        super::ScreenServer::env().into_iter().map(|(name, value)| json!({ "name": name, "value": value })).collect();
+    json!([{ "name": "fsc", "command": s.program, "args": ["mcp"], "env": env }])
 }
 
 impl Backend for Acp {
@@ -270,7 +286,7 @@ impl AcpConn {
     }
 
     async fn session_new(&mut self, prompt: &str) -> Result<Vec<Event>, String> {
-        let mut params = json!({ "cwd": self.cwd, "mcpServers": [] });
+        let mut params = json!({ "cwd": self.cwd, "mcpServers": mcp_servers(self.settings.screen.as_ref()) });
         let standard = !self.caps.pointer("/sessionCapabilities/systemPrompt").is_none_or(Value::is_null);
         let antigravity = self.caps.pointer("/_meta/antigravity/systemPrompt/append") == Some(&json!(true));
         if standard {
@@ -539,12 +555,30 @@ impl Conn for AcpConn {
         }
     }
 
-    async fn prompt(&mut self, text: &str) -> std::io::Result<()> {
-        let text = match self.preamble.take() {
+    async fn prompt(&mut self, text: &str, images: &[super::Image]) -> std::io::Result<()> {
+        let mut text = match self.preamble.take() {
             Some(p) => format!("{p}\n\n---\n\n{text}"),
             None => text.to_string(),
         };
-        let params = json!({ "sessionId": self.session, "prompt": [{ "type": "text", "text": text }] });
+        let mut prompt = Vec::new();
+        if self.caps.pointer("/promptCapabilities/image") == Some(&json!(true)) {
+            for i in images {
+                prompt.push(json!({ "type": "image", "mimeType": i.mime, "data": super::base64(&i.data) }));
+            }
+        } else if !images.is_empty() {
+            // It can't take pictures in a prompt: leave them where it works,
+            // for it to open.
+            let paths = save_pictures(&self.cwd, images)?;
+            text.push_str(&format!(
+                "\n\n(With this message: {} the user's screen, saved as {}. Open {} to see {}.)",
+                if paths.len() == 1 { "a screenshot of" } else { "screenshots of" },
+                paths.join(", "),
+                if paths.len() == 1 { "it" } else { "them" },
+                if paths.len() == 1 { "it" } else { "them" },
+            ));
+        }
+        prompt.push(json!({ "type": "text", "text": text }));
+        let params = json!({ "sessionId": self.session, "prompt": prompt });
         self.prompt_id = Some(self.request("session/prompt", params).await?);
         Ok(())
     }
@@ -711,6 +745,32 @@ fn tool_kind(call: &Value) -> &str {
         "other" if call["rawInput"]["url"].is_string() => "fetch",
         k => k,
     }
+}
+
+/// Pictures for an agent that can't take them in a prompt, saved in its
+/// working folder (`screenshots/`, newest few kept). Returns their paths.
+fn save_pictures(cwd: &Path, images: &[super::Image]) -> std::io::Result<Vec<String>> {
+    let dir = cwd.join("screenshots");
+    std::fs::create_dir_all(&dir)?;
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    let mut paths = Vec::new();
+    for (n, i) in images.iter().enumerate() {
+        let ext = i.mime.strip_prefix("image/").unwrap_or("png");
+        let path = dir.join(format!("screenshot-{stamp}-{n}.{ext}"));
+        std::fs::write(&path, &i.data)?;
+        paths.push(path.display().to_string());
+    }
+    // Only the last few: older ones are of no more use.
+    let mut old: Vec<PathBuf> = std::fs::read_dir(&dir)?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("screenshot-")))
+        .collect();
+    old.sort();
+    for p in old.iter().rev().skip(10) {
+        let _ = std::fs::remove_file(p);
+    }
+    Ok(paths)
 }
 
 /// The tool call names a path among `permission::SECRET_PATHS`, so it's
@@ -900,7 +960,7 @@ mod tests {
         assert_eq!(new["params"]["systemPrompt"]["content"][0]["text"], "You are Custard.");
         assert_eq!(new["params"]["cwd"], "/tmp");
 
-        c.prompt("hello").await.unwrap();
+        c.prompt("hello", &[]).await.unwrap();
         let p = a.read().await;
         assert_eq!(p["method"], "session/prompt");
         assert_eq!(p["params"]["prompt"][0]["text"], "hello");
@@ -952,6 +1012,45 @@ mod tests {
         assert!(matches!(&ev[..], [Event::TextStart, Event::Text(_), Event::TurnEnd { ok: true, error: None }]));
     }
 
+    #[test]
+    fn the_screen_tool_server() {
+        assert_eq!(mcp_servers(None), json!([]));
+        let s = crate::agent::ScreenServer { program: "/usr/bin/fsc".into(), always: false };
+        let v = mcp_servers(Some(&s));
+        assert_eq!((v[0]["name"].clone(), v[0]["command"].clone(), v[0]["args"].clone()), (json!("fsc"), json!("/usr/bin/fsc"), json!(["mcp"])));
+        assert!(v[0]["env"].as_array().unwrap().iter().all(|e| e["name"].is_string() && e["value"].is_string()));
+    }
+
+    #[tokio::test]
+    async fn pictures_inline_or_as_files() {
+        let img = || crate::agent::Image { mime: "image/png".into(), data: b"PNG".to_vec() };
+        // An agent that takes images in a prompt.
+        let (mut c, mut a) = pair(settings());
+        let (opened, _) = tokio::join!(c.open(Path::new("/tmp"), "p"), a.handshake(json!({ "promptCapabilities": { "image": true } }), "s1"));
+        opened.unwrap();
+        c.prompt("what's this?", &[img()]).await.unwrap();
+        let p = a.read().await;
+        assert_eq!(p["params"]["prompt"][0], json!({ "type": "image", "mimeType": "image/png", "data": "UE5H" }));
+        assert_eq!(p["params"]["prompt"][1]["text"], "p\n\n---\n\nwhat's this?");
+
+        // One that doesn't: the picture is saved in its folder and named.
+        let dir = std::env::temp_dir().join(format!("fsc-acp-pictures-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut c, mut a) = pair(settings());
+        let (opened, _) = tokio::join!(c.open(&dir, "p"), a.handshake(json!({}), "s1"));
+        opened.unwrap();
+        c.prompt("what's this?", &[img()]).await.unwrap();
+        let p = a.read().await;
+        let prompt = p["params"]["prompt"].as_array().unwrap();
+        assert_eq!(prompt.len(), 1);
+        let text = prompt[0]["text"].as_str().unwrap();
+        let saved = std::fs::read_dir(dir.join("screenshots")).unwrap().flatten().next().unwrap().path();
+        assert!(text.contains(&saved.display().to_string()), "{text}");
+        assert_eq!(std::fs::read(&saved).unwrap(), b"PNG");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[tokio::test]
     async fn cancelling_and_new_sessions() {
         let (mut c, mut a) = pair(settings());
@@ -962,7 +1061,7 @@ mod tests {
         opened.unwrap();
         assert!(new["params"].get("systemPrompt").is_none());
 
-        c.prompt("hi").await.unwrap();
+        c.prompt("hi", &[]).await.unwrap();
         let p = a.read().await;
         assert!(p["params"]["prompt"][0]["text"].as_str().unwrap().starts_with("You are Custard."));
         a.send(json!({ "jsonrpc": "2.0", "id": "q", "method": "session/request_permission",
@@ -991,7 +1090,7 @@ mod tests {
             a.reply(&new["id"], json!({ "sessionId": "s2" })).await;
         });
         renewed.unwrap();
-        c.prompt("again").await.unwrap();
+        c.prompt("again", &[]).await.unwrap();
         assert!(a.read().await["params"]["prompt"][0]["text"].as_str().unwrap().starts_with("You are Custard."));
     }
 

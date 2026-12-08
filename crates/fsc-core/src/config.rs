@@ -18,6 +18,37 @@ pub struct Config {
     pub voice: VoiceConfig,
     pub keys: KeysConfig,
     pub history: HistoryConfig,
+    pub context: ContextConfig,
+}
+
+/// What the agent may know of the screen.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct ContextConfig {
+    /// Send the app and title of the window you were in, and any text you'd
+    /// selected, with every question. Off unless asked for.
+    pub window: bool,
+    /// The agent's tool to look at your screen.
+    pub screen_tool: ScreenTool,
+}
+
+impl Default for ContextConfig {
+    fn default() -> Self {
+        Self { window: false, screen_tool: ScreenTool::Ask }
+    }
+}
+
+/// `[context] screen_tool`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScreenTool {
+    /// The agent may ask to look; you're asked each time.
+    #[default]
+    Ask,
+    /// It may look without asking (ALWAYS on the question sets this).
+    Always,
+    /// It has no such tool.
+    Off,
 }
 
 /// Saving conversations (`fsc_core::conversations`). Off unless asked for.
@@ -50,11 +81,13 @@ pub struct KeysConfig {
     pub type_key: String,
     /// Hold to talk; a tap starts listening until you stop talking.
     pub talk: String,
+    /// Pick a part of the screen to ask about (`fsc look`).
+    pub look: String,
 }
 
 impl Default for KeysConfig {
     fn default() -> Self {
-        Self { type_key: "alt+a".into(), talk: "alt+shift+a".into() }
+        Self { type_key: "alt+a".into(), talk: "alt+shift+a".into(), look: "alt+s".into() }
     }
 }
 

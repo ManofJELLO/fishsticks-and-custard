@@ -63,6 +63,8 @@ pub mod qobject {
         #[qproperty(bool, history_shown, cxx_name = "historyShown")]
         /// Saved conversations can be shown: saving is on, or some exist.
         #[qproperty(bool, past_enabled, cxx_name = "pastEnabled")]
+        /// A screenshot waits to go with the next question.
+        #[qproperty(bool, attached)]
         /// A reply is on its way (the popup keeps room for it).
         #[qproperty(bool, busy)]
         /// A voice is loaded: replies' speakers can read them aloud.
@@ -285,6 +287,7 @@ pub struct BackendRust {
     shown: bool,
     history_shown: bool,
     past_enabled: bool,
+    attached: bool,
     busy: bool,
     can_speak: bool,
     fg: QColor,
@@ -489,6 +492,7 @@ impl qobject::Backend {
                 Effect::Scroll { force } => self.as_mut().scroll_to_end(force),
                 Effect::ClearPick => self.as_mut().clear_pick(),
                 Effect::Copy(text) => qobject::set_clipboard(&QString::from(&text)),
+                Effect::Attached(on) => self.as_mut().set_attached(on),
                 Effect::Past(path) => {
                     self.as_mut().set_past_enabled(true);
                     self.as_mut().show_past(&QString::from(&path));

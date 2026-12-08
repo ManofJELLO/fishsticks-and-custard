@@ -28,6 +28,21 @@ use crate::style::{self, Palette, Rgb, SystemColors, ThemeMode};
 use crate::tray_menu::{self as tray, TrayUpdate};
 
 const MAX_EXCHANGES: usize = 20;
+
+/// Ids of fscd's own questions about the agent's screen tool.
+const SCREEN_ASK: &str = "fsc-screen-";
+
+/// The agent's question is about the screen tool (`fsc mcp`'s).
+fn is_screen_tool(ask: &PermissionAsk) -> bool {
+    if ask.tool == "Screen" && ask.action == "look at your screen" {
+        return true;
+    }
+    [ask.tool.as_str(), ask.action.as_str(), ask.detail.as_deref().unwrap_or_default()].iter().any(|t| {
+        let t = t.to_lowercase();
+        ["look_at_screen", "look at screen", "look at the screen"].iter().any(|n| t.contains(n))
+    })
+}
+
 pub const STATUS_PITCH: f64 = 3.0;
 const STATUS_DOT: f64 = 1.15;
 /// A push-to-talk release sooner than this after the press counts as a
@@ -66,6 +81,8 @@ pub enum Effect {
     /// Drop the highlight in the line last clicked.
     ClearPick,
     Copy(String),
+    /// A screenshot is (or isn't) waiting to go with the next question.
+    Attached(bool),
     /// Show the saved conversations in the conversation's place: the list
     /// (empty), or the one in this file.
     Past(String),
@@ -197,6 +214,18 @@ struct State {
     session_dirty: bool,
     /// The session's conversation, as it's saved (`[history] save`).
     saved: Option<fsc_core::conversations::Conversation>,
+    /// A screenshot (`fsc look`) waiting to go with the next question.
+    attached: Option<fsc_core::agent::Image>,
+    /// The popup was taken off the screen for a screenshot.
+    hid_for_capture: bool,
+    /// The agent's tool waits for this question about looking at the screen.
+    screen_ask: Option<(String, tokio::sync::oneshot::Sender<Result<bool, String>>)>,
+    /// When the user last allowed the agent's own question about that tool.
+    screen_allowed_at: Option<Instant>,
+    next_screen_ask: u64,
+    /// `[context] window`: the window the user was in, and the text they'd
+    /// selected, as the popup opened.
+    outside: (Option<crate::screen::Window>, Option<String>),
     last_activity: Option<Instant>,
     /// A session's memory update was requested and hasn't reported back.
     memory_saving: bool,
@@ -342,6 +371,12 @@ impl Controller {
                 empty_follow_ups: 0,
                 session_dirty: false,
                 saved: None,
+                attached: None,
+                hid_for_capture: false,
+                screen_ask: None,
+                screen_allowed_at: None,
+                next_screen_ask: 0,
+                outside: (None, None),
                 last_activity: None,
                 memory_saving: false,
                 quitting: false,
@@ -416,6 +451,7 @@ impl Controller {
                 }
             }
             AppEvent::Agent(e) => self.agent_event(e),
+            AppEvent::Capture(c) => self.capture_event(c),
             AppEvent::Audio(e) => self.audio_event(e),
             AppEvent::VoiceFetch { voice, progress } => self.voice_fetch(voice, progress),
             AppEvent::Theme(mode) => self.set_theme(mode),
@@ -543,6 +579,8 @@ impl Controller {
             Command::Mic { name } => return self.set_mic(name),
             Command::Speak { mode } => return self.set_speak(mode),
             Command::Settings => return self.open_settings(),
+            // The server takes these (they wait on the screenshot).
+            Command::Look | Command::Capture { .. } => return Reply::err("send it over the control socket (`fsc look`)"),
             Command::Past { .. } if self.headless() => return Reply::err("headless mode has no popup: use `fsc history`"),
             Command::Past { number } => {
                 let all = fsc_core::conversations::list(&fsc_core::conversations::dir(&self.cfg));
@@ -946,12 +984,18 @@ impl Controller {
             self.rotate_session();
         }
         self.st.session_dirty = true;
-        self.record_question(text, voice);
+        let recorded = if self.st.attached.is_some() { format!("[screenshot] {text}") } else { text.to_string() };
+        self.record_question(&recorded, voice);
 
         self.show_current();
+        let image = self.st.attached.take();
+        if image.is_some() {
+            self.effects.push(Effect::Attached(false));
+        }
         let group = self.history.new_group();
         let prefix = if voice { "󰍬" } else { "›" };
-        self.history.push(group, Kind::Prompt, &format!("{prefix} {text}"));
+        let shot = if image.is_some() { "󰹑 " } else { "" };
+        self.history.push(group, Kind::Prompt, &format!("{prefix} {shot}{text}"));
         let reply = self.history.push(group, Kind::Reply, "");
         self.history.set_visible(reply, false);
         self.history.trim(MAX_EXCHANGES);
@@ -962,10 +1006,18 @@ impl Controller {
         st.voice_turn = voice;
         st.sentences.clear();
         self.set_claude(Phase::Thinking);
-        match self.st.language_note.take() {
-            Some(note) => self.claude.ask(format!("({note})\n\n{text}")),
-            None => self.claude.ask(text),
+        let mut sent = String::new();
+        if self.cfg.context.window
+            && let Some(note) = crate::screen::context_note(self.st.outside.0.as_ref(), self.st.outside.1.as_deref())
+        {
+            sent.push_str(&note);
+            sent.push_str("\n\n");
         }
+        if let Some(note) = self.st.language_note.take() {
+            sent.push_str(&format!("({note})\n\n"));
+        }
+        sent.push_str(text);
+        self.claude.ask(fsc_core::agent::Prompt { text: sent, images: image.into_iter().collect() });
         self.scroll_to_end(true);
         true
     }
@@ -1005,6 +1057,115 @@ impl Controller {
             "exchanges": exchanges,
         })
         .to_string()
+    }
+
+    /// A step of taking a screenshot (`fsc look`, or the agent's tool).
+    fn capture_event(&mut self, c: crate::Capture) {
+        use crate::Capture;
+        match c {
+            Capture::Begin { ask, reply } => {
+                use fsc_core::config::ScreenTool;
+                let allowed = !ask
+                    || self.cfg.context.screen_tool == ScreenTool::Always
+                    || self.st.screen_allowed_at.is_some_and(|t| t.elapsed() < Duration::from_secs(60));
+                if allowed {
+                    self.st.screen_allowed_at = None;
+                    let _ = reply.send(Ok(self.hide_for_capture()));
+                } else if self.cfg.context.screen_tool == ScreenTool::Off {
+                    let _ = reply.send(Err("the screen tool is turned off ([context] screen_tool)".into()));
+                } else if self.st.screen_ask.is_some() {
+                    let _ = reply.send(Err("another look at the screen is waiting for an answer".into()));
+                } else {
+                    self.st.next_screen_ask += 1;
+                    let id = format!("{SCREEN_ASK}{}", self.st.next_screen_ask);
+                    self.st.screen_ask = Some((id.clone(), reply));
+                    self.on_permission(PermissionAsk {
+                        id,
+                        tool: "Screen".into(),
+                        action: "look at your screen".into(),
+                        detail: None,
+                        spoken: "May I look at your screen?".into(),
+                        kind: fsc_core::lang::AskKind::Tool,
+                        can_always: true,
+                    });
+                }
+            }
+            Capture::Attach(Ok(Some(png))) => {
+                self.st.attached = Some(fsc_core::agent::Image { mime: "image/png".into(), data: png });
+                self.st.hid_for_capture = false;
+                self.effects.push(Effect::Attached(true));
+                self.show(true);
+                self.flash_meta("SCREENSHOT ATTACHED");
+            }
+            Capture::Attach(Ok(None)) => {
+                // Cancelled: back as it was.
+                if std::mem::take(&mut self.st.hid_for_capture) && self.open {
+                    self.effects.push(Effect::Show { focus: false });
+                }
+            }
+            Capture::Attach(Err(e)) => {
+                eprintln!("fsc: screenshot failed: {e}");
+                self.st.hid_for_capture = false;
+                self.show(false);
+                self.flash_meta_for("SCREENSHOT FAILED · SEE LOG", Duration::from_secs(6));
+            }
+            Capture::Restore(up) => {
+                self.st.hid_for_capture = false;
+                if up && self.open {
+                    self.effects.push(Effect::Show { focus: false });
+                }
+            }
+        }
+    }
+
+    /// Take the popup off the screen for a screenshot (only that: a question
+    /// on it stays open, a voice conversation goes on). Whether it was up.
+    fn hide_for_capture(&mut self) -> bool {
+        let up = self.open && !self.headless();
+        if up {
+            self.effects.push(Effect::Hide);
+        }
+        self.st.hid_for_capture = up;
+        up
+    }
+
+    /// Send the answer to a permission question: to the agent, or, for
+    /// fscd's own question about the screen tool, to the tool waiting on it.
+    fn send_answer(&mut self, id: &str, answer: Answer) {
+        if id.starts_with(SCREEN_ASK) {
+            let Some((_, reply)) = self.st.screen_ask.take_if(|(waiting, _)| waiting == id) else { return };
+            // The tool stopped waiting (it was too long): nothing to take.
+            if reply.is_closed() {
+                return;
+            }
+            if answer == Answer::Deny {
+                let _ = reply.send(Err("the user said no".into()));
+                return;
+            }
+            if answer == Answer::Always {
+                self.always_look();
+            }
+            let up = self.hide_for_capture();
+            let _ = reply.send(Ok(up));
+            return;
+        }
+        // The agent's own question about the screen tool (an ACP agent may
+        // ask too): allowed, fscd won't ask again for it.
+        if answer != Answer::Deny && self.st.asks.iter().any(|a| a.ask.id == id && is_screen_tool(&a.ask)) {
+            self.st.screen_allowed_at = Some(Instant::now());
+            if answer == Answer::Always {
+                self.always_look();
+            }
+        }
+        self.claude.answer(id, answer);
+    }
+
+    /// ALWAYS to looking at the screen: don't ask again (`[context] screen_tool`).
+    fn always_look(&mut self) {
+        self.cfg.context.screen_tool = fsc_core::config::ScreenTool::Always;
+        if let Err(e) = Config::save_value("context", "screen_tool", "always") {
+            eprintln!("fsc: could not save [context] screen_tool: {e:#}");
+        }
     }
 
     /// With `[history] save` on, add a question to the conversation being
@@ -1797,6 +1958,10 @@ impl Controller {
     }
 
     fn show(&mut self, focus: bool) {
+        if !self.open && self.cfg.context.window {
+            // Before the popup takes focus: what the user was looking at.
+            self.st.outside = crate::screen::outside();
+        }
         self.open = true;
         if self.headless() {
             self.push_tray();
@@ -1809,7 +1974,7 @@ impl Controller {
         // Closing the popup is a "no" to anything still waiting for permission.
         let open: Vec<String> = self.st.asks.iter().map(|a| a.ask.id.clone()).collect();
         for id in open {
-            self.claude.answer(&id, Answer::Deny);
+            self.send_answer(&id, Answer::Deny);
             self.close_ask(&id, "✕ DENIED (CLOSED)");
         }
         self.cancel_listen();
@@ -1819,6 +1984,10 @@ impl Controller {
         }
         self.st.spot_opened = false;
         self.open = false;
+        self.st.outside = (None, None);
+        if self.st.attached.take().is_some() {
+            self.effects.push(Effect::Attached(false));
+        }
         if !self.headless() {
             self.effects.push(Effect::Hide);
         }
@@ -1925,7 +2094,7 @@ impl Controller {
 
     /// Send `answer`, mark the card with `note`, and move on to the next question.
     fn answer_ask_noted(&mut self, id: &str, answer: Answer, note: &str) {
-        self.claude.answer(id, answer);
+        self.send_answer(id, answer);
         self.close_ask(id, note);
         match self.st.asks.first().map(|a| a.ask.clone()) {
             Some(ask) => self.put_question(&ask),
@@ -1939,6 +2108,10 @@ impl Controller {
 
     /// Replace a question's buttons with what became of it.
     fn close_ask(&mut self, id: &str, note: &str) {
+        // Closed without an answer: the screen tool waiting on it is refused.
+        if let Some((_, reply)) = self.st.screen_ask.take_if(|(waiting, _)| waiting == id) {
+            let _ = reply.send(Err("the question wasn't answered".into()));
+        }
         let Some(i) = self.st.asks.iter().position(|a| a.ask.id == id) else { return };
         let open = self.st.asks.remove(i);
         self.st.answer_tries = 0;

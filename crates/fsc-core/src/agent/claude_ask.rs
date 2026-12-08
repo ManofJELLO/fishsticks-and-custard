@@ -46,6 +46,10 @@ pub fn parse(request_id: &str, req: &Value) -> (PermissionAsk, Pending) {
         "NotebookEdit" => (AskKind::Edit, "edit a notebook".into(), field("notebook_path"), None),
         "Read" => (AskKind::Read, "read a file".into(), field("file_path"), None),
         "Glob" | "Grep" => (AskKind::SearchFiles, "search your files".into(), field("pattern"), None),
+        super::SCREEN_TOOL => {
+            let what = if input["pick"] == json!(true) { "the part you pick" } else { "the screen you're on" };
+            (AskKind::Tool, "look at your screen".into(), Some(format!("a screenshot of {what}")), None)
+        }
         _ => {
             let action = said("title")
                 .or_else(|| said("description"))
@@ -64,7 +68,11 @@ pub fn parse(request_id: &str, req: &Value) -> (PermissionAsk, Pending) {
     };
     let suggestions = req["permission_suggestions"].clone();
     let can_always = suggestions.as_array().is_some_and(|a| !a.is_empty());
-    let tool = req["display_name"].as_str().filter(|s| !s.is_empty()).map(pretty_tool).unwrap_or_else(|| pretty_tool(name));
+    let tool = if name == super::SCREEN_TOOL {
+        "Screen".to_string()
+    } else {
+        req["display_name"].as_str().filter(|s| !s.is_empty()).map(pretty_tool).unwrap_or_else(|| pretty_tool(name))
+    };
     (
         PermissionAsk {
             id: request_id.to_string(),
@@ -124,6 +132,15 @@ mod tests {
         assert_eq!(r["response"]["response"]["updatedPermissions"][0]["destination"], "localSettings");
         assert!(response(&pending, Answer::Once)["response"]["response"].get("updatedPermissions").is_none());
         assert_eq!(response(&pending, Answer::Deny)["response"]["response"]["behavior"], "deny");
+    }
+
+    #[test]
+    fn the_screen_tool() {
+        let req = json!({ "tool_name": super::super::SCREEN_TOOL, "input": { "pick": true }, "title": "Look at the screen" });
+        let (ask, _) = parse("r1", &req);
+        assert_eq!((ask.tool.as_str(), ask.action.as_str()), ("Screen", "look at your screen"));
+        assert_eq!(ask.detail.as_deref(), Some("a screenshot of the part you pick"));
+        assert_eq!(ask.spoken, "May I look at your screen?");
     }
 
     #[test]

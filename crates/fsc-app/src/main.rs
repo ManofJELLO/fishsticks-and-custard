@@ -15,6 +15,7 @@ mod icon;
 mod log;
 mod platform;
 mod qt;
+mod screen;
 mod server;
 mod speech_text;
 mod style;
@@ -35,6 +36,20 @@ use fsc_core::ipc::{Command, Reply};
 
 use crate::style::{Palette, Rgb, ThemeMode};
 
+/// The steps of taking a screenshot, for the controller.
+pub enum Capture {
+    /// About to: hide the popup (it mustn't be in the picture) and say
+    /// whether it was up, or why it can't be done (`Err`). `ask`: it's for
+    /// the agent, so the user is asked first (unless they've said ALWAYS,
+    /// or just allowed the agent's own question about it).
+    Begin { ask: bool, reply: oneshot::Sender<Result<bool, String>> },
+    /// For `fsc look`: the picture to attach to the next question (`None`:
+    /// cancelled), or why there's none.
+    Attach(Result<Option<Vec<u8>>, String>),
+    /// For the agent's tool: done; put the popup back up if it was.
+    Restore(bool),
+}
+
 pub enum AppEvent {
     Command(Command, Option<oneshot::Sender<Reply>>),
     Agent(AgentEvent),
@@ -53,6 +68,8 @@ pub enum AppEvent {
     MicName(String),
     /// Show streamed text now: the events before this one are handled.
     Flush,
+    /// A screenshot is being taken (see `server`'s `capture`).
+    Capture(Capture),
     /// For the Qt tray (`tray_qt`), which lives on the Qt thread.
     Tray(tray_menu::TrayUpdate),
     TrayMics(Vec<fsc_audio::Microphone>),

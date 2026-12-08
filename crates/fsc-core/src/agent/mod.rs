@@ -117,8 +117,93 @@ impl Choices {
     }
 }
 
+/// A picture sent with a question (a screenshot).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Image {
+    /// "image/png".
+    pub mime: String,
+    pub data: Vec<u8>,
+}
+
+/// A question for the agent, with any pictures that go with it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Prompt {
+    pub text: String,
+    pub images: Vec<Image>,
+}
+
+impl From<String> for Prompt {
+    fn from(text: String) -> Self {
+        Self { text, images: Vec::new() }
+    }
+}
+
+impl From<&str> for Prompt {
+    fn from(text: &str) -> Self {
+        text.to_string().into()
+    }
+}
+
+impl PartialEq<&str> for Prompt {
+    fn eq(&self, other: &&str) -> bool {
+        self.images.is_empty() && self.text == *other
+    }
+}
+
+/// The screen tool's server (`fsc mcp`), as the agent is to start it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScreenServer {
+    /// The `fsc` program beside this one.
+    pub program: PathBuf,
+    /// `[context] screen_tool = "always"`: the agent needn't ask to use it.
+    pub always: bool,
+}
+
+/// The tool's full name, as Claude Code calls it.
+pub const SCREEN_TOOL: &str = "mcp__fsc__look_at_screen";
+
+impl ScreenServer {
+    /// None if it's turned off, or `fsc` isn't beside this program.
+    pub fn find(cfg: &Config) -> Option<Self> {
+        use crate::config::ScreenTool;
+        if cfg.context.screen_tool == ScreenTool::Off {
+            return None;
+        }
+        let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
+        let program = exe.with_file_name(format!("fsc{}", std::env::consts::EXE_SUFFIX));
+        program.is_file().then(|| Self { program, always: cfg.context.screen_tool == ScreenTool::Always })
+    }
+
+    /// What it needs to reach fscd, for agents that don't pass their own
+    /// environment on.
+    pub fn env() -> Vec<(String, String)> {
+        ["XDG_RUNTIME_DIR", "HOME", "USERPROFILE", "LOCALAPPDATA"]
+            .into_iter()
+            .filter_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()).map(|v| (k.to_string(), v)))
+            .collect()
+    }
+}
+
+/// Standard base64 (with padding), for pictures in JSON.
+pub fn base64(data: &[u8]) -> String {
+    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for chunk in data.chunks(3) {
+        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let n = (b[0] as u32) << 16 | (b[1] as u32) << 8 | b[2] as u32;
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(ABC[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
 enum Req {
-    Ask(String),
+    Ask(Prompt),
     Interrupt,
     Answer { id: String, answer: Answer },
     /// End this session and start a fresh one. `save`: update long-term
@@ -156,8 +241,8 @@ impl AgentHandle {
         let _ = self.tx.send(Req::Switch { cfg: Box::new(cfg.clone()), save });
     }
 
-    pub fn ask(&self, text: impl Into<String>) {
-        let _ = self.tx.send(Req::Ask(text.into()));
+    pub fn ask(&self, prompt: impl Into<Prompt>) {
+        let _ = self.tx.send(Req::Ask(prompt.into()));
     }
 
     pub fn interrupt(&self) {
@@ -260,8 +345,8 @@ pub(crate) trait Conn: Send {
     fn handle(&mut self, msg: &str) -> Vec<Event>;
     /// Send queued writes.
     fn flush(&mut self) -> impl Future<Output = ()> + Send;
-    /// Send a user prompt, starting a turn.
-    fn prompt(&mut self, text: &str) -> impl Future<Output = std::io::Result<()>> + Send;
+    /// Send a user prompt (with any pictures), starting a turn.
+    fn prompt(&mut self, text: &str, images: &[Image]) -> impl Future<Output = std::io::Result<()>> + Send;
     /// Ask the agent to stop the current turn. It still ends with `TurnEnd`.
     fn interrupt(&mut self) -> impl Future<Output = std::io::Result<()>> + Send;
     /// Queue the answer to an open permission question. `false` if `id`
@@ -399,7 +484,7 @@ struct Session<B: Backend, F> {
     /// The session has had real exchanges (worth saving to memory).
     dirty: bool,
     /// Prompts that arrived while the memory update was running.
-    queued: VecDeque<String>,
+    queued: VecDeque<Prompt>,
     /// The app is quitting: sessions that end aren't replaced.
     closing: bool,
     /// Why the agent last failed to start, and when.
@@ -474,7 +559,7 @@ impl<B: Backend, F: Fn(AgentEvent)> Session<B, F> {
     }
 
     /// Send a user prompt, starting the agent if needed.
-    async fn ask(&mut self, text: &str) {
+    async fn ask(&mut self, prompt: &Prompt) {
         // Not again straight after a failure: a hung agent would make the
         // prompt wait out a second handshake.
         if self.conn.is_none() && self.start_failed.is_none_or(|t| t.elapsed() > START_RETRY_AFTER) {
@@ -488,7 +573,7 @@ impl<B: Backend, F: Fn(AgentEvent)> Session<B, F> {
             (self.emit)(AgentEvent::TurnDone { ok: false, interrupted: false, error: Some(error) });
             return;
         };
-        if let Err(e) = c.prompt(text).await {
+        if let Err(e) = c.prompt(&prompt.text, &prompt.images).await {
             (self.emit)(AgentEvent::TurnDone { ok: false, interrupted: false, error: Some(e.to_string()) });
             self.conn = None;
             return;
@@ -502,8 +587,8 @@ impl<B: Backend, F: Fn(AgentEvent)> Session<B, F> {
             // They're for the next agent.
             return;
         }
-        for text in std::mem::take(&mut self.queued) {
-            self.ask(&text).await;
+        for prompt in std::mem::take(&mut self.queued) {
+            self.ask(&prompt).await;
         }
     }
 
@@ -528,7 +613,7 @@ impl<B: Backend, F: Fn(AgentEvent)> Session<B, F> {
     async fn begin_save(&mut self) -> bool {
         let prompt = memory::update_prompt(&memory::load(&self.files));
         let sent = match self.conn.as_mut() {
-            Some(c) => c.prompt(&prompt).await,
+            Some(c) => c.prompt(&prompt, &[]).await,
             None => Err(std::io::Error::other("the agent is not running")),
         };
         match sent {
@@ -613,13 +698,13 @@ impl<B: Backend, F: Fn(AgentEvent)> Session<B, F> {
             req => req,
         };
         match req {
-            Req::Ask(text) => {
+            Req::Ask(prompt) => {
                 if self.turn.active && self.turn.internal {
                     // Saving memory before a new session: ask once it's up.
-                    self.queued.push_back(text);
+                    self.queued.push_back(prompt);
                     return;
                 }
-                self.ask(&text).await;
+                self.ask(&prompt).await;
             }
             Req::Answer { id, answer } => {
                 if let Some(c) = self.conn.as_mut()
@@ -772,13 +857,14 @@ where
     loop {
         let memory = cfg.memory();
         let files = cfg.memory_dir();
+        let screen = ScreenServer::find(&cfg);
         let next = match cfg.agent.backend {
             AgentKind::Claude => {
-                let backend = claude::ClaudeCli::new(cfg.claude.clone());
+                let backend = claude::ClaudeCli::new(cfg.claude.clone(), screen);
                 actor(backend, memory, (home.clone(), files), &mut rx, &emit, carried).await
             }
             kind => {
-                let backend = acp::Acp::new(kind, cfg.acp_agent(kind), &cfg.agent.auto_allow);
+                let backend = acp::Acp::new(kind, cfg.acp_agent(kind), &cfg.agent.auto_allow).with_screen(screen);
                 actor(backend, memory, (home.clone(), files), &mut rx, &emit, carried).await
             }
         };
@@ -796,8 +882,8 @@ async fn actor<B, F>(
     (home, files): (PathBuf, PathBuf),
     rx: &mut mpsc::UnboundedReceiver<Req>,
     emit: &F,
-    queued: VecDeque<String>,
-) -> Option<(Config, VecDeque<String>)>
+    queued: VecDeque<Prompt>,
+) -> Option<(Config, VecDeque<Prompt>)>
 where
     B: Backend,
     F: Fn(AgentEvent) + Send + Sync,
@@ -983,6 +1069,14 @@ pub fn pretty_model(model: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn base64_matches_the_standard() {
+        for (raw, enc) in [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v"), ("foob", "Zm9vYg=="), ("fooba", "Zm9vYmE="), ("foobar", "Zm9vYmFy")] {
+            assert_eq!(base64(raw.as_bytes()), enc);
+        }
+        assert_eq!(base64(&[0xff, 0xfe, 0x00]), "//4A");
+    }
 
     #[test]
     fn memory_folder_is_adopted_once_and_shared() {
@@ -1202,9 +1296,10 @@ mod tests {
                     self.fake.note(m);
                 }
             }
-            async fn prompt(&mut self, text: &str) -> std::io::Result<()> {
+            async fn prompt(&mut self, text: &str, images: &[Image]) -> std::io::Result<()> {
                 let shown = if text.contains("Internal maintenance request") { "<memory update>" } else { text };
-                self.fake.note(format!("prompt {shown}"));
+                let pictures = if images.is_empty() { String::new() } else { format!(" +{} image", images.len()) };
+                self.fake.note(format!("prompt {shown}{pictures}"));
                 Ok(())
             }
             async fn interrupt(&mut self) -> std::io::Result<()> {
@@ -1244,7 +1339,7 @@ mod tests {
         tx: mpsc::UnboundedSender<Req>,
         events: mpsc::UnboundedReceiver<AgentEvent>,
         home: PathBuf,
-        done: tokio::task::JoinHandle<Option<(Config, VecDeque<String>)>>,
+        done: tokio::task::JoinHandle<Option<(Config, VecDeque<Prompt>)>>,
     }
 
     impl Harness {

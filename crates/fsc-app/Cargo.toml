@@ -28,7 +28,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 # and accent (the XDG settings portal) are Linux's. Elsewhere: see tray_none.rs.
 [target.'cfg(target_os = "linux")'.dependencies]
 ksni = "0.3"
-ashpd = { version = "0.14", default-features = false, features = ["tokio", "settings"] }
+ashpd = { version = "0.14", default-features = false, features = ["tokio", "settings", "screenshot"] }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 # Global keys on macOS (Carbon hot keys) and Windows; Linux's compositor binds them.

@@ -72,7 +72,7 @@ fn setup(args: Args) -> Result<ExitCode> {
     let plan = match (args.what, args.remove) {
         (What::Keys, false) => {
             let cfg = Config::load()?;
-            let keys = Keys::from_config(&cfg.keys.type_key, &cfg.keys.talk)?;
+            let keys = Keys::from_config(&cfg.keys.type_key, &cfg.keys.talk, &cfg.keys.look)?;
             binding(desktop, &env, &keys)?
         }
         (What::Autostart, false) => autostart_on(desktop, &env)?,
@@ -452,14 +452,15 @@ impl std::fmt::Display for Combo {
     }
 }
 
-/// The two keys from the settings; either may be off ("").
+/// The keys from the settings; any may be off ("").
 pub struct Keys {
     pub type_key: Option<Combo>,
     pub talk: Option<Combo>,
+    pub look: Option<Combo>,
 }
 
 impl Keys {
-    fn from_config(type_key: &str, talk: &str) -> Result<Keys> {
+    fn from_config(type_key: &str, talk: &str, look: &str) -> Result<Keys> {
         let one = |what: &str, spec: &str| -> Result<Option<Combo>> {
             if spec.trim().is_empty() {
                 return Ok(None);
@@ -471,18 +472,28 @@ impl Keys {
                 )
             })
         };
-        let keys = Keys { type_key: one("type", type_key)?, talk: one("talk", talk)? };
-        if keys.type_key.is_none() && keys.talk.is_none() {
-            bail!("[keys] in fsc's settings has no keys to bind (both are \"\")");
+        let keys = Keys { type_key: one("type", type_key)?, talk: one("talk", talk)?, look: one("look", look)? };
+        if keys.list().is_empty() {
+            bail!("[keys] in fsc's settings has no keys to bind (all are \"\")");
         }
-        if keys.type_key.is_some() && keys.type_key == keys.talk {
-            bail!("[keys] type and talk are the same key");
+        for (a, b) in [("type", "talk"), ("type", "look"), ("talk", "look")] {
+            if keys.get(a).is_some() && keys.get(a) == keys.get(b) {
+                bail!("[keys] {a} and {b} are the same key");
+            }
         }
         Ok(keys)
     }
 
+    fn get(&self, name: &str) -> Option<&Combo> {
+        match name {
+            "type" => self.type_key.as_ref(),
+            "talk" => self.talk.as_ref(),
+            _ => self.look.as_ref(),
+        }
+    }
+
     fn list(&self) -> Vec<&Combo> {
-        self.type_key.iter().chain(self.talk.iter()).collect()
+        self.type_key.iter().chain(self.talk.iter()).chain(self.look.iter()).collect()
     }
 }
 
@@ -502,7 +513,7 @@ fn runs_fsc(command: &str) -> bool {
         .filter(|w| !w.is_empty())
         .collect();
     words.windows(2).any(|w| {
-        Path::new(w[0]).file_name().is_some_and(|n| n == "fsc") && matches!(w[1], "type" | "listen" | "release")
+        Path::new(w[0]).file_name().is_some_and(|n| n == "fsc") && matches!(w[1], "type" | "listen" | "release" | "look")
     })
 }
 
@@ -757,7 +768,7 @@ fn removal(desktop: Desktop, env: &Env) -> Result<Plan> {
         }
         Desktop::Gnome => {
             let state = env.gnome()?;
-            let ours = [gnome_path("fsc-type"), gnome_path("fsc-talk")];
+            let ours = [gnome_path("fsc-type"), gnome_path("fsc-talk"), gnome_path("fsc-look")];
             if state.list.iter().any(|p| ours.contains(p)) {
                 let kept: Vec<String> = state.list.iter().filter(|p| !ours.contains(p)).cloned().collect();
                 plan.changes.push(gsettings_said(
@@ -772,7 +783,7 @@ fn removal(desktop: Desktop, env: &Env) -> Result<Plan> {
             }
         }
         Desktop::Kde => {
-            for name in ["type", "talk"] {
+            for name in ["type", "talk", "look"] {
                 plan.changes.push(Change::Remove { path: kde_file(env, name) });
             }
             plan.changes.push(Change::Run { program: "kbuildsycoca6".into(), args: vec![], needed: false, what: None });
@@ -882,6 +893,9 @@ fn hyprland(env: &Env, keys: &Keys) -> Result<Plan> {
                 lines.push(format!("bind = {}, exec, {}", hyprlang(k), shell_cmd(&env.fsc, "listen")));
                 lines.push(format!("bindr = {}, exec, {}", hyprlang(k), shell_cmd(&env.fsc, "release")));
             }
+            if let Some(k) = &keys.look {
+                lines.push(format!("bind = {}, exec, {}", hyprlang(k), shell_cmd(&env.fsc, "look")));
+            }
             bail!(
                 "this Hyprland reads hyprland.conf, which setup-keys doesn't edit. Add these lines to it:\n{}",
                 lines.join("\n")
@@ -911,6 +925,9 @@ fn hyprland(env: &Env, keys: &Keys) -> Result<Plan> {
             exec("listen"),
             exec("release")
         );
+    }
+    if let Some(k) = &keys.look {
+        text += &format!("-- Pick a part of the screen to ask about.\nhl.bind(\"{}\", {})\n", k.hyprland(), exec("look"));
     }
     text += &format!(
         "\n-- The popup (ui.surface = \"window\") floats, top-centre, on every workspace.\n\
@@ -979,6 +996,9 @@ fn sway(env: &Env, keys: &Keys) -> Result<Plan> {
             shell_cmd(&env.fsc, "listen"),
             shell_cmd(&env.fsc, "release")
         );
+    }
+    if let Some(k) = &keys.look {
+        text += &format!("# Pick a part of the screen to ask about.\nbindsym {} exec {}\n", k.sway(), shell_cmd(&env.fsc, "look"));
     }
     text += &format!(
         "\n# The popup (ui.surface = \"window\") floats on every workspace.\n\
@@ -1073,6 +1093,9 @@ fn niri(env: &Env, keys: &Keys) -> Result<Plan> {
             k.niri(),
             spawn("listen")
         );
+    }
+    if let Some(k) = &keys.look {
+        text += &format!("    {} hotkey-overlay-title=\"Fishsticks & Custard: look\" {{ {} }}\n", k.niri(), spawn("look"));
     }
     text += &format!(
         "}}\n\n// The popup (ui.surface = \"window\") opens floating.\nwindow-rule {{\n    \
@@ -1183,7 +1206,7 @@ fn gsettings_said(args: &[&str], what: &str) -> Change {
 
 fn gnome(env: &Env, keys: &Keys) -> Result<Plan> {
     let state = env.gnome()?;
-    let ours = [gnome_path("fsc-type"), gnome_path("fsc-talk")];
+    let ours = [gnome_path("fsc-type"), gnome_path("fsc-talk"), gnome_path("fsc-look")];
     let mut plan = Plan::default();
     for (place, accel) in &state.bound {
         if ours.iter().any(|p| place.contains(p.as_str())) {
@@ -1202,6 +1225,7 @@ fn gnome(env: &Env, keys: &Keys) -> Result<Plan> {
     for (name, label, key, cmd) in [
         ("fsc-type", "Fishsticks & Custard: type", &keys.type_key, "type"),
         ("fsc-talk", "Fishsticks & Custard: talk", &keys.talk, "listen"),
+        ("fsc-look", "Fishsticks & Custard: look", &keys.look, "look"),
     ] {
         let Some(key) = key else { continue };
         let path = gnome_path(name);
@@ -1260,9 +1284,11 @@ fn kde(env: &Env, keys: &Keys) -> Result<Plan> {
             format!("{} {cmd}", env.fsc)
         }
     };
-    for (name, label, key, cmd) in
-        [("type", "Fishsticks & Custard: type", &keys.type_key, "type"), ("talk", "Fishsticks & Custard: talk", &keys.talk, "listen")]
-    {
+    for (name, label, key, cmd) in [
+        ("type", "Fishsticks & Custard: type", &keys.type_key, "type"),
+        ("talk", "Fishsticks & Custard: talk", &keys.talk, "listen"),
+        ("look", "Fishsticks & Custard: look", &keys.look, "look"),
+    ] {
         let path = kde_file(env, name);
         match key {
             Some(key) => plan.changes.push(Change::Write {
@@ -1344,6 +1370,9 @@ fn cosmic(env: &Env, keys: &Keys) -> Result<Plan> {
     }
     if let Some(k) = &keys.talk {
         kept.push(format!("{}: {}", k.cosmic(), spawn("listen")));
+    }
+    if let Some(k) = &keys.look {
+        kept.push(format!("{}: {}", k.cosmic(), spawn("look")));
     }
     plan.changes.push(Change::Edit {
         path: custom_path,

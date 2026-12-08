@@ -5,7 +5,7 @@ fn combo(s: &str) -> Combo {
 }
 
 fn keys() -> Keys {
-    Keys::from_config("alt+a", "alt+shift+a").unwrap()
+    Keys::from_config("alt+a", "alt+shift+a", "alt+s").unwrap()
 }
 
 /// A scratch home with the usual folders, removed when dropped.
@@ -104,10 +104,11 @@ fn combos_written_for_each_desktop() {
 
 #[test]
 fn keys_from_settings() {
-    assert!(Keys::from_config("", "").is_err());
-    assert!(Keys::from_config("alt+a", "alt+a").is_err());
-    assert!(Keys::from_config("alt+nonsense", "").is_err());
-    let k = Keys::from_config("", "alt+shift+a").unwrap();
+    assert!(Keys::from_config("", "", "").is_err());
+    assert!(Keys::from_config("alt+a", "alt+a", "").is_err());
+    assert!(Keys::from_config("alt+a", "", "alt+a").is_err());
+    assert!(Keys::from_config("alt+nonsense", "", "").is_err());
+    let k = Keys::from_config("", "alt+shift+a", "").unwrap();
     assert!(k.type_key.is_none() && k.talk.is_some());
 }
 
@@ -278,10 +279,11 @@ fn gnome_custom_shortcuts() {
     assert_eq!(
         runs.last().unwrap(),
         &format!(
-            "gsettings set {GNOME_SCHEMA} custom-keybindings ['{}', '{}', '{}']",
+            "gsettings set {GNOME_SCHEMA} custom-keybindings ['{}', '{}', '{}', '{}']",
             gnome_path("custom0"),
             gnome_path("fsc-type"),
-            gnome_path("fsc-talk")
+            gnome_path("fsc-talk"),
+            gnome_path("fsc-look")
         )
     );
 
@@ -295,7 +297,7 @@ fn gnome_custom_shortcuts() {
     });
     assert_eq!(binding(Desktop::Gnome, &s.env, &keys()).unwrap().clashes.len(), 1);
     let removal = removal(Desktop::Gnome, &s.env).unwrap();
-    assert_eq!(removal.changes.len(), 7, "a list update and three resets for each entry");
+    assert_eq!(removal.changes.len(), 10, "a list update and three resets for each of fsc's entries");
 }
 
 #[test]
@@ -330,14 +332,15 @@ fn cosmic_keeps_the_users_shortcuts() {
     apply_files(&plan.changes);
     let text = s.read(custom);
     let entries = ron_entries(&text, '{', '}').unwrap();
-    assert_eq!(entries.len(), 3);
+    assert_eq!(entries.len(), 4);
     assert!(entries[0].contains("Spawn(\"kitty\")"));
     assert_eq!(entries[1], "(modifiers: [Alt], key: \"a\"): Spawn(\"fsc type\")");
+    assert_eq!(entries[3], "(modifiers: [Alt], key: \"s\"): Spawn(\"fsc look\")");
     let rules = s.read(".config/cosmic/com.system76.CosmicSettings.WindowRules/v1/tiling_exception_custom");
     assert_eq!(rules, "[\n    (appid: \"^dev\\\\.fsc\\\\.FishsticksAndCustard$\", title: \".*\", enabled: true),\n]\n");
     // Again: replaced, not added twice.
     apply_files(&binding(Desktop::Cosmic, &s.env, &keys()).unwrap().changes);
-    assert_eq!(ron_entries(&s.read(custom), '{', '}').unwrap().len(), 3);
+    assert_eq!(ron_entries(&s.read(custom), '{', '}').unwrap().len(), 4);
 
     apply_files(&removal(Desktop::Cosmic, &s.env).unwrap().changes);
     let left = ron_entries(&s.read(custom), '{', '}').unwrap();
@@ -345,7 +348,7 @@ fn cosmic_keeps_the_users_shortcuts() {
     assert!(left[0].contains("kitty"));
 
     // Alt+F4 is COSMIC's, so it can't be the type key.
-    let k = Keys::from_config("alt+f4", "").unwrap();
+    let k = Keys::from_config("alt+f4", "", "").unwrap();
     assert_eq!(binding(Desktop::Cosmic, &s.env, &k).unwrap().clashes.len(), 1);
 }
 

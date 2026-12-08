@@ -58,11 +58,12 @@ const SETTINGS_VERSION_FILE: &str = ".claude/fsc-settings-version";
 
 pub(crate) struct ClaudeCli {
     cfg: ClaudeConfig,
+    screen: Option<super::ScreenServer>,
 }
 
 impl ClaudeCli {
-    pub(crate) fn new(cfg: ClaudeConfig) -> Self {
-        Self { cfg }
+    pub(crate) fn new(cfg: ClaudeConfig, screen: Option<super::ScreenServer>) -> Self {
+        Self { cfg, screen }
     }
 }
 
@@ -79,7 +80,7 @@ impl Backend for ClaudeCli {
 
     async fn start(&self, home: &Path, prompt: &str) -> Result<(ClaudeConn, Vec<Event>), String> {
         // The CLI says which model it's using once the first prompt is in.
-        let mut conn = start(&self.cfg, home, prompt)?;
+        let mut conn = start(&self.cfg, self.screen.as_ref(), home, prompt)?;
         // Ask for the models this account can use; until the answer comes
         // the menu shows the usual three.
         if let Err(e) = conn.control_as(INIT_ID, json!({ "subtype": "initialize" })).await {
@@ -294,8 +295,8 @@ impl Conn for ClaudeConn {
         }
     }
 
-    async fn prompt(&mut self, text: &str) -> std::io::Result<()> {
-        let msg = json!({ "type": "user", "message": { "role": "user", "content": text } });
+    async fn prompt(&mut self, text: &str, images: &[super::Image]) -> std::io::Result<()> {
+        let msg = json!({ "type": "user", "message": { "role": "user", "content": user_content(text, images) } });
         write_line(&mut self.stdin, &msg).await?;
         self.prompted = true;
         Ok(())
@@ -358,7 +359,7 @@ impl Conn for ClaudeConn {
     }
 }
 
-fn start(cfg: &ClaudeConfig, home: &Path, prompt: &str) -> Result<ClaudeConn, String> {
+fn start(cfg: &ClaudeConfig, screen: Option<&super::ScreenServer>, home: &Path, prompt: &str) -> Result<ClaudeConn, String> {
     let mut cmd = tokio::process::Command::new(&cfg.bin);
     crate::own_env::restore(cmd.as_std_mut());
     cmd.args([
@@ -392,6 +393,22 @@ fn start(cfg: &ClaudeConfig, home: &Path, prompt: &str) -> Result<ClaudeConn, St
     };
     if let Some(file) = prompt_file {
         cmd.arg("--append-system-prompt-file").arg(file);
+    }
+    // The screen tool, beside any MCP servers of the user's own.
+    if let Some(screen) = screen {
+        let file = home.join(".mcp-fsc.json");
+        match std::fs::write(&file, mcp_config(screen).to_string()) {
+            Ok(()) => {
+                // "=": both take a list, and would take what follows too.
+                let mut config = std::ffi::OsString::from("--mcp-config=");
+                config.push(&file);
+                cmd.arg(config);
+                if screen.always {
+                    cmd.arg(format!("--allowedTools={}", super::SCREEN_TOOL));
+                }
+            }
+            Err(e) => eprintln!("fsc: could not write {}: {e}", file.display()),
+        }
     }
     cmd.args(&cfg.extra_args)
         .current_dir(home)
@@ -511,6 +528,24 @@ fn parse_line(line: &str, pending: &mut Vec<Pending>) -> (Option<Event>, Option<
     (Some(event), None)
 }
 
+/// `--mcp-config` for the screen tool.
+fn mcp_config(screen: &super::ScreenServer) -> Value {
+    json!({ "mcpServers": { "fsc": { "type": "stdio", "command": screen.program, "args": ["mcp"] } } })
+}
+
+/// A user message's content: the text alone, or the pictures then the text.
+fn user_content(text: &str, images: &[super::Image]) -> Value {
+    if images.is_empty() {
+        return json!(text);
+    }
+    let mut parts: Vec<Value> = images
+        .iter()
+        .map(|i| json!({ "type": "image", "source": { "type": "base64", "media_type": i.mime, "data": super::base64(&i.data) } }))
+        .collect();
+    parts.push(json!({ "type": "text", "text": text }));
+    Value::Array(parts)
+}
+
 /// "mcp__claude_ai_Google_Calendar__list_events" -> "Google Calendar · list events".
 pub fn pretty_tool(name: &str) -> String {
     let mut it = name.split("__");
@@ -530,6 +565,22 @@ mod tests {
     /// A deny list without the `Read(...)` rules for secrets.
     fn non_secret(deny: &Value) -> Value {
         deny.as_array().unwrap().iter().filter(|r| !r.as_str().unwrap().starts_with("Read(~/")).cloned().collect()
+    }
+
+    #[test]
+    fn the_screen_tool_server() {
+        let s = super::super::ScreenServer { program: "/usr/bin/fsc".into(), always: false };
+        assert_eq!(mcp_config(&s), json!({ "mcpServers": { "fsc": { "type": "stdio", "command": "/usr/bin/fsc", "args": ["mcp"] } } }));
+        assert_eq!(super::super::SCREEN_TOOL, format!("mcp__fsc__{}", "look_at_screen"));
+    }
+
+    #[test]
+    fn pictures_go_before_the_text() {
+        assert_eq!(user_content("hi", &[]), json!("hi"));
+        let img = super::super::Image { mime: "image/png".into(), data: b"PNG".to_vec() };
+        let c = user_content("what's this?", &[img]);
+        assert_eq!(c[0]["source"], json!({ "type": "base64", "media_type": "image/png", "data": "UE5H" }));
+        assert_eq!(c[1], json!({ "type": "text", "text": "what's this?" }));
     }
 
     #[test]
