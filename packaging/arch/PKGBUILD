@@ -5,7 +5,7 @@
 #   cd packaging/arch && makepkg -si
 
 pkgname=fishsticks-and-custard
-pkgver=0.11.0
+pkgver=0.12.0
 pkgrel=1
 pkgdesc="Voice desktop assistant for Wayland desktops on Claude, Codex, Antigravity or OpenCode (wake word, push-to-talk, tray)"
 arch=(x86_64)
@@ -22,7 +22,7 @@ optdepends=(
   'noto-fonts-cjk: Chinese and Korean text in the popup'
   'noto-fonts: Hindi (Devanagari) text in the popup'
   'libnotify: desktop notifications when a reply finishes while the popup is hidden'
-  'grim: screenshots (fsc look, the agent's screen tool) on Hyprland, Sway and niri'
+  'grim: screenshots (fsc look, the screen tool for agents) on Hyprland, Sway and niri'
   'slurp: picking a part of the screen on Hyprland, Sway and niri'
   'wl-clipboard: sending the text you selected with a question ([context] window)'
   'codex-acp: Codex (ChatGPT) as the agent (AUR; needs nodejs)'

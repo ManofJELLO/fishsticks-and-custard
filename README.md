@@ -597,6 +597,10 @@ Version 0.11.0 adds `fsc setup-keys` and `fsc autostart on`. If you pasted the H
 lines from an earlier version, they keep working (with Super+A). To use the commands
 instead, take those lines out of your config first: both commands stop if they find them.
 
+Version 0.12.0 adds **Alt+S** to show it part of your screen. If you set up your keys
+with `fsc setup-keys`, run it again to add the new key. On Hyprland, Sway and niri it
+needs `grim` and `slurp` (`sudo pacman -S grim slurp`).
+
 ---
 
 To build from source, run `cd packaging/arch && makepkg -si`. For working on the code, see

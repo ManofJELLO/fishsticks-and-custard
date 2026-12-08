@@ -1,6 +1,6 @@
 pkgbase = fishsticks-and-custard
 	pkgdesc = Voice desktop assistant for Wayland desktops on Claude, Codex, Antigravity or OpenCode (wake word, push-to-talk, tray)
-	pkgver = 0.11.0
+	pkgver = 0.12.0
 	pkgrel = 1
 	url = https://github.com/ManofJELLO/fishsticks-and-custard
 	install = fishsticks-and-custard.install
@@ -29,12 +29,15 @@ pkgbase = fishsticks-and-custard
 	optdepends = noto-fonts-cjk: Chinese and Korean text in the popup
 	optdepends = noto-fonts: Hindi (Devanagari) text in the popup
 	optdepends = libnotify: desktop notifications when a reply finishes while the popup is hidden
+	optdepends = grim: screenshots (fsc look, the screen tool for agents) on Hyprland, Sway and niri
+	optdepends = slurp: picking a part of the screen on Hyprland, Sway and niri
+	optdepends = wl-clipboard: sending the text you selected with a question ([context] window)
 	optdepends = codex-acp: Codex (ChatGPT) as the agent (AUR; needs nodejs)
 	optdepends = antigravity-cli: Antigravity (Google) as the agent (AUR)
 	optdepends = opencode: OpenCode (free models, or your own providers) as the agent
 	options = !lto
 	options = !debug
-	source = fishsticks-and-custard::git+https://github.com/ManofJELLO/fishsticks-and-custard.git#tag=v0.11.0
+	source = fishsticks-and-custard::git+https://github.com/ManofJELLO/fishsticks-and-custard.git#tag=v0.12.0
 	sha256sums = SKIP
 
 pkgname = fishsticks-and-custard
