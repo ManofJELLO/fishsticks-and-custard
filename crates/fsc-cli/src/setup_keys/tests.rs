@@ -405,7 +405,8 @@ fn autostart_sees_a_systemd_service() {
     for desktop in [Desktop::Kde, Desktop::Sway] {
         let plan = autostart_on(desktop, &s.env).unwrap();
         assert_eq!(plan.clashes.len(), 1, "{:?}", plan.clashes);
-        assert!(plan.clashes[0].ends_with("graphical-session.target.wants/fscd.service"));
+        let found = std::path::Path::new(&plan.clashes[0]);
+        assert!(found.ends_with(std::path::Path::new("graphical-session.target.wants").join("fscd.service")), "{found:?}");
     }
 }
 
