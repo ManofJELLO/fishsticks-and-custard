@@ -70,6 +70,9 @@ pub enum Command {
     /// When to read replies aloud ("voice", "always" or "never"; saved), or
     /// say which (`None`).
     Speak { mode: Option<String> },
+    /// Where the popup's colours come from on Linux ("qt", "gtk" or "app";
+    /// saved), or say which (`None`).
+    Palette { source: Option<String> },
     /// Open the settings: HyprCustard when it's installed, otherwise the
     /// config file in the desktop's editor.
     Settings,

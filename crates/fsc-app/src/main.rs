@@ -20,6 +20,8 @@ mod server;
 mod speech_text;
 mod style;
 #[cfg(target_os = "linux")]
+mod gtk_colors;
+#[cfg(target_os = "linux")]
 mod theme;
 #[cfg(target_os = "linux")]
 mod tray;
@@ -57,6 +59,9 @@ pub enum AppEvent {
     Theme(ThemeMode),
     /// The desktop's accent colour changed (`None`: it has none).
     Accent(Option<Rgb>),
+    /// The GTK theme's colours, read for `[ui] palette = "gtk"`.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    GtkColors(style::SystemColors),
     /// A voice download moved on: `Ok(Some(percent))` while it runs,
     /// `Ok(None)` when it's done, `Err` if it failed.
     VoiceFetch { voice: String, progress: Result<Option<u32>, String> },
@@ -199,6 +204,7 @@ fn run() -> Result<()> {
         if accent.is_none() {
             rt.spawn(theme::watch_accent(ev_tx.clone()));
         }
+        rt.spawn(gtk_colors::watch(ev_tx.clone()));
     }
 
     let (tray_tx, tray_rx) = mpsc::unbounded_channel();

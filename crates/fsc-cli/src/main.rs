@@ -87,6 +87,11 @@ enum Cmd {
         #[arg(value_enum)]
         mode: Option<SpeakArg>,
     },
+    /// Linux: say where the popup's colours come from, or change it (saved in config.toml)
+    Palette {
+        #[arg(value_enum)]
+        source: Option<PaletteArg>,
+    },
     /// Open the settings (HyprCustard if installed, else config.toml)
     Settings,
     /// List the languages, or speak and listen in another (saved in config.toml)
@@ -166,6 +171,16 @@ enum SpeakArg {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum PaletteArg {
+    /// Your Qt theme's colours (qt6ct, KDE)
+    Qt,
+    /// Your GTK theme's colours, with your gtk.css
+    Gtk,
+    /// The app's own black and white
+    App,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum OnOff {
     On,
     Off,
@@ -224,6 +239,14 @@ fn main() -> ExitCode {
                 SpeakArg::Voice => "voice",
                 SpeakArg::Always => "always",
                 SpeakArg::Never => "never",
+            }
+            .into()),
+        },
+        Cmd::Palette { source } => Command::Palette {
+            source: source.map(|s| match s {
+                PaletteArg::Qt => "qt",
+                PaletteArg::Gtk => "gtk",
+                PaletteArg::App => "app",
             }
             .into()),
         },

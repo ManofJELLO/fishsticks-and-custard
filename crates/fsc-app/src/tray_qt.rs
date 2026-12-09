@@ -163,6 +163,7 @@ mod tests {
                 mic: String::new(),
                 mic_missing: false,
                 speak: SpeakMode::Voice,
+                palette: Default::default(),
                 language: "en",
                 voice: "en_GB-alan-medium".into(),
                 fetching: None,

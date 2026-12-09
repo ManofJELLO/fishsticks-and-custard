@@ -52,8 +52,10 @@ width = 680
 max_height = 360              # conversation area before it scrolls (EXPAND gives it ~70% of the screen)
 font = "0xProto Nerd Font"
 accent = "system"             # desktop accent (else the Qt palette's); or hex, e.g. "#D71921"
-theme = "auto"                # light/dark for the tray icon: "auto" follows the desktop portal; or "dark" / "light"
-# Panel and text colours come from your Qt palette: your desktop's on GNOME, KDE and COSMIC; qt6ct's on Hyprland, Sway and niri.
+theme = "auto"                # light/dark for the tray icon (and palette = "app"): "auto" follows the desktop portal; or "dark" / "light"
+palette = "qt"                # Linux: the popup's colours from your "qt" theme (qt6ct, KDE), your "gtk" theme
+                              # (with your gtk.css), or the "app"'s own black and white; also in the tray menu
+# With "qt", the Qt palette is your desktop's on GNOME, KDE and COSMIC; qt6ct's on Hyprland, Sway and niri.
 tray_icon = "police-box"      # or "fishbone" or "fez" (macOS default); a dot in the corner means it's recording
 visualiser = "spectrum"       # "spectrum" (frequency bars) or "loudness" (level over time)
 bands = 16                    # spectrum bars

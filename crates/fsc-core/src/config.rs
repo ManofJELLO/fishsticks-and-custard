@@ -473,6 +473,45 @@ pub enum ThemePref {
     Light,
 }
 
+/// Where the popup's colours come from (Linux; macOS follows the system).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum PaletteSource {
+    /// The Qt theme's palette (qt6ct, KDE).
+    #[default]
+    Qt,
+    /// The GTK theme's colours, with the user's gtk.css on top.
+    Gtk,
+    /// The app's own: near-black or near-white, red for state.
+    App,
+}
+
+impl PaletteSource {
+    pub const ALL: [PaletteSource; 3] = [PaletteSource::Qt, PaletteSource::Gtk, PaletteSource::App];
+
+    /// As written in config.toml.
+    pub fn key(self) -> &'static str {
+        match self {
+            PaletteSource::Qt => "qt",
+            PaletteSource::Gtk => "gtk",
+            PaletteSource::App => "app",
+        }
+    }
+
+    pub fn from_key(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|m| m.key().eq_ignore_ascii_case(s.trim()))
+    }
+
+    /// For the tray menu.
+    pub fn name(self) -> &'static str {
+        match self {
+            PaletteSource::Qt => "Qt theme",
+            PaletteSource::Gtk => "GTK theme",
+            PaletteSource::App => "App's own",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum TrayIcon {
@@ -532,6 +571,9 @@ pub struct UiConfig {
     /// the Qt palette's) or hex, e.g. "#D71921".
     pub accent: String,
     pub theme: ThemePref,
+    /// Linux: the popup's colours from the Qt theme, the GTK theme, or the
+    /// app's own. (macOS and Windows follow the system.)
+    pub palette: PaletteSource,
     pub tray_icon: TrayIcon,
     pub visualiser: Visualiser,
     /// Frequency bands shown by the spectrum visualiser.
@@ -559,6 +601,7 @@ impl Default for UiConfig {
             font: "0xProto Nerd Font".into(),
             accent: "system".into(),
             theme: ThemePref::Auto,
+            palette: PaletteSource::Qt,
             tray_icon: TrayIcon::default(),
             visualiser: Visualiser::Spectrum,
             bands: 16,

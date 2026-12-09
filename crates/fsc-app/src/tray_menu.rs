@@ -11,7 +11,7 @@ use std::collections::HashMap;
 
 use fsc_audio::Microphone;
 use fsc_core::agent::{Choices, Select};
-use fsc_core::config::{AgentKind, Config, SpeakMode};
+use fsc_core::config::{AgentKind, Config, PaletteSource, SpeakMode};
 use fsc_core::ipc::Command;
 
 use crate::icon::IconState;
@@ -29,6 +29,8 @@ pub struct MenuState {
     /// That mic is named but not connected (said in the tooltip).
     pub mic_missing: bool,
     pub speak: SpeakMode,
+    /// Where the popup's colours come from (Linux only: macOS follows the system).
+    pub palette: PaletteSource,
     /// The language's code (`fsc_core::lang`).
     pub language: &'static str,
     /// The Piper voice in use, and one being downloaded (percent).
@@ -45,6 +47,7 @@ impl MenuState {
             mic: cfg.voice.input_device.clone(),
             mic_missing: false,
             speak: cfg.voice.speak,
+            palette: cfg.ui.palette,
             language: cfg.voice.spoken().code,
             voice: cfg.voice.voice(),
             fetching: None,
@@ -115,7 +118,7 @@ pub fn tooltip(st: &IconState, mic_missing: bool) -> String {
 /// The whole menu, top to bottom.
 pub fn items(muted: bool, m: &MenuState, mics: &Mics) -> Vec<Item> {
     let action = |label: &str, icon, cmd| Item::Action { label: label.into(), icon, cmd };
-    vec![
+    let mut items = vec![
         action("Type…", "input-keyboard-symbolic", Command::Type),
         action("Talk", "audio-input-microphone-symbolic", Command::Listen),
         Item::Separator,
@@ -133,7 +136,21 @@ pub fn items(muted: bool, m: &MenuState, mics: &Mics) -> Vec<Item> {
         Item::Separator,
         action("Settings…", "preferences-system-symbolic", Command::Settings),
         action("Quit", "", Command::Quit),
-    ]
+    ];
+    // macOS and Windows: the popup follows the system's colours.
+    if cfg!(target_os = "linux") {
+        let settings = items.len() - 2;
+        items.insert(settings, palette_menu(m));
+    }
+    items
+}
+
+/// Colours ▸ Qt theme / GTK theme / App's own.
+fn palette_menu(m: &MenuState) -> Item {
+    let selected = PaletteSource::ALL.iter().position(|&s| s == m.palette).unwrap_or(0);
+    let options =
+        PaletteSource::ALL.iter().map(|s| Opt::new(s.name(), Command::Palette { source: Some(s.key().into()) })).collect();
+    choice(format!("Colours: {}", m.palette.name()), "preferences-desktop-theme-symbolic", Some(selected), options)
 }
 
 fn choice(label: String, icon: &'static str, selected: Option<usize>, options: Vec<Opt>) -> Item {
@@ -256,6 +273,7 @@ mod tests {
             mic: String::new(),
             mic_missing: false,
             speak: SpeakMode::Voice,
+            palette: PaletteSource::Qt,
             language: "en",
             voice: "en_GB-alan-medium".into(),
             fetching: None,
@@ -282,6 +300,16 @@ mod tests {
         assert_eq!(label, "Microphone: Headset (not connected)");
         assert_eq!(selected, Some(1));
         assert_eq!(options[1].cmd, Some(Command::Mic { name: Some("pipewire:42".into()) }));
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn colours_sit_just_above_settings_on_linux() {
+        let all = items(false, &state(), &Mics::default());
+        let at = all.iter().position(|i| matches!(i, Item::Action { cmd: Command::Settings, .. })).unwrap();
+        let Item::Choice { label, options, .. } = &all[at - 1] else { panic!("no Colours menu") };
+        assert_eq!(label, "Colours: Qt theme");
+        assert_eq!(options[1].cmd, Some(Command::Palette { source: Some("gtk".into()) }));
     }
 
     #[test]

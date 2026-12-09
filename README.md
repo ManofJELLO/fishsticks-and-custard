@@ -575,6 +575,7 @@ Some settings you might want to change:
 | `[ui] glass`, `opacity` | macOS: the popup sits on the system's glass (Liquid Glass on macOS 26 and later), like the system's own launcher. `opacity` adds a tint over it (0, none, by default; higher is darker in dark mode, lighter in light mode). `glass = false` gives a solid panel. |
 | `[ui] visualiser` | `"spectrum"` (default) shows bars, `"loudness"` shows a level over time. |
 | `[ui] accent` | The highlight colour. By default it follows your desktop. |
+| `[ui] palette` | Linux: where the popup's colours come from. `"qt"` (default) is your Qt theme, `"gtk"` your GTK theme with your own gtk.css on top, `"app"` the app's own black and white. Also under **Colours** in the tray menu, or `fsc palette`. |
 | `[ui] width`, `max_height` | The popup's width, and how tall the conversation gets before it scrolls (until you press EXPAND). |
 | `[voice] end_silence_ms` | How long a pause ends what you're saying. Raise it if it cuts you off mid-thought. |
 | `[voice] conversation` | Set it to `false` to stop listening again after each spoken reply. |
@@ -589,7 +590,8 @@ The settings file lists them all, with explanations (on Linux it's also at
 `/usr/share/fishsticks-and-custard/config.example.toml`).
 
 On Linux the popup follows your Qt theme's colours (qt6ct on Hyprland, as HyprCustard
-sets them) and your desktop's light or dark mode. On a Mac it sits on the system's glass
+sets them) and your desktop's light or dark mode. Choose **Colours ▸ GTK theme** in the
+tray menu to follow your GTK theme instead, or **App's own** for plain black and white. On a Mac it sits on the system's glass
 and follows its light or dark mode.
 
 **Personality:** how the assistant talks is described in `persona.md` in the assistant's

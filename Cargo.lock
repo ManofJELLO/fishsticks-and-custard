@@ -988,6 +988,7 @@ dependencies = [
  "cxx-qt",
  "cxx-qt-build",
  "cxx-qt-lib",
+ "directories",
  "fsc-audio",
  "fsc-core",
  "futures-util",

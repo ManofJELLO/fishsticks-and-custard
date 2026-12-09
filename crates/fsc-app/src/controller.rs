@@ -13,7 +13,7 @@ use tokio::sync::mpsc;
 use fsc_audio::{AudioEvent, AudioHandle};
 use fsc_core::Phase;
 use fsc_core::agent::{AgentEvent, AgentHandle, Choices, Setting, pretty_model, pretty_tool};
-use fsc_core::config::{self as config, AgentKind, Config, SpeakMode, Surface};
+use fsc_core::config::{self as config, AgentKind, Config, PaletteSource, SpeakMode, Surface};
 use fsc_core::ipc::{Command, Reply};
 use fsc_core::lang::{self, Language, Spoken};
 use fsc_core::permission::{self, Answer, PermissionAsk};
@@ -146,6 +146,10 @@ struct State {
     desktop_accent: Option<Rgb>,
     /// The toolkit palette's colours.
     system: SystemColors,
+    /// The GTK theme's colours (Linux, while `palette_source` is GTK).
+    gtk: SystemColors,
+    /// Where the popup's colours come from (`[ui] palette`).
+    palette_source: PaletteSource,
     muted: bool,
     /// `voice.wake_phrase`, as changed by `fsc wake`.
     wake_phrase: String,
@@ -310,6 +314,7 @@ impl Controller {
         let model = pretty_model(&cfg.model_hint());
         let (agent, agents) = (cfg.agent.backend, AgentKind::ALL.map(|k| cfg.available(k)));
         let memory_on = cfg.memory();
+        let palette_source = if cfg!(target_os = "linux") { cfg.ui.palette } else { PaletteSource::Qt };
         let wake_phrase = cfg.voice.wake_phrase.clone();
         // Muted is the wake word turned off in the config, so it lasts.
         let muted = !cfg.voice.wake_word;
@@ -336,6 +341,8 @@ impl Controller {
                 palette,
                 desktop_accent: None,
                 system: SystemColors::default(),
+                gtk: SystemColors::default(),
+                palette_source,
                 muted,
                 wake_phrase,
                 mic,
@@ -397,6 +404,7 @@ impl Controller {
             meta: String::new(),
         };
         c.restore_meta();
+        c.use_palette_source();
         c
     }
 
@@ -457,6 +465,10 @@ impl Controller {
             AppEvent::Theme(mode) => self.set_theme(mode),
             AppEvent::Accent(c) => {
                 self.st.desktop_accent = c;
+                self.refresh_palette();
+            }
+            AppEvent::GtkColors(c) => {
+                self.st.gtk = c;
                 self.refresh_palette();
             }
             AppEvent::Timer(t) => self.timer_due(t),
@@ -578,6 +590,7 @@ impl Controller {
             Command::Mode { value } => return self.set_choice(Setting::Mode, value),
             Command::Mic { name } => return self.set_mic(name),
             Command::Speak { mode } => return self.set_speak(mode),
+            Command::Palette { source } => return self.set_palette(source),
             Command::Settings => return self.open_settings(),
             // The server takes these (they wait on the screenshot).
             Command::Look | Command::Capture { .. } => return Reply::err("send it over the control socket (`fsc look`)"),
@@ -1360,6 +1373,32 @@ impl Controller {
             Ok(()) => Reply::state(format!("speaking replies: {}", mode.name().to_lowercase())),
             Err(e) => Reply::state(format!("speaking replies: {} until fscd restarts (not saved: {e:#})", mode.name().to_lowercase())),
         }
+    }
+
+    fn set_palette(&mut self, source: Option<String>) -> Reply {
+        if !cfg!(target_os = "linux") {
+            return Reply::err("the popup follows the system's colours here; the palette setting is for Linux");
+        }
+        let Some(source) = source else { return Reply::state(self.st.palette_source.key()) };
+        let Some(source) = PaletteSource::from_key(&source) else {
+            return Reply::err(format!("palette {source:?}? Use qt (the Qt theme), gtk (the GTK theme) or app (its own)"));
+        };
+        self.st.palette_source = source;
+        self.use_palette_source();
+        self.push_tray();
+        self.flash_meta(&format!("COLOURS: {}", source.name().to_uppercase()));
+        let name = source.name().to_lowercase();
+        match Config::save_value("ui", "palette", source.key()) {
+            Ok(()) => Reply::state(format!("colours: {name}")),
+            Err(e) => Reply::state(format!("colours: {name} until fscd restarts (not saved: {e:#})")),
+        }
+    }
+
+    /// Start or stop reading GTK's colours, and recolour.
+    fn use_palette_source(&mut self) {
+        #[cfg(target_os = "linux")]
+        crate::gtk_colors::WANTED.store(self.st.palette_source == PaletteSource::Gtk, std::sync::atomic::Ordering::Relaxed);
+        self.refresh_palette();
     }
 
     /// The tray's Settings…: HyprCustard (whose FSC page covers everything)
@@ -2232,7 +2271,14 @@ impl Controller {
     fn refresh_palette(&mut self) {
         let st = &self.st;
         let accent = self.accent_pin.or(st.desktop_accent);
-        let palette = Palette::from_system(st.system, accent, st.theme);
+        let palette = match st.palette_source {
+            PaletteSource::Qt => Palette::from_system(st.system, accent, st.theme),
+            // Until the files are read: the app's own, not Qt's.
+            PaletteSource::Gtk if st.gtk == SystemColors::default() => Palette::new(st.theme, style::NOTHING_RED),
+            PaletteSource::Gtk => Palette::from_system(st.gtk, accent, st.theme),
+            // The app's own: only a pinned accent changes it.
+            PaletteSource::App => Palette::new(st.theme, self.accent_pin.unwrap_or(style::NOTHING_RED)),
+        };
         if st.palette != palette {
             self.st.palette = palette;
             self.effects.push(Effect::Palette);
@@ -2260,6 +2306,7 @@ impl Controller {
             mic: st.mic.clone(),
             mic_missing: st.mic_missing,
             speak: st.speak,
+            palette: st.palette_source,
             language: st.spoken.code,
             voice: st.wanted.clone().unwrap_or_else(|| st.voice_name.clone()),
             fetching: st.fetching.clone(),
