@@ -10,10 +10,15 @@
 #include <QtGui/QGuiApplication>
 #include <QtGui/QIcon>
 #include <QtGui/QWindow>
+#include <QtQuick/QQuickWindow>
+#include <QtQuick/QSGRendererInterface>
 
 #ifdef __linux__
 #include <cstring>
 #include <wayland-client.h>
+#if QT_CONFIG(opengl)
+#include <QtGui/QOpenGLContext>
+#endif
 #endif
 
 #ifdef __APPLE__
@@ -45,6 +50,25 @@ inline void set_margins(QObject* layer_window, int left, int top, int right, int
 inline void quit_app()
 {
     QCoreApplication::exit(0);
+}
+
+// Linux: whether an OpenGL context can be made, as Qt Quick draws with
+// OpenGL there and aborts when it can't (no graphics driver it can load).
+// Call once the QGuiApplication exists. Elsewhere: true.
+inline bool opengl_works()
+{
+#if defined(__linux__) && QT_CONFIG(opengl)
+    QOpenGLContext context;
+    return context.create();
+#else
+    return true;
+#endif
+}
+
+// Have Qt Quick draw in software. Before the first window is made.
+inline void draw_in_software()
+{
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
 }
 
 // Whether the Wayland compositor offers wlr-layer-shell, which the layer

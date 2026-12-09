@@ -40,6 +40,15 @@ pub mod qobject {
         #[namespace = "fsc"]
         fn has_layer_shell() -> bool;
 
+        /// Linux: an OpenGL context can be made (Qt Quick aborts without
+        /// one). True elsewhere. Only once the QGuiApplication exists.
+        #[namespace = "fsc"]
+        fn opengl_works() -> bool;
+
+        /// Qt Quick draws in software. Before the first window.
+        #[namespace = "fsc"]
+        fn draw_in_software();
+
         /// macOS: the popup floats on every Space and over full-screen apps;
         /// with `activate`, fscd becomes the active app; with `glass`, the
         /// system's glass is behind it. Nothing elsewhere.

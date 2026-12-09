@@ -184,9 +184,9 @@ The repository is a flake, for x86_64 and aarch64 Linux.
 `hardware.graphics.enable = true` turns on (desktops usually have it on already).
 
 **With Nix on another distribution,** Nix programs can't load that distribution's
-graphics drivers: the popup won't open, and speech recognition falls back to the CPU.
-Start `fscd` through [nixGL](https://github.com/nix-community/nixGL), which supplies
-drivers Nix programs can use. For AMD and Intel (Mesa) that's `nixGLIntel` plus
+graphics drivers: the popup is drawn in software, and speech recognition falls back to
+the CPU, which is slow. Start `fscd` through [nixGL](https://github.com/nix-community/nixGL),
+which supplies drivers Nix programs can use. For AMD and Intel (Mesa) that's `nixGLIntel` plus
 `nixVulkanIntel`, as in `nixGLIntel nixVulkanIntel fscd`; NVIDIA has its own wrappers
 (`nixGLNvidia`, `nixVulkanNvidia`). Anything that starts `fscd` for you (your desktop's
 autostart, or the Home Manager service) needs the same wrapper. On those distributions,
@@ -613,6 +613,11 @@ list to be asked again, or add one to `deny` to refuse it every time.
 - **Nothing happens when you press Alt+A:** check that the assistant is running
   (`fsc status`), and run `fsc setup-keys` again: it says if another shortcut has the key.
   On a Mac, check that no other app uses Option+A, or choose other keys in `[keys]`.
+- **The log says "OpenGL isn't working here":** the popup still works, drawn in software,
+  but your graphics driver isn't loading. Speech recognition is then usually on the CPU
+  too (the log says which). Check that your distribution's Mesa or NVIDIA OpenGL and
+  Vulkan packages are installed; with Nix on a distribution other than NixOS, see
+  [NixOS and Nix](#nixos-and-nix).
 - **On a Mac, it can't find your agent:** it looks where your shell does (your login
   shell's PATH). Check that `claude` (or your agent) runs in a new Terminal window.
 - **To see what it's doing:** read its log, `fscd.log` (see

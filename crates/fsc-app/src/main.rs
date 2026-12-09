@@ -270,6 +270,18 @@ fn run() -> Result<()> {
         // The Wayland app id, which Hyprland's window rules match as the class.
         QGuiApplication::set_desktop_file_name(&QString::from(APP_ID));
     }
+    // Qt Quick aborts when it can't make an OpenGL context: a broken or
+    // missing graphics driver, or Nix's Qt on another distribution. Draw the
+    // popup in software then, unless a renderer was chosen on purpose.
+    #[cfg(target_os = "linux")]
+    if !offscreen()
+        && std::env::var_os("QT_QUICK_BACKEND").is_none()
+        && std::env::var_os("QSG_RHI_BACKEND").is_none()
+        && !qt::bridge::qobject::opengl_works()
+    {
+        eprintln!("fsc: OpenGL isn't working here (check the graphics driver), so the popup is drawn in software");
+        qt::bridge::qobject::draw_in_software();
+    }
     // After the app exists, before its event loop runs (macOS sends the
     // keys through it). Kept until fscd exits.
     #[cfg(not(target_os = "linux"))]
