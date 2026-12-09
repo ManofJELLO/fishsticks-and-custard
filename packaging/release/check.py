@@ -124,7 +124,7 @@ def check_agents(tested, live, now):
         now["agents"][name] = have
         note = f"{name} {have} (tested {was or 'never'}, newest {latest})"
         if latest and not latest.startswith("?") and vkey(latest) > vkey(have):
-            report("WARN", "agents", f"{note}: update it and rerun, users will get {latest}")
+            report("WARN", "agents", f"{note}: update it (packaging/release/update-agents.sh) and rerun, users will get {latest}")
         if have == was and not live:
             report("OK", "agents", note)
             continue
