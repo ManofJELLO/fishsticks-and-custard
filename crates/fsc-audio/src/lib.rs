@@ -44,7 +44,8 @@ pub use wake::check_phrase as check_wake_phrase;
 #[derive(Debug, Clone)]
 pub enum AudioEvent {
     /// Models finished loading. `stt`/`tts` say which halves work.
-    Ready { stt: bool, tts: bool, missing_models: bool },
+    /// `cpu_fallback`: there's no GPU, so a smaller speech model is used.
+    Ready { stt: bool, tts: bool, missing_models: bool, cpu_fallback: bool },
     /// The mic is open but delivering silence (e.g. Bluetooth earbuds still
     /// switching to their headset profile, which can take several seconds).
     MicWaiting,
@@ -645,8 +646,8 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         self.voice = self.cfg.voice();
         self.load_voice();
         let t0 = Instant::now();
-        let wake = models::wake_path(&self.cfg);
-        match Stt::load(&models::whisper_path(&self.cfg), wake.as_deref(), &self.cfg.spoken().whisper, self.cfg.gpu, &self.cfg.wake_phrase) {
+        let mut cpu_fallback = false;
+        match Stt::load(&models::speech_models(&self.cfg), &self.cfg.spoken().whisper, self.cfg.gpu, &self.cfg.wake_phrase) {
             Ok(s) => {
                 // Warm up: the first run compiles GPU shaders.
                 let _ = s.transcribe(&[0.0; MIC_RATE as usize]);
@@ -655,6 +656,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                     eprintln!("fsc: the wake phrase is heard by {}", self.cfg.wake_model.trim());
                 }
                 eprintln!("fsc: whisper ready in {:.1}s", t0.elapsed().as_secs_f32());
+                cpu_fallback = s.cpu_fallback.is_some();
                 self.stt = Some(Arc::new(s));
             }
             Err(e) => eprintln!("fsc: speech recognition unavailable: {e:#}"),
@@ -663,6 +665,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             stt: self.stt.is_some() && self.vad.is_some(),
             tts: self.tts.is_some(),
             missing_models: missing,
+            cpu_fallback,
         });
     }
 
@@ -1345,9 +1348,11 @@ pub fn self_test(cfg: &VoiceConfig) -> anyhow::Result<()> {
     println!("piper    loaded in {:.2}s", t.elapsed().as_secs_f32());
 
     let t = Instant::now();
-    let wake = models::wake_path(cfg);
-    let stt = Stt::load(&models::whisper_path(cfg), wake.as_deref(), &cfg.spoken().whisper, cfg.gpu, &cfg.wake_phrase)?;
+    let stt = Stt::load(&models::speech_models(cfg), &cfg.spoken().whisper, cfg.gpu, &cfg.wake_phrase)?;
     println!("whisper  loaded in {:.2}s (gpu: {})", t.elapsed().as_secs_f32(), cfg.gpu);
+    if let Some(f) = &stt.cpu_fallback {
+        println!("whisper  on the CPU: using the smaller {f}");
+    }
 
     let sentence = "Fishsticks and custard. What is the weather like in London today?";
     let t = Instant::now();
@@ -1431,7 +1436,8 @@ mod tests {
         use fsc_core::permission::{Answer, parse_answer};
         let env = test_env();
         let base = VoiceConfig::default();
-        let stt = Arc::new(Stt::load(&models::whisper_path(&base), None, "en", base.gpu, &base.wake_phrase).unwrap());
+        let only = models::SpeechModels { main: models::whisper_path(&base), wake: None, cpu: None };
+        let stt = Arc::new(Stt::load(&only, "en", base.gpu, &base.wake_phrase).unwrap());
         let fetch = |voice: &str| {
             for m in models::voice_files(voice) {
                 if !m.path.exists() {
@@ -1518,8 +1524,7 @@ mod tests {
         let mut vad = Vad::load(env, &models::vad_path()).unwrap();
         let voice = cfg.voice();
         let mut tts = Tts::load(env, &models::piper_path(&voice), &models::piper_config_path(&voice), 1.0).unwrap();
-        let wake = models::wake_path(&cfg);
-        let stt = Arc::new(Stt::load(&models::whisper_path(&cfg), wake.as_deref(), &cfg.spoken().whisper, cfg.gpu, &cfg.wake_phrase).unwrap());
+        let stt = Arc::new(Stt::load(&models::speech_models(&cfg), &cfg.spoken().whisper, cfg.gpu, &cfg.wake_phrase).unwrap());
         let say = |tts: &mut Tts, text: &str| {
             let pcm = tts.synth(text).unwrap();
             let mut rs = io::Resampler::new(tts.sample_rate(), MIC_RATE);
@@ -1601,8 +1606,7 @@ mod tests {
         let env = test_env();
         let voice = cfg.voice();
         let mut tts = Tts::load(env, &models::piper_path(&voice), &models::piper_config_path(&voice), 1.0).unwrap();
-        let wake = models::wake_path(&cfg);
-        let stt = Stt::load(&models::whisper_path(&cfg), wake.as_deref(), &cfg.spoken().whisper, cfg.gpu, &cfg.wake_phrase).unwrap();
+        let stt = Stt::load(&models::speech_models(&cfg), &cfg.spoken().whisper, cfg.gpu, &cfg.wake_phrase).unwrap();
         let say = |tts: &mut Tts, text: &str| {
             let pcm = tts.synth(text).unwrap();
             let mut rs = io::Resampler::new(tts.sample_rate(), MIC_RATE);

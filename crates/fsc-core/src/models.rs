@@ -45,18 +45,50 @@ pub fn whisper_path(v: &VoiceConfig) -> PathBuf {
 /// when it's a smaller kind of model than `whisper_model`, as it's there to
 /// be quicker. (Someone running `base` keeps hearing it with `base`.)
 pub fn wake_path(v: &VoiceConfig) -> Option<PathBuf> {
-    let name = v.wake_model.trim();
-    separate_wake(name, v.whisper_model.trim()).then(|| models_dir().join(format!("ggml-{name}.bin")))
+    wake_beside(v, v.whisper_model.trim())
 }
 
-fn separate_wake(wake: &str, main: &str) -> bool {
+fn wake_beside(v: &VoiceConfig, main: &str) -> Option<PathBuf> {
+    let name = v.wake_model.trim();
+    separate_wake(name, main).then(|| ggml_path(name))
+}
+
+fn ggml_path(name: &str) -> PathBuf {
+    models_dir().join(format!("ggml-{name}.bin"))
+}
+
+/// The model used instead of `whisper_model` when whisper runs on the CPU
+/// (`voice.cpu_model`): only when it's a smaller kind, as it's there to be
+/// quicker.
+pub fn cpu_path(v: &VoiceConfig) -> Option<PathBuf> {
+    let name = v.cpu_model.trim();
+    separate_wake(name, v.whisper_model.trim()).then(|| ggml_path(name))
+}
+
+/// The whisper models to load: the usual pair, and the pair for the CPU.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpeechModels {
+    pub main: PathBuf,
+    pub wake: Option<PathBuf>,
+    /// For when whisper runs on the CPU: `cpu_model`, and the wake model
+    /// beside it (if that's smaller still). `None`: the usual pair.
+    pub cpu: Option<(PathBuf, Option<PathBuf>)>,
+}
+
+pub fn speech_models(v: &VoiceConfig) -> SpeechModels {
+    let cpu = cpu_path(v).map(|p| (p, wake_beside(v, v.cpu_model.trim())));
+    SpeechModels { main: whisper_path(v), wake: wake_path(v), cpu }
+}
+
+/// Smaller kinds of whisper model: is `small` one, compared with `big`?
+fn separate_wake(small: &str, big: &str) -> bool {
     // tiny < base < small < medium < large; a name we don't know counts as
     // large (a custom main model, say).
     let size = |name: &str| {
         let kind = name.split(['-', '.']).next().unwrap_or("");
         ["tiny", "base", "small", "medium"].iter().position(|k| *k == kind).unwrap_or(4)
     };
-    !wake.is_empty() && wake != main && size(wake) < size(main)
+    !small.is_empty() && small != big && size(small) < size(big)
 }
 
 pub fn vad_path() -> PathBuf {
@@ -190,6 +222,16 @@ pub fn required(v: &VoiceConfig) -> Vec<ModelFile> {
             path,
         });
     }
+    if let Some(path) = cpu_path(v).filter(|p| out.iter().all(|m| m.path != *p)) {
+        out.push(ModelFile {
+            label: "speech recognition without a GPU (whisper)",
+            url: Some(format!(
+                "https://huggingface.co/ggerganov/whisper.cpp/resolve/{WHISPER_REV}/ggml-{}.bin",
+                v.cpu_model.trim()
+            )),
+            path,
+        });
+    }
     // Always listed, so a malformed name shows up as missing (with a clear
     // error from fetch-models) instead of silently disabling speech.
     out.extend(voice_files(&v.voice()));
@@ -311,6 +353,26 @@ mod tests {
         assert!(!separate_wake("small-q8_0", "small"));
         assert!(!separate_wake("small-q8_0", "small-q8_0"));
         assert!(!separate_wake("", "large-v3-turbo"));
+    }
+
+    #[test]
+    fn the_cpu_gets_a_smaller_pair() {
+        use crate::config::VoiceConfig;
+        let name = |p: &std::path::Path| p.file_name().unwrap().to_string_lossy().into_owned();
+        // Defaults: small on the CPU, which then hears the wake phrase too.
+        let m = super::speech_models(&VoiceConfig::default());
+        let (cpu, cpu_wake) = m.cpu.unwrap();
+        assert_eq!((name(&cpu), cpu_wake), ("ggml-small-q8_0.bin".into(), None));
+        // A smaller wake model still has its own beside it.
+        let v = VoiceConfig { cpu_model: "small-q8_0".into(), wake_model: "base".into(), ..Default::default() };
+        let (_, cpu_wake) = super::speech_models(&v).cpu.unwrap();
+        assert_eq!(cpu_wake.as_deref().map(name).as_deref(), Some("ggml-base.bin"));
+        // Already small, or turned off: the usual pair everywhere.
+        assert_eq!(super::speech_models(&VoiceConfig { whisper_model: "base".into(), ..Default::default() }).cpu, None);
+        assert_eq!(super::speech_models(&VoiceConfig { cpu_model: "".into(), ..Default::default() }).cpu, None);
+        // Not downloaded twice when it's the wake model as well.
+        let files = super::required(&VoiceConfig::default());
+        assert_eq!(files.iter().filter(|f| name(&f.path) == "ggml-small-q8_0.bin").count(), 1);
     }
 
     #[test]

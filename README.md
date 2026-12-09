@@ -56,8 +56,8 @@ a small popup and, if you spoke, reads the reply aloud.
 - **About 900 MB of disk** for the speech models.
 - **On Linux, a graphics card with Vulkan drivers** makes speech recognition fast: AMD
   (`vulkan-radeon`), Intel (`vulkan-intel`) or NVIDIA (`nvidia-utils`, or `vulkan-nouveau`
-  with the open driver). Without one it runs on the CPU, which takes several seconds per
-  question. The log says which it's using.
+  with the open driver). Without one it runs on the CPU with a smaller, less accurate
+  model (`cpu_model`), about two seconds per question. The log says which it's using.
 
 ## Install
 
@@ -581,6 +581,7 @@ Some settings you might want to change:
 | `[voice] conversation` | Set it to `false` to stop listening again after each spoken reply. |
 | `[voice] hang_up_after_secs` | Seconds of silence before a voice conversation hangs up. |
 | `[voice] speech_rate` | How fast it talks. |
+| `[voice] cpu_model` | The smaller speech model used when there's no GPU to run on: `"small-q8_0"` (default), or `""` to keep `whisper_model` (slow on the CPU, but more accurate). |
 | `[voice] wake_model` | The speech model that listens for the wake phrase: `"small-q8_0"` (default) is fast. `""` uses the full model for it too, slower to notice the phrase. It's only used when it's smaller than `whisper_model`. |
 | `[agent] session_idle_minutes` | Minutes without a message before a new conversation starts. |
 | `[context] window` | Send the window you were in (app and title) and the text you'd selected with each question. Off by default. |

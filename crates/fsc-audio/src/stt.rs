@@ -4,6 +4,7 @@
 use anyhow::{Context, Result, anyhow};
 use std::path::Path;
 use std::sync::Mutex;
+use fsc_core::models::SpeechModels;
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState};
 
 /// Shared between the audio thread and wake-phrase transcriptions. One
@@ -17,6 +18,10 @@ pub struct Stt {
     /// "en", "de", ... or "auto".
     language: Mutex<String>,
     wake_phrase: Mutex<String>,
+    /// Whisper runs on the CPU, so it uses more threads.
+    on_cpu: bool,
+    /// The smaller model loaded because it's on the CPU (its file name).
+    pub cpu_fallback: Option<String>,
 }
 
 /// The language the wake phrase is said in: English for the usual one,
@@ -73,14 +78,10 @@ unsafe extern "C" fn whisper_log(
     }
 }
 
-/// Where whisper.cpp runs: the first GPU it lists (its default device), for
-/// the log, since "it's slow" is usually "it's on the CPU".
-fn device(gpu: bool) -> String {
+/// The GPUs ggml can use (their names), in its order: whisper.cpp takes the first.
+fn gpus() -> Vec<String> {
     use std::ffi::CStr;
     use whisper_rs::whisper_rs_sys as sys;
-    if !gpu {
-        return "the CPU (voice.gpu is off)".into();
-    }
     let mut gpus = Vec::new();
     // SAFETY: ggml's device registry is static once whisper.cpp is loaded;
     // these only read it, and the names live as long as the registry.
@@ -97,6 +98,16 @@ fn device(gpu: bool) -> String {
             }
         }
     }
+    gpus
+}
+
+/// Where whisper.cpp runs: the first GPU it lists (its default device), for
+/// the log, since "it's slow" is usually "it's on the CPU".
+fn device(gpu: bool) -> String {
+    if !gpu {
+        return "the CPU (voice.gpu is off)".into();
+    }
+    let gpus = gpus();
     if GPU_FAILED.load(std::sync::atomic::Ordering::Relaxed) {
         let name = gpus.first().map_or("the GPU", String::as_str);
         return format!("the CPU: {name} didn't start (whisper's error is above)");
@@ -109,15 +120,38 @@ fn device(gpu: bool) -> String {
 }
 
 impl Stt {
-    /// `wake`: the wake phrase's own model, if it has one. If that one
-    /// can't be loaded, the main model listens for the phrase too.
-    pub fn load(path: &Path, wake: Option<&Path>, language: &str, gpu: bool, wake_phrase: &str) -> Result<Self> {
+    /// `m.wake`: the wake phrase's own model, if it has one. If that one
+    /// can't be loaded, the main model listens for the phrase too. On the
+    /// CPU, `m.cpu`'s smaller pair is used instead, if it's downloaded.
+    pub fn load(m: &SpeechModels, language: &str, gpu: bool, wake_phrase: &str) -> Result<Self> {
         // SAFETY: `whisper_log` is a plain function that never unwinds.
         unsafe { whisper_rs::whisper_rs_sys::whisper_log_set(Some(whisper_log), std::ptr::null_mut()) };
         GPU_FAILED.store(false, std::sync::atomic::Ordering::Relaxed);
-        let (ctx, state) = load_model(path, gpu)?;
+        let cpu_pair = m.cpu.as_ref().filter(|(p, _)| p.exists());
+        // No GPU to run on: go straight to the CPU's models.
+        let mut on_cpu = !gpu || gpus().is_empty();
+        let (mut path, mut wake) = match cpu_pair {
+            Some((p, w)) if on_cpu => (p.as_path(), w.as_deref()),
+            _ => (m.main.as_path(), m.wake.as_deref()),
+        };
+        let (mut ctx, mut state) = load_model(path, gpu && !on_cpu)?;
+        // A GPU that was there but didn't start: the CPU after all.
+        if GPU_FAILED.load(std::sync::atomic::Ordering::Relaxed) && !on_cpu {
+            on_cpu = true;
+            if let Some((p, w)) = cpu_pair {
+                (ctx, state) = load_model(p, false)?;
+                (path, wake) = (p.as_path(), w.as_deref());
+            }
+        }
         eprintln!("fsc: speech recognition runs on {}", device(gpu));
-        let wake = wake.and_then(|p| match load_model(p, gpu) {
+        let name = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let cpu_fallback = (path != m.main).then(|| name(path));
+        if let Some(f) = &cpu_fallback {
+            eprintln!("fsc: on the CPU, speech is heard by the smaller {f} (voice.cpu_model; \"\" keeps {})", name(&m.main));
+        } else if on_cpu && m.cpu.is_some() {
+            eprintln!("fsc: on the CPU, {} is slow; `fsc fetch-models` gets the smaller voice.cpu_model", name(&m.main));
+        }
+        let wake = wake.and_then(|p| match load_model(p, gpu && !on_cpu) {
             Ok((c, s)) => Some((c, Mutex::new(s))),
             Err(e) => {
                 eprintln!("fsc: wake phrase model unavailable ({e:#}); the main model listens for it");
@@ -130,6 +164,8 @@ impl Stt {
             wake,
             language: Mutex::new(language.to_string()),
             wake_phrase: Mutex::new(wake_phrase.to_string()),
+            on_cpu,
+            cpu_fallback,
         })
     }
 
@@ -192,7 +228,9 @@ impl Stt {
     fn run(&self, state: &Mutex<WhisperState>, pcm: &[f32], language: &str, prompt: &str) -> Result<String> {
         let mut p = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
         p.set_language((language != "auto" && !language.is_empty()).then_some(language));
-        p.set_n_threads(4);
+        // On the CPU, more cores help a lot (up to about 8).
+        let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+        p.set_n_threads(if self.on_cpu { cores.clamp(4, 8) as i32 } else { 4 });
         p.set_no_timestamps(true);
         p.set_no_context(true);
         p.set_suppress_blank(true);

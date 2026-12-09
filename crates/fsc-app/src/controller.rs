@@ -750,7 +750,7 @@ impl Controller {
 
     fn audio_event(&mut self, e: AudioEvent) {
         match e {
-            AudioEvent::Ready { stt, tts, missing_models } => {
+            AudioEvent::Ready { stt, tts, missing_models, cpu_fallback } => {
                 self.st.voice = Voice { stt, tts, loaded: true };
                 let voice = self.st.voice_name.clone();
                 if missing_models && !fsc_core::models::has_voice(&voice) && stt {
@@ -759,6 +759,8 @@ impl Controller {
                     self.fetch_voice(&voice);
                 } else if missing_models {
                     self.flash_meta("MODELS MISSING · FSC FETCH-MODELS");
+                } else if cpu_fallback {
+                    self.flash_meta_for("NO GPU · USING A SMALLER SPEECH MODEL", Duration::from_secs(10));
                 }
             }
             AudioEvent::Voice { voice, ok } => {

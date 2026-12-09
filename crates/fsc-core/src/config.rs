@@ -168,6 +168,11 @@ pub struct VoiceConfig {
     /// when it's a smaller kind than `whisper_model`; empty: use
     /// `whisper_model` for both.
     pub wake_model: String,
+    /// The whisper model used instead of `whisper_model` when whisper runs
+    /// on the CPU (no GPU found, or `gpu = false`), where big models take
+    /// many seconds. Used only when it's a smaller kind; empty: always
+    /// `whisper_model`.
+    pub cpu_model: String,
 }
 
 impl Default for VoiceConfig {
@@ -189,6 +194,7 @@ impl Default for VoiceConfig {
             wake_word: true,
             wake_phrase: "fishsticks and custard".into(),
             wake_model: "small-q8_0".into(),
+            cpu_model: "small-q8_0".into(),
         }
     }
 }
