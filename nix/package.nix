@@ -2,6 +2,7 @@
 {
   lib,
   stdenv,
+  runtimeShell,
   rustPlatform,
   fetchurl,
   xz,
@@ -78,6 +79,17 @@ let
     qt6.qtdeclarative
     qt6.qtwayland
   ];
+  # What Qt's wrapper and qtWrapperArgs set for fscd alone (PATH only gains
+  # fallbacks at its end, so it stays as it is for the programs fscd starts).
+  launcherVars = [
+    "QT_PLUGIN_PATH"
+    "NIXPKGS_QT6_QML_IMPORT_PATH"
+    "XDG_DATA_DIRS"
+    "XDG_CONFIG_DIRS"
+    "ALSA_PLUGIN_DIR"
+    "PIPER_ESPEAKNG_DATA_DIRECTORY"
+  ];
+
   # espeak-ng's phoneme data, for Piper's voices. Without MBROLA, which the
   # app never uses and which would bring about 640 MB of voices along.
   espeak = espeak-ng.override { mbrolaSupport = false; };
@@ -170,13 +182,28 @@ rustPlatform.buildRustPackage {
     }"
   ];
 
+  # Only fscd is a Qt program. fsc isn't, and runs desktop tools (some of
+  # them Qt programs) that shouldn't get this Qt's plugin paths.
+  dontWrapQtApps = true;
+
   postFixup = ''
     merged=${qtEnv}/lib
     modules=${lib.makeLibraryPath qtModules}
-    for f in $out/bin/.fscd-wrapped $out/bin/.fsc-wrapped; do
+    for f in $out/bin/fscd $out/bin/fsc; do
       rpath=$(patchelf --print-rpath $f)
       patchelf --set-rpath "''${rpath//"$merged"/"$modules"}" $f
     done
+
+    # fscd: the program itself stays in bin/ (it finds fsc beside it), Qt's
+    # wrapper around it, and in front a launcher that notes what that
+    # wrapper changes, for the programs fscd starts.
+    mv $out/bin/fscd $out/bin/.fscd-wrapped
+    makeQtWrapper $out/bin/.fscd-wrapped $out/bin/.fscd-qt
+    substitute ${./fscd-launcher.sh} $out/bin/fscd \
+      --subst-var-by shell ${runtimeShell} \
+      --subst-var-by vars "${lib.concatStringsSep " " launcherVars}" \
+      --subst-var-by target $out/bin/.fscd-qt
+    chmod +x $out/bin/fscd
   '';
   disallowedReferences = [ qtEnv ];
 

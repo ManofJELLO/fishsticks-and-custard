@@ -28,8 +28,11 @@ in
       default = false;
       description = ''
         Start fscd with your graphical session, as a systemd user service.
-        Leave it off if your desktop's own config starts it (for example
-        after `fsc autostart on`), so it doesn't start twice.
+        Your desktop must start graphical-session.target and pass
+        WAYLAND_DISPLAY to systemd: GNOME, KDE and COSMIC do, as do
+        Hyprland, Sway and niri when started through uwsm, niri-session or
+        Home Manager's own modules for them. Leave it off if your desktop's
+        own config starts fscd (for example after `fsc autostart on`).
       '';
     };
   };
@@ -42,8 +45,16 @@ in
         Description = "Fishsticks & Custard voice assistant";
         PartOf = [ "graphical-session.target" ];
         After = [ "graphical-session.target" ];
+        # fscd needs the Wayland session; without it, it would only fail.
+        ConditionEnvironment = "WAYLAND_DISPLAY";
+        # If it keeps failing anyway, stop retrying after three tries a minute.
+        StartLimitIntervalSec = 60;
+        StartLimitBurst = 3;
       };
       Service = {
+        # Tells fscd it was started at login: if something else started it
+        # already, this copy stops quietly instead of opening the popup.
+        Environment = [ "FSC_AUTOSTART=1" ];
         # Through a login shell, so fscd gets the PATH your profile sets up
         # and finds the agents (claude, codex-acp, ...) installed there.
         ExecStart = "${pkgs.bash}/bin/bash -lc 'exec ${lib.getExe' cfg.package "fscd"}'";

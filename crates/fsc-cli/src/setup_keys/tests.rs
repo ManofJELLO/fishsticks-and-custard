@@ -392,6 +392,23 @@ fn autostart_entry_on_gnome_kde_cosmic() {
     assert!(plan.clashes[0].ends_with("mine.desktop"));
 }
 
+/// A systemd user service that starts fscd (Home Manager's) counts, on every
+/// desktop, once enabled.
+#[test]
+fn autostart_sees_a_systemd_service() {
+    let s = Scratch::new("autostart-systemd");
+    let unit = "[Service]\nExecStart=/nix/store/x-bash/bin/bash -lc 'exec /nix/store/y-fsc/bin/fscd'\n";
+    s.write(".config/systemd/user/fscd.service", unit);
+    assert!(autostart_on(Desktop::Kde, &s.env).unwrap().clashes.is_empty(), "not enabled");
+    s.write(".config/systemd/user/graphical-session.target.wants/fscd.service", unit);
+    s.write(".config/sway/config", "exec waybar\n");
+    for desktop in [Desktop::Kde, Desktop::Sway] {
+        let plan = autostart_on(desktop, &s.env).unwrap();
+        assert_eq!(plan.clashes.len(), 1, "{:?}", plan.clashes);
+        assert!(plan.clashes[0].ends_with("graphical-session.target.wants/fscd.service"));
+    }
+}
+
 #[test]
 fn autostart_in_compositor_configs() {
     let s = Scratch::new("autostart-comp");

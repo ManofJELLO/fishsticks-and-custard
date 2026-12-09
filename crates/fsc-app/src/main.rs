@@ -103,6 +103,11 @@ fn offscreen() -> bool {
 
 fn run() -> Result<()> {
     // Before any threads exist (these set environment variables).
+    // SAFETY: no other threads exist yet.
+    let autostarted = std::env::var_os("FSC_AUTOSTART").is_some();
+    unsafe { std::env::remove_var("FSC_AUTOSTART") };
+    // What the Nix package's wrapper changed, for the programs fscd starts.
+    unsafe { fsc_core::own_env::adopt_launcher_notes() };
     fsc_audio::prepare_env();
     // For fscd's own Qt only: the programs it starts get these as they were.
     // (The QML imports QtQuick.Controls.Basic by name, so the user's
@@ -129,8 +134,15 @@ fn run() -> Result<()> {
         return dump_icons(dir);
     }
 
-    // Already running? Launching again (e.g. from a launcher) toggles the popup.
+    // Already running? Launching again (e.g. from a launcher) toggles the popup,
+    // unless this copy was started at login (FSC_AUTOSTART, set by the Home
+    // Manager service) while something else starts fscd too: nobody asked for
+    // the popup then.
     if fsc_core::ipc::send(&Command::Status).is_ok() {
+        if autostarted {
+            println!("fscd is already running; this copy, started at login, stops here");
+            return Ok(());
+        }
         fsc_core::ipc::send(&Command::Toggle)?;
         println!("fscd is already running; toggled its popup");
         return Ok(());

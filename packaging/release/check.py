@@ -325,9 +325,19 @@ def check_nix():
         return
     want = {}
     for line in found[-1].read_text().splitlines()[1:]:
-        target, features, url, sha = line.split("\t")
+        fields = line.split("\t")
+        if len(fields) != 4:
+            report("FAIL", "nix", f"{found[-1]}: a line this check can't read: {line[:120]!r}")
+            return
+        target, features, url, sha = fields
         if features == "none" and target.endswith("-unknown-linux-gnu"):
             want[target] = (url, sha)
+    # The flake's systems: without a build listed for each, there's nothing to compare.
+    missing = [t for t in ("x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu") if t not in want]
+    if missing:
+        report("FAIL", "nix", f"ort-sys {m[1]} lists no CPU-only ('none') build for {', '.join(missing)} "
+               f"in {found[-1]}: see how it names them now and update nix/package.nix and this check")
+        return
     nix = (ROOT / "nix/package.nix").read_text()
     stale = [t for t, (url, sha) in want.items() if url not in nix or sha not in nix]
     if stale:

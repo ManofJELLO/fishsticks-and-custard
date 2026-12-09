@@ -1417,8 +1417,9 @@ fn xdg_autostart_file(env: &Env) -> PathBuf {
     under(&env.config, &format!("autostart/{APP_ID}.desktop"))
 }
 
-/// What starts fscd already, besides our own files: `main`'s lines, and for
-/// desktops that run them, other autostart entries.
+/// What starts fscd already, besides our own files: `main`'s lines, for
+/// desktops that run them other autostart entries, and enabled systemd user
+/// services (the Home Manager module's, say).
 fn fscd_starters(env: &Env, main: Option<&Path>, xdg: bool) -> Vec<String> {
     let mut found = Vec::new();
     if let Some(main) = main
@@ -1443,6 +1444,17 @@ fn fscd_starters(env: &Env, main: Option<&Path>, xdg: bool) -> Vec<String> {
             let hidden = text.lines().any(|l| l.trim() == "Hidden=true");
             if !hidden && text.lines().any(|l| l.trim().strip_prefix("Exec=").is_some_and(starts_fscd)) {
                 found.push(env.show(&path));
+            }
+        }
+    }
+    // An enabled service has a link in its target's .wants folder.
+    if let Ok(dirs) = std::fs::read_dir(under(&env.config, "systemd/user")) {
+        for wants in dirs.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "wants")) {
+            for unit in std::fs::read_dir(&wants).into_iter().flatten().flatten() {
+                let text = std::fs::read_to_string(unit.path()).unwrap_or_default();
+                if text.lines().any(|l| l.trim().strip_prefix("ExecStart=").is_some_and(starts_fscd)) {
+                    found.push(env.show(&unit.path()));
+                }
             }
         }
     }

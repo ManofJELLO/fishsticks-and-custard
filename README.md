@@ -151,16 +151,16 @@ microphone access again.
 
 The repository is a flake, for x86_64 and aarch64 Linux.
 
-1. **Try it without installing,** or install it in your profile:
+1. **Install it in your profile:**
 
    ```sh
-   nix run github:ManofJELLO/fishsticks-and-custard#fscd
    nix profile add github:ManofJELLO/fishsticks-and-custard
    ```
 
-   Both need flakes enabled (`experimental-features = nix-command flakes` in
-   `nix.conf`). To pin it in your own flake instead, add it as an input and use
-   `packages.${system}.default`, or the overlay (`overlays.default`, which adds
+   This needs flakes enabled (`experimental-features = nix-command flakes` in
+   `nix.conf`). Older Nix versions (such as Debian's and Ubuntu's own packages) call it
+   `nix profile install`. To pin it in your own flake instead, add it as an input and
+   use `packages.${system}.default`, or the overlay (`overlays.default`, which adds
    `pkgs.fishsticks-and-custard`).
 
    **With Home Manager,** import the module and turn it on:
@@ -173,6 +173,15 @@ The repository is a flake, for x86_64 and aarch64 Linux.
    ```
 
    It leaves `~/.config/fsc/config.toml` to the app, which saves your choices there.
+   The `autostart` service needs a desktop that starts `graphical-session.target` and
+   passes `WAYLAND_DISPLAY` to systemd: GNOME, KDE and COSMIC do, and so do Hyprland,
+   Sway and niri started through uwsm, `niri-session` or Home Manager's own modules for
+   them.
+
+   **To try it without installing,** `nix run github:ManofJELLO/fishsticks-and-custard#fsc -- fetch-models`
+   and then `nix run github:ManofJELLO/fishsticks-and-custard#fscd`. Leave
+   `fsc setup-keys` and `fsc autostart on` until it's installed: run through `nix run`,
+   they would bind a path that Nix deletes when it cleans up.
 
 2. **From here it's the same as Arch, steps 4 to 7:** install an agent and sign in,
    then `fsc fetch-models`, `fscd --self-test`, `fsc setup-keys` and `fscd`. If you

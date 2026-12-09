@@ -1,6 +1,7 @@
-# Build the Nix flake on Linux, so a change to the code or Cargo.lock that
-# breaks the Nix package (a new ort-sys needing a new ONNX Runtime hash, a
-# missing library) shows up here rather than for someone installing it.
+# Build the Nix flake on Linux (x86_64 and aarch64), so a change to the code
+# or Cargo.lock that breaks the Nix package (a new ort-sys needing a new ONNX
+# Runtime hash, a missing library) shows up here rather than for someone
+# installing it.
 # Nothing here is published.
 
 name: nix
@@ -20,7 +21,12 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # The flake's two systems, each built on its own kind of runner.
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
 

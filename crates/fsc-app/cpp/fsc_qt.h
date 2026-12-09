@@ -17,6 +17,7 @@
 #include <cstring>
 #include <wayland-client.h>
 #if QT_CONFIG(opengl)
+#include <QtGui/QOffscreenSurface>
 #include <QtGui/QOpenGLContext>
 #endif
 #endif
@@ -52,14 +53,23 @@ inline void quit_app()
     QCoreApplication::exit(0);
 }
 
-// Linux: whether an OpenGL context can be made, as Qt Quick draws with
-// OpenGL there and aborts when it can't (no graphics driver it can load).
-// Call once the QGuiApplication exists. Elsewhere: true.
+// Linux: whether an OpenGL context can be made and used, as Qt Quick draws
+// with OpenGL there and aborts when it can't (no graphics driver it can
+// load, or one that makes contexts it can't make current). Call once the
+// QGuiApplication exists. Elsewhere: true.
 inline bool opengl_works()
 {
 #if defined(__linux__) && QT_CONFIG(opengl)
     QOpenGLContext context;
-    return context.create();
+    if (!context.create())
+        return false;
+    QOffscreenSurface surface;
+    surface.setFormat(context.format());
+    surface.create();
+    if (!surface.isValid() || !context.makeCurrent(&surface))
+        return false;
+    context.doneCurrent();
+    return true;
 #else
     return true;
 #endif
