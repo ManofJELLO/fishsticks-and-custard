@@ -212,11 +212,15 @@ struct Held {
     mic: Mic,
     since: Instant,
     det: WakeDetector,
+    /// What the mic heard since our own speech went quiet (most recent
+    /// `AFTER_SPEECH_MAX`). A follow-up starts with it: people answer the
+    /// moment the reply ends, before the UI has asked to listen.
+    after_speech: VecDeque<f32>,
 }
 
 impl Held {
     fn new(mic: Mic) -> Self {
-        Self { mic, since: Instant::now(), det: WakeDetector::default() }
+        Self { mic, since: Instant::now(), det: WakeDetector::default(), after_speech: VecDeque::new() }
     }
 }
 
@@ -512,6 +516,11 @@ const WATCH_RETRY: Duration = Duration::from_secs(10);
 /// Extra time after the last sample is due at the speaker before we call
 /// speech finished.
 const SPEECH_TAIL: Duration = Duration::from_millis(400);
+/// Mic audio this soon after our speech was due at the speaker isn't kept
+/// for a follow-up: on speakers it may still be our own voice.
+const ECHO_GUARD: Duration = Duration::from_millis(150);
+/// The most audio from after our speech that a follow-up starts with.
+const AFTER_SPEECH_MAX: usize = MIC_RATE as usize * 3;
 /// A held mic is normally released by the UI (`release_mic`) once the reply
 /// and its speech are finished. This is only the safety net if that never
 /// comes: no activity (speech) for this long.
@@ -728,8 +737,13 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                     return;
                 }
                 // Reuse an open mic: it's already live (no Bluetooth switch wait).
-                let held = self.take_mic();
+                // A follow-up keeps what was said since the reply went quiet.
+                let mut early = Vec::new();
+                let held = self.take_mic(follow_up.then_some(&mut early));
                 let reused = held.is_some();
+                if !early.is_empty() {
+                    eprintln!("fsc: follow-up starts with {:.2}s heard after the reply", early.len() as f32 / MIC_RATE as f32);
+                }
                 let opened = match held {
                     Some(mic) => Ok(mic),
                     None => {
@@ -747,8 +761,12 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                             mic,
                             follow_up,
                             live: reused.then(Instant::now),
-                            pcm: Vec::with_capacity(MIC_RATE as usize * 10),
-                            pending: Vec::new(),
+                            pcm: {
+                                let mut pcm = Vec::with_capacity(MIC_RATE as usize * 10);
+                                pcm.extend_from_slice(&early);
+                                pcm
+                            },
+                            pending: early,
                             speech_start: None,
                             last_speech: 0,
                             onset: Onset::default(),
@@ -994,14 +1012,30 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         self.wake_enabled && self.vad.is_some() && self.stt.is_some()
     }
 
-    /// Take the open mic from whoever is idling with it.
-    fn take_mic(&mut self) -> Option<Mic> {
-        let mic = self.held.take().map(|h| h.mic).or_else(|| self.watching.take().map(|w| w.mic))?;
+    /// Take the open mic from whoever is idling with it. With `early`, a
+    /// held mic's audio from after our speech went quiet goes there
+    /// (otherwise it's dropped).
+    fn take_mic(&mut self, early: Option<&mut Vec<f32>>) -> Option<Mic> {
+        let quiet = !self.speech_audible(ECHO_GUARD);
+        let (mic, after) = match self.held.take() {
+            Some(h) => (h.mic, h.after_speech),
+            None => (self.watching.take()?.mic, VecDeque::new()),
+        };
         if mic.device != self.cfg.input_device {
             return None; // another mic was chosen since: open that one
         }
-        mic.drain();
+        let fresh = mic.drain();
+        if let Some(early) = early.filter(|_| quiet && !after.is_empty()) {
+            early.extend(after);
+            early.extend(fresh);
+        }
         Some(mic)
+    }
+
+    /// Our own speech is (or is about to be, or was within `margin`) coming
+    /// out of the speaker.
+    fn speech_audible(&self, margin: Duration) -> bool {
+        self.speaking.as_ref().is_some_and(|s| !s.queue.is_empty() || s.player.busy(margin))
     }
 
     /// A mode is done with the mic: watch for the wake phrase with it, or close it.
@@ -1123,6 +1157,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
 
     fn step_hold(&mut self) {
         let wake = self.wake_active();
+        let audible = self.speech_audible(ECHO_GUARD);
         let Some(h) = self.held.as_mut() else { return };
         let fresh = h.mic.drain();
         if h.mic.failed() {
@@ -1130,6 +1165,13 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             eprintln!("fsc: held mic stopped; dropping it");
             self.held = None;
             return;
+        }
+        if audible {
+            h.after_speech.clear();
+        } else {
+            h.after_speech.extend(&fresh);
+            let excess = h.after_speech.len().saturating_sub(AFTER_SPEECH_MAX);
+            h.after_speech.drain(..excess);
         }
         // Talking over a reply: the UI stops it and takes the mic.
         let hit = match (wake, self.vad.as_mut(), self.stt.as_ref()) {
