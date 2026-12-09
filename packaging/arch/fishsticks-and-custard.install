@@ -2,12 +2,13 @@ post_install() {
   cat <<'MSG'
 ==> Fishsticks & Custard installed. To finish setting up (as your user):
     1. Install and sign in to an agent: the Claude Code CLI (`claude`) by default,
-       or Codex / Antigravity (see "Choosing an agent" in the README).
+       or Codex, Antigravity or OpenCode (see "Choosing an agent" in the README).
     2. Download the speech models (~900 MB, with a voice for your desktop's
        language):                                 fsc fetch-models
        and check them:                            fscd --self-test
-    3. Bind the keys (Alt+A to type, Alt+Shift+A to talk) in your desktop's
-       shortcuts, and start it at login (each asks first):
+    3. Bind the keys (Alt+A to type, Alt+Shift+A to talk, Alt+S to show it
+       part of your screen) in your desktop's shortcuts, and start it at login
+       (each asks first; GNOME, KDE, COSMIC, Hyprland, Sway and niri):
                                                   fsc setup-keys
                                                   fsc autostart on
     4. Optional settings: /usr/share/fishsticks-and-custard/config.example.toml
@@ -23,5 +24,10 @@ post_upgrade() {
     echo "    Until then the wake phrase is heard by the full model, more slowly."
   else
     echo "    New models may be needed after some updates: fsc fetch-models"
+  fi
+  if [ "$(vercmp "$2" 0.12.0)" -lt 0 ]; then
+    echo "    0.12.0 adds Alt+S, to show it part of your screen. If you bound your keys"
+    echo "    with fsc setup-keys, run it again to add it. On Hyprland, Sway and niri"
+    echo "    it needs grim and slurp: sudo pacman -S grim slurp"
   fi
 }

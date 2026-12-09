@@ -44,7 +44,7 @@ anchor = "top"                # top, top-left, top-right, bottom, bottom-left, b
 margin = 80                   # px from the top/bottom edge it's pinned to (added below Waybar)
 margin_x = 24                 # px from the left/right edge it's pinned to
 monitor = ""                  # output name, e.g. "DP-1"; empty = focused
-opacity = 0.92                # panel opacity (window mode: use Hyprland's opacity rule); macOS: a tint over the glass, 0 (none) by default
+opacity = 0.92                # panel opacity (window mode: your compositor's opacity rules, if it has them); macOS: a tint over the glass, 0 (none) by default
 gradient = false              # fade: most see-through behind the visualiser, solid behind text (also macOS)
 glass = true                  # macOS only: the system's glass behind the panel (Liquid Glass on macOS 26+); false = a solid panel
 # All modes:
@@ -53,7 +53,7 @@ max_height = 360              # conversation area before it scrolls (EXPAND give
 font = "0xProto Nerd Font"
 accent = "system"             # desktop accent (else the Qt palette's); or hex, e.g. "#D71921"
 theme = "auto"                # light/dark for the tray icon: "auto" follows the desktop portal; or "dark" / "light"
-# Panel and text colours come from your Qt palette (qt6ct on Hyprland).
+# Panel and text colours come from your Qt palette: your desktop's on GNOME, KDE and COSMIC; qt6ct's on Hyprland, Sway and niri.
 tray_icon = "police-box"      # or "fishbone" or "fez" (macOS default); a dot in the corner means it's recording
 visualiser = "spectrum"       # "spectrum" (frequency bars) or "loudness" (level over time)
 bands = 16                    # spectrum bars
