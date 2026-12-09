@@ -20,6 +20,8 @@ What it looks at:
   models    the default speech models still download, and whether the files
             changed upstream (their ETag).
   actions   GitHub Actions used by CI against their newest major version.
+  nix       the ONNX Runtime download nix/package.nix pins matches the one
+            the locked ort-sys crate would download.
   build     cargo test and clippy.
 
 Exit status 1 if anything FAILs. WARNs are worth reading but don't block.
@@ -307,6 +309,34 @@ def check_actions():
             report("OK", "actions", f"{repo}@v{major}")
 
 
+def check_nix():
+    """nix/package.nix fetches the ONNX Runtime build that ort-sys would
+    download (Nix builds have no network). A new ort-sys in Cargo.lock needs
+    the new URLs and hashes there, from the crate's build/download/dist.tsv."""
+    section("Nix flake")
+    lock = (ROOT / "Cargo.lock").read_text()
+    m = re.search(r'name = "ort-sys"\nversion = "([^"]+)"', lock)
+    if not m:
+        report("FAIL", "nix", "no ort-sys in Cargo.lock")
+        return
+    found = sorted(Path.home().glob(f".cargo/registry/src/*/ort-sys-{m[1]}/build/download/dist.tsv"))
+    if not found:
+        report("WARN", "nix", f"ort-sys {m[1]} isn't in ~/.cargo/registry; run cargo fetch, then this again")
+        return
+    want = {}
+    for line in found[-1].read_text().splitlines()[1:]:
+        target, features, url, sha = line.split("\t")
+        if features == "none" and target.endswith("-unknown-linux-gnu"):
+            want[target] = (url, sha)
+    nix = (ROOT / "nix/package.nix").read_text()
+    stale = [t for t, (url, sha) in want.items() if url not in nix or sha not in nix]
+    if stale:
+        report("FAIL", "nix", f"nix/package.nix pins another ONNX Runtime than ort-sys {m[1]} for "
+               f"{', '.join(stale)}: copy the URL and hash from {found[-1]}")
+    else:
+        report("OK", "nix", f"ONNX Runtime pins match ort-sys {m[1]}")
+
+
 def check_build():
     section("Build")
     code, out = run(["cargo", "test", "-q", "--workspace"], timeout=1800)
@@ -332,6 +362,7 @@ def main():
     check_models(tested, now)
     check_voices()
     check_actions()
+    check_nix()
 
     fails = [r for r in results if r[0] == "FAIL"]
     warns = [r for r in results if r[0] == "WARN"]

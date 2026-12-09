@@ -46,9 +46,10 @@ a small popup and, if you spoke, reads the reply aloud.
   [Homebrew](https://brew.sh). Speech recognition runs on the Mac's GPU.
 - **Or Linux on a Wayland desktop:** GNOME, KDE Plasma, COSMIC, Hyprland, Sway or niri
   (see [Desktops](#desktops)). It doesn't run on X11. Packages are for Arch Linux and
-  Arch-based distributions so far. The tray icon needs a tray: KDE, COSMIC and Sway have
-  one, Hyprland and niri need a bar with one (such as Waybar's `tray` module), and GNOME
-  needs the AppIndicator extension. It works without one too.
+  Arch-based distributions, and for Nix (NixOS, or Nix on any distribution), so far.
+  The tray icon needs a tray: KDE, COSMIC and Sway have one, Hyprland and niri need a
+  bar with one (such as Waybar's `tray` module), and GNOME needs the AppIndicator
+  extension. It works without one too.
 - **An account with one of the agents** (see [Choosing an agent](#choosing-an-agent)).
   Claude Code is the default. OpenCode needs no account at all.
 - **For voice:** a microphone, and speakers or headphones. Typing works without either.
@@ -145,6 +146,51 @@ microphone access again.
 
 7. **Start it.** Run `fscd`, or open **Fishsticks & Custard** from your app launcher. The
    police box appears in your tray.
+
+### NixOS and Nix
+
+The repository is a flake, for x86_64 and aarch64 Linux.
+
+1. **Try it without installing,** or install it in your profile:
+
+   ```sh
+   nix run github:ManofJELLO/fishsticks-and-custard#fscd
+   nix profile add github:ManofJELLO/fishsticks-and-custard
+   ```
+
+   Both need flakes enabled (`experimental-features = nix-command flakes` in
+   `nix.conf`). To pin it in your own flake instead, add it as an input and use
+   `packages.${system}.default`, or the overlay (`overlays.default`, which adds
+   `pkgs.fishsticks-and-custard`).
+
+   **With Home Manager,** import the module and turn it on:
+
+   ```nix
+   imports = [ fishsticks-and-custard.homeManagerModules.default ];
+   programs.fishsticks-and-custard.enable = true;
+   # Start fscd with your desktop session (a systemd user service):
+   programs.fishsticks-and-custard.autostart = true;
+   ```
+
+   It leaves `~/.config/fsc/config.toml` to the app, which saves your choices there.
+
+2. **From here it's the same as Arch, steps 4 to 7:** install an agent and sign in,
+   then `fsc fetch-models`, `fscd --self-test`, `fsc setup-keys` and `fscd`. If you
+   use the module's `autostart`, skip `fsc autostart on`. The Hyprland file from step 6
+   is in the package's `share/fishsticks-and-custard/hyprland/fsc.lua` (for a profile
+   install, under `~/.nix-profile`).
+
+**On NixOS,** the popup and GPU speech recognition need the graphics drivers, which
+`hardware.graphics.enable = true` turns on (desktops usually have it on already).
+
+**With Nix on another distribution,** Nix programs can't load that distribution's
+graphics drivers: the popup won't open, and speech recognition falls back to the CPU.
+Start `fscd` through [nixGL](https://github.com/nix-community/nixGL), which supplies
+drivers Nix programs can use. For AMD and Intel (Mesa) that's `nixGLIntel` plus
+`nixVulkanIntel`, as in `nixGLIntel nixVulkanIntel fscd`; NVIDIA has its own wrappers
+(`nixGLNvidia`, `nixVulkanNvidia`). Anything that starts `fscd` for you (your desktop's
+autostart, or the Home Manager service) needs the same wrapper. On those distributions,
+a native package (where one exists) is simpler.
 
 Below, **Alt+A** and **Alt+Shift+A** are the keys. On a Mac, Alt is **Option**, and the
 popup's **Ctrl** keys are **Cmd**.
@@ -588,6 +634,11 @@ the assistant with `fsc quit`, then `fscd`. To uninstall, first run
 `fsc setup-keys --remove` and `fsc autostart off`, then
 `sudo pacman -Rns fishsticks-and-custard`. Your settings and data stay in
 `~/.config/fsc` and `~/.local/share/fsc`. Delete those folders to remove them too.
+
+**Nix:** update with `nix profile upgrade fishsticks-and-custard` (or update your flake
+input), then restart it the same way. To uninstall, run `fsc setup-keys --remove` and
+`fsc autostart off`, then `nix profile remove fishsticks-and-custard` (or turn the
+module off).
 
 If the update notes ask for new speech models, run `fsc fetch-models`. Version 0.10.0
 adds a small model for the wake phrase (about 250 MB); until you fetch it, the wake phrase

@@ -1,0 +1,36 @@
+# Build the Nix flake on Linux, so a change to the code or Cargo.lock that
+# breaks the Nix package (a new ort-sys needing a new ONNX Runtime hash, a
+# missing library) shows up here rather than for someone installing it.
+# Nothing here is published.
+
+name: nix
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: cachix/install-nix-action@v32.1.0
+
+      - name: Check the flake
+        run: nix flake check --no-build
+
+      - name: Build
+        run: nix build -L .#default
+
+      - name: Run
+        run: ./result/bin/fsc --help
