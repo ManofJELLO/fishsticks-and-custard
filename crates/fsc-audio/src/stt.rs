@@ -276,7 +276,7 @@ impl Stt {
                 text.push_str(&s);
             }
         }
-        Ok(clean(&text))
+        Ok(drop_prompt(&clean(&text), prompt))
     }
 }
 
@@ -373,8 +373,63 @@ fn drop_invented(s: &str) -> String {
     kept
 }
 
+/// Words of the prompt's start that, heard in a row, are whisper saying the
+/// prompt back: "Talking to my desktop assistant".
+const PROMPT_ECHO_WORDS: usize = 5;
+
+/// `s` without the prompt said back. Given almost nothing to hear (a click,
+/// a breath), whisper can answer with its prompt, which holds the wake
+/// phrase: on 2026-12-10 that woke FSC with nobody speaking. Any run of
+/// words that is the prompt, or its first `PROMPT_ECHO_WORDS` or more, goes;
+/// case and punctuation aside. Words around it stay.
+fn drop_prompt(s: &str, prompt: &str) -> String {
+    let key = |w: &str| w.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+    let want: Vec<String> = prompt.split_whitespace().map(key).filter(|w| !w.is_empty()).collect();
+    if want.is_empty() {
+        return s.to_string();
+    }
+    let need = want.len().min(PROMPT_ECHO_WORDS);
+    let words: Vec<&str> = s.split_whitespace().collect();
+    // The words with letters in them, by index into `words`.
+    let keyed: Vec<(usize, String)> = words.iter().enumerate().map(|(i, w)| (i, key(w))).filter(|(_, k)| !k.is_empty()).collect();
+    let mut dropped = vec![false; words.len()];
+    let mut i = 0;
+    while i < keyed.len() {
+        let run = keyed[i..].iter().zip(&want).take_while(|((_, k), w)| k == *w).count();
+        if run >= need {
+            for (w, _) in &keyed[i..i + run] {
+                dropped[*w] = true;
+            }
+            i += run;
+        } else {
+            i += 1;
+        }
+    }
+    if !dropped.contains(&true) {
+        return s.to_string();
+    }
+    words.iter().zip(&dropped).filter(|(_, d)| !**d).map(|(w, _)| *w).collect::<Vec<_>>().join(" ")
+}
+
 #[cfg(test)]
 mod tests {
+    const PROMPT: &str = "Talking to my desktop assistant, Fishsticks and Custard, on Arch Linux and Hyprland.";
+
+    #[test]
+    fn the_prompt_said_back_is_dropped() {
+        let heard = |s: &str| super::drop_prompt(s, PROMPT);
+        // What woke it on 2026-12-10, with nobody speaking.
+        assert_eq!(heard("Talking to my desktop assistant, Fishsticks And Custard, on Arch Linux and Hyprland."), "");
+        assert_eq!(heard("talking to my desktop assistant fishsticks and custard"), "");
+        assert_eq!(heard("Talking to my desktop assistant, Fishsticks and Custard, on Arch Linux and Hyprland. What's the time?"), "What's the time?");
+        // Real speech stays, the phrase and the system's names included.
+        assert_eq!(heard("Fishsticks and custard, what's the time?"), "Fishsticks and custard, what's the time?");
+        assert_eq!(heard("I'm talking to my desktop."), "I'm talking to my desktop.");
+        assert_eq!(heard("Update Arch Linux and Hyprland."), "Update Arch Linux and Hyprland.");
+        // No prompt (another language): nothing to drop.
+        assert_eq!(super::drop_prompt("Talking to my desktop assistant.", ""), "Talking to my desktop assistant.");
+    }
+
     #[test]
     fn wake_languages() {
         assert_eq!(super::wake_language("Fishsticks  and custard", "de"), "en");
