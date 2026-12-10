@@ -493,18 +493,27 @@ FocusScope {
                     field: true
                     focused: entry.activeFocus
                 }
-                cursorDelegate: Rectangle {
-                    width: 1.5
-                    color: Backend.accent
-                    visible: entry.cursorVisible
-                    SequentialAnimation on opacity {
-                        running: entry.cursorVisible
-                        loops: Animation.Infinite
-                        NumberAnimation { to: 1; duration: 0 }
-                        PauseAnimation { duration: 530 }
-                        NumberAnimation { to: 0; duration: 0 }
-                        PauseAnimation { duration: 530 }
+                // In the style (Look.caret), or a thin accent line.
+                cursorDelegate: Look.caret === "plain" ? plainCaret : styledCaret
+                Component {
+                    id: plainCaret
+                    Rectangle {
+                        width: 1.5
+                        color: Backend.accent
+                        visible: entry.cursorVisible
+                        SequentialAnimation on opacity {
+                            running: entry.cursorVisible
+                            loops: Animation.Infinite
+                            NumberAnimation { to: 1; duration: 0 }
+                            PauseAnimation { duration: 530 }
+                            NumberAnimation { to: 0; duration: 0 }
+                            PauseAnimation { duration: 530 }
+                        }
                     }
+                }
+                Component {
+                    id: styledCaret
+                    Caret {}
                 }
                 Keys.onPressed: (event) => root.handleKey(event)
                 onAccepted: {

@@ -10,6 +10,7 @@ fn main() {
         .qml_file(QmlFile::from("qml/Look.qml").singleton(true))
         .qml_files([
             "qml/Block.qml",
+            "qml/Caret.qml",
             "qml/Face.qml",
             "qml/LayerPopup.qml",
             "qml/Line.qml",

@@ -20,6 +20,13 @@ QtObject {
     // Acrylic is frosted sheets floating over the blur: the visualiser and
     // the text field are sheets raised off the panel there, not wells.
     readonly property bool wellsRaised: acrylic
+    readonly property bool mac: Qt.platform.os === "osx" || Qt.platform.os === "macos"
+    // The text field's caret (`[ui] caret`, Caret.qml): "acrylic", "brutal",
+    // "neu", or "plain" (a thin accent line). The Mac's original look takes
+    // acrylic's: its glowing line is the system launcher's.
+    readonly property string caret: !Backend.styledCaret ? "plain"
+                                    : acrylic || (original && mac) ? "acrylic"
+                                    : brutal ? "brutal" : neu ? "neu" : "plain"
 
     readonly property color bg: Backend.bg
     readonly property color fg: Backend.fg

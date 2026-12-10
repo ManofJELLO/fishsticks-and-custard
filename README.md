@@ -577,6 +577,7 @@ Some settings you might want to change:
 | `[ui] accent` | The highlight colour. By default it follows your desktop. |
 | `[ui] palette` | Linux: where the popup's colours come from. `"qt"` (default) is your Qt theme, `"gtk"` your GTK theme with your own gtk.css on top, `"app"` the app's own black and white. Also under **Colours** in the tray menu, or `fsc palette`. |
 | `[ui] style` | How the popup is drawn: `"original"` (default, hairline pills), or one of HyprCustard's three styles: `"neumorphic"` (soft raised and pressed-in shapes), `"neubrutalism"` (thick black outlines, hard shadows, square corners) or `"acrylic"` (frosted, the desktop blurred behind; its frost is `opacity`). Colours still come from `palette`. Also under **Style** in the tray menu, or `fsc style`. |
+| `[ui] caret` | The text field's caret drawn in the style (on by default, as HyprCustard draws it): acrylic's is a bright line in a cool-to-warm glow, neubrutalism's a thick accent block with a hard shadow, neumorphic's a softly lit accent line. On a Mac the original style takes acrylic's, like the system's launcher. `false`, or the original style on Linux, gives a thin accent line. |
 | `[ui] width`, `max_height` | The popup's width, and how tall the conversation gets before it scrolls (until you press EXPAND). |
 | `[voice] end_silence_ms` | How long a pause ends what you're saying. Raise it if it cuts you off mid-thought. |
 | `[voice] conversation` | Set it to `false` to stop listening again after each spoken reply. |

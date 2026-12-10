@@ -626,6 +626,12 @@ pub struct UiConfig {
     pub palette: PaletteSource,
     /// How the popup's shapes are drawn.
     pub style: Style,
+    /// The text field's caret drawn in the style: acrylic's a bright line in
+    /// a cool-to-warm glow (also macOS's in the original style, as in the
+    /// system's launcher), neubrutalism's an accent block with a hard shadow,
+    /// neumorphic's a softly lit accent line. Off, or Linux's original: a
+    /// thin accent line.
+    pub caret: bool,
     pub tray_icon: TrayIcon,
     pub visualiser: Visualiser,
     /// Frequency bands shown by the spectrum visualiser.
@@ -655,6 +661,7 @@ impl Default for UiConfig {
             theme: ThemePref::Auto,
             palette: PaletteSource::Qt,
             style: Style::Original,
+            caret: true,
             tray_icon: TrayIcon::default(),
             visualiser: Visualiser::Spectrum,
             bands: 16,

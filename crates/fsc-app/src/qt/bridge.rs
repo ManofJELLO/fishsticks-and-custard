@@ -90,6 +90,8 @@ pub mod qobject {
         #[qproperty(f64, frost)]
         /// Room at the panel's right and bottom for neubrutalism's shadow.
         #[qproperty(i32, panel_shadow, cxx_name = "panelShadow")]
+        /// The caret drawn in the style (`[ui] caret`).
+        #[qproperty(bool, styled_caret, cxx_name = "styledCaret")]
         #[qproperty(QString, surface)]
         #[qproperty(i32, popup_width, cxx_name = "popupWidth")]
         #[qproperty(i32, max_height, cxx_name = "maxHeight")]
@@ -314,6 +316,7 @@ pub struct BackendRust {
     style: QString,
     frost: f64,
     panel_shadow: i32,
+    styled_caret: bool,
     surface: QString,
     popup_width: i32,
     max_height: i32,
@@ -526,8 +529,11 @@ impl qobject::Backend {
         self.as_mut().set_accent(qcolor(p.accent));
         self.as_mut().set_accent_text(qcolor(p.on_accent()));
         self.as_mut().set_error(qcolor(p.error));
-        let Some((style, look)) = self.as_ref().rust().ctl.as_ref().map(|c| (c.style(), c.panel_look())) else { return };
+        let Some((style, look, caret)) = self.as_ref().rust().ctl.as_ref().map(|c| (c.style(), c.panel_look(), c.styled_caret())) else {
+            return;
+        };
         self.as_mut().set_style(QString::from(style.key()));
+        self.as_mut().set_styled_caret(caret);
         self.as_mut().set_frost(look.frost);
         self.as_mut().set_panel_shadow(look.shadow() as i32);
         // The panel is drawn when QML lays it out (`paintPanel`), which a

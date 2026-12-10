@@ -2273,6 +2273,10 @@ impl Controller {
         self.cfg.ui.style
     }
 
+    pub fn styled_caret(&self) -> bool {
+        self.cfg.ui.caret
+    }
+
     /// macOS: the system's glass behind the panel. Not under neumorphic
     /// and neubrutalism, whose shapes are drawn on a solid ground.
     pub fn glass(&self) -> bool {
