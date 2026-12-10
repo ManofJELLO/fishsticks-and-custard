@@ -130,16 +130,34 @@ impl Stt {
         let cpu_pair = m.cpu.as_ref().filter(|(p, _)| p.exists());
         // No GPU to run on: go straight to the CPU's models.
         let mut on_cpu = !gpu || gpus().is_empty();
-        let (mut path, mut wake) = match cpu_pair {
-            Some((p, w)) if on_cpu => (p.as_path(), w.as_deref()),
-            _ => (m.main.as_path(), m.wake.as_deref()),
+        // The CPU's smaller model, or (when it won't load) the usual one:
+        // slow, but heard.
+        let on_the_cpu = |p: &Path| match load_model(p, false) {
+            Ok(loaded) => Some(loaded),
+            Err(e) => {
+                eprintln!("fsc: voice.cpu_model {} didn't load ({e:#}); using {} instead", p.display(), m.main.display());
+                None
+            }
         };
-        let (mut ctx, mut state) = load_model(path, gpu && !on_cpu)?;
+        let (mut path, mut wake) = (m.main.as_path(), m.wake.as_deref());
+        let small = match cpu_pair {
+            Some((p, w)) if on_cpu => on_the_cpu(p).map(|loaded| (loaded, p.as_path(), w.as_deref())),
+            _ => None,
+        };
+        let (mut ctx, mut state) = match small {
+            Some((loaded, p, w)) => {
+                (path, wake) = (p, w);
+                loaded
+            }
+            None => load_model(path, gpu && !on_cpu)?,
+        };
         // A GPU that was there but didn't start: the CPU after all.
         if GPU_FAILED.load(std::sync::atomic::Ordering::Relaxed) && !on_cpu {
             on_cpu = true;
-            if let Some((p, w)) = cpu_pair {
-                (ctx, state) = load_model(p, false)?;
+            if let Some((p, w)) = cpu_pair
+                && let Some(loaded) = on_the_cpu(p)
+            {
+                (ctx, state) = loaded;
                 (path, wake) = (p.as_path(), w.as_deref());
             }
         }
@@ -148,7 +166,7 @@ impl Stt {
         let cpu_fallback = (path != m.main).then(|| name(path));
         if let Some(f) = &cpu_fallback {
             eprintln!("fsc: on the CPU, speech is heard by the smaller {f} (voice.cpu_model; \"\" keeps {})", name(&m.main));
-        } else if on_cpu && m.cpu.is_some() {
+        } else if on_cpu && m.cpu.is_some() && cpu_pair.is_none() {
             eprintln!("fsc: on the CPU, {} is slow; `fsc fetch-models` gets the smaller voice.cpu_model", name(&m.main));
         }
         let wake = wake.and_then(|p| match load_model(p, gpu && !on_cpu) {

@@ -217,11 +217,14 @@ struct Held {
     /// `AFTER_SPEECH_MAX`). A follow-up starts with it: people answer the
     /// moment the reply ends, before the UI has asked to listen.
     after_speech: VecDeque<f32>,
+    /// Our speech has played while this mic was held. Until it has, nothing
+    /// is kept: what's said while the agent works isn't an answer to it.
+    spoke: bool,
 }
 
 impl Held {
     fn new(mic: Mic) -> Self {
-        Self { mic, since: Instant::now(), det: WakeDetector::default(), after_speech: VecDeque::new() }
+        Self { mic, since: Instant::now(), det: WakeDetector::default(), after_speech: VecDeque::new(), spoke: false }
     }
 }
 
@@ -518,8 +521,9 @@ const WATCH_RETRY: Duration = Duration::from_secs(10);
 /// speech finished.
 const SPEECH_TAIL: Duration = Duration::from_millis(400);
 /// Mic audio this soon after our speech was due at the speaker isn't kept
-/// for a follow-up: on speakers it may still be our own voice.
-const ECHO_GUARD: Duration = Duration::from_millis(150);
+/// for a follow-up: on speakers it may still be our own voice. It covers the
+/// mic's own delay too (USB and Bluetooth mics deliver late) and a room's echo.
+const ECHO_GUARD: Duration = Duration::from_millis(250);
 /// The most audio from after our speech that a follow-up starts with.
 const AFTER_SPEECH_MAX: usize = MIC_RATE as usize * 3;
 /// A held mic is normally released by the UI (`release_mic`) once the reply
@@ -730,6 +734,9 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 }
             }
             Cmd::Listen { follow_up } => {
+                // Before stopping: speech still playing means this isn't
+                // an answer to it yet.
+                let quiet = !self.speech_audible(ECHO_GUARD);
                 self.stop_speaking();
                 if self.listening.is_some() {
                     return;
@@ -742,7 +749,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 // Reuse an open mic: it's already live (no Bluetooth switch wait).
                 // A follow-up keeps what was said since the reply went quiet.
                 let mut early = Vec::new();
-                let held = self.take_mic(follow_up.then_some(&mut early));
+                let held = self.take_mic((follow_up && quiet).then_some(&mut early));
                 let reused = held.is_some();
                 if !early.is_empty() {
                     eprintln!("fsc: follow-up starts with {:.2}s heard after the reply", early.len() as f32 / MIC_RATE as f32);
@@ -1019,7 +1026,6 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     /// held mic's audio from after our speech went quiet goes there
     /// (otherwise it's dropped).
     fn take_mic(&mut self, early: Option<&mut Vec<f32>>) -> Option<Mic> {
-        let quiet = !self.speech_audible(ECHO_GUARD);
         let (mic, after) = match self.held.take() {
             Some(h) => (h.mic, h.after_speech),
             None => (self.watching.take()?.mic, VecDeque::new()),
@@ -1028,7 +1034,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             return None; // another mic was chosen since: open that one
         }
         let fresh = mic.drain();
-        if let Some(early) = early.filter(|_| quiet && !after.is_empty()) {
+        if let Some(early) = early.filter(|_| !after.is_empty()) {
             early.extend(after);
             early.extend(fresh);
         }
@@ -1170,8 +1176,9 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             return;
         }
         if audible {
+            h.spoke = true;
             h.after_speech.clear();
-        } else {
+        } else if h.spoke {
             h.after_speech.extend(&fresh);
             let excess = h.after_speech.len().saturating_sub(AFTER_SPEECH_MAX);
             h.after_speech.drain(..excess);

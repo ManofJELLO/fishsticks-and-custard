@@ -28,7 +28,7 @@ pub fn print_default_urls() -> ExitCode {
 
 fn fetch_all() -> Result<()> {
     let cfg = Config::load()?;
-    let missing = models::missing(&cfg.voice);
+    let missing = models::to_fetch(&cfg.voice);
     if missing.is_empty() {
         println!("all models present in {}", models::models_dir().display());
         return Ok(());

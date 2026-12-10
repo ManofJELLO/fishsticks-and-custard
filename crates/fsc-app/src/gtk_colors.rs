@@ -66,7 +66,12 @@ impl Inputs {
         let (mut theme, mut dark) = (None, None);
         if let Some(s) = settings {
             theme = s.read::<String>("org.gnome.desktop.interface", "gtk-theme").await.ok();
-            dark = s.color_scheme().await.ok().map(|c| c == ColorScheme::PreferDark);
+            // No preference says nothing: settings.ini or the theme's name decide.
+            dark = match s.color_scheme().await {
+                Ok(ColorScheme::PreferDark) => Some(true),
+                Ok(ColorScheme::PreferLight) => Some(false),
+                _ => None,
+            };
         }
         let ini = config_dirs().iter().find_map(|d| settings_ini(&d.join("gtk-3.0/settings.ini")));
         let theme = theme.filter(|t| !t.is_empty()).or(ini.as_ref().and_then(|i| i.0.clone())).unwrap_or_default();
@@ -125,13 +130,27 @@ fn read(inputs: &Inputs) -> (SystemColors, Vec<PathBuf>) {
 }
 
 /// Pick the window's background and text and the accent, falling back to
-/// libadwaita's own colours (the theme built into GTK has no files).
+/// libadwaita's own colours (the theme built into GTK has no files). A
+/// background or text colour that is missing is matched to the one that is
+/// there, so the text always reads on the background.
 fn colors(defs: &HashMap<String, String>, dark: bool) -> SystemColors {
     let find = |names: &[&str]| names.iter().find_map(|n| resolve(defs, n, 0));
-    let (bg, fg) = if dark { ("#222226", "#ffffff") } else { ("#fafafb", "#323236") };
+    let adwaita = |dark: bool| {
+        let (bg, fg) = if dark { ("#222226", "#ffffff") } else { ("#fafafb", "#323236") };
+        (Rgb::from_hex(bg).unwrap(), Rgb::from_hex(fg).unwrap())
+    };
+    let (bg, fg) = match (
+        find(&["window_bg_color", "theme_bg_color", "bg_color"]),
+        find(&["window_fg_color", "theme_fg_color", "fg_color"]),
+    ) {
+        (Some(bg), Some(fg)) => (bg, fg),
+        (Some(bg), None) => (bg, adwaita(bg.luma() < 0.5).1),
+        (None, Some(fg)) => (adwaita(fg.luma() >= 0.5).0, fg),
+        (None, None) => adwaita(dark),
+    };
     SystemColors {
-        bg: find(&["window_bg_color", "theme_bg_color", "bg_color"]).or(Rgb::from_hex(bg)),
-        fg: find(&["window_fg_color", "theme_fg_color", "fg_color"]).or(Rgb::from_hex(fg)),
+        bg: Some(bg),
+        fg: Some(fg),
         accent: find(&["accent_bg_color", "theme_selected_bg_color", "selected_bg_color", "accent_color"])
             .or(Rgb::from_hex("#3584e4")),
     }
@@ -251,9 +270,25 @@ mod tests {
         defs.insert("window_bg_color".to_string(), "mix(@a, white, 0.5)".to_string());
         defs.insert("window_fg_color".to_string(), "#fff".to_string());
         let c = colors(&defs, false);
-        assert_eq!(c.bg.unwrap().hex(), "#fafafb");
+        // The background is computed, so it's Adwaita's, matched to the white text.
+        assert_eq!(c.bg.unwrap().hex(), "#222226");
         assert_eq!(c.fg.unwrap().hex(), "#ffffff");
         assert_eq!(c.accent.unwrap().hex(), "#3584e4");
+        // Nothing at all: Adwaita's, light or dark.
+        assert_eq!(colors(&HashMap::new(), false).fg.unwrap().hex(), "#323236");
+        assert_eq!(colors(&HashMap::new(), true).bg.unwrap().hex(), "#222226");
+    }
+
+    #[test]
+    fn a_background_alone_gets_text_that_reads_on_it() {
+        let mut defs = HashMap::new();
+        defs.insert("window_bg_color".to_string(), "#191e27".to_string());
+        // Even with the desktop said to be light.
+        let c = colors(&defs, false);
+        assert_eq!(c.bg.unwrap().hex(), "#191e27");
+        assert_eq!(c.fg.unwrap().hex(), "#ffffff");
+        defs.insert("window_bg_color".to_string(), "#f0f0f0".to_string());
+        assert_eq!(colors(&defs, true).fg.unwrap().hex(), "#323236");
     }
 
     #[test]

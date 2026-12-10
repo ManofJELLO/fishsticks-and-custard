@@ -20,6 +20,9 @@ pub struct ModelFile {
     /// `None` when the configured name can't be turned into a download.
     pub url: Option<String>,
     pub path: PathBuf,
+    /// Fetched by `fsc fetch-models`, but nothing is missing without it
+    /// (the smaller model for when there's no GPU).
+    pub optional: bool,
 }
 
 impl ModelFile {
@@ -107,8 +110,8 @@ pub fn piper_config_path(voice: &str) -> PathBuf {
 pub fn voice_files(voice: &str) -> [ModelFile; 2] {
     let base = piper_base_url(voice);
     [
-        ModelFile { label: "voice (piper)", url: base.as_ref().map(|b| format!("{b}.onnx")), path: piper_path(voice) },
-        ModelFile { label: "voice config (piper)", url: base.map(|b| format!("{b}.onnx.json")), path: piper_config_path(voice) },
+        ModelFile { label: "voice (piper)", url: base.as_ref().map(|b| format!("{b}.onnx")), path: piper_path(voice) , optional: false },
+        ModelFile { label: "voice config (piper)", url: base.map(|b| format!("{b}.onnx.json")), path: piper_config_path(voice) , optional: false },
     ]
 }
 
@@ -203,6 +206,7 @@ pub fn required(v: &VoiceConfig) -> Vec<ModelFile> {
                 v.whisper_model
             )),
             path: whisper_path(v),
+            optional: false,
         },
         ModelFile {
             label: "voice activity detection (silero)",
@@ -210,6 +214,7 @@ pub fn required(v: &VoiceConfig) -> Vec<ModelFile> {
                 "https://raw.githubusercontent.com/snakers4/silero-vad/{SILERO_REV}/src/silero_vad/data/silero_vad.onnx"
             )),
             path: vad_path(),
+            optional: false,
         },
     ];
     if let Some(path) = wake_path(v) {
@@ -220,6 +225,7 @@ pub fn required(v: &VoiceConfig) -> Vec<ModelFile> {
                 v.wake_model.trim()
             )),
             path,
+            optional: false,
         });
     }
     if let Some(path) = cpu_path(v).filter(|p| out.iter().all(|m| m.path != *p)) {
@@ -230,6 +236,7 @@ pub fn required(v: &VoiceConfig) -> Vec<ModelFile> {
                 v.cpu_model.trim()
             )),
             path,
+            optional: true,
         });
     }
     // Always listed, so a malformed name shows up as missing (with a clear
@@ -321,7 +328,13 @@ fn encode_url(url: &str) -> String {
 
 /// What's not downloaded, or doesn't check out (`verified`, which may hash
 /// a file the first time: not for the UI thread).
+/// The models it can't do without that aren't there (or don't check out).
 pub fn missing(v: &VoiceConfig) -> Vec<ModelFile> {
+    to_fetch(v).into_iter().filter(|m| !m.optional).collect()
+}
+
+/// What `fsc fetch-models` downloads: [`missing`], and the optional ones.
+pub fn to_fetch(v: &VoiceConfig) -> Vec<ModelFile> {
     required(v).into_iter().filter(|m| !m.path.exists() || !verified(m)).collect()
 }
 
@@ -373,6 +386,12 @@ mod tests {
         // Not downloaded twice when it's the wake model as well.
         let files = super::required(&VoiceConfig::default());
         assert_eq!(files.iter().filter(|f| name(&f.path) == "ggml-small-q8_0.bin").count(), 1);
+        // With no wake model of its own it's listed, but only as optional:
+        // its absence isn't a missing model.
+        let v = VoiceConfig { wake_model: "".into(), ..Default::default() };
+        let cpu: Vec<_> = super::required(&v).into_iter().filter(|f| f.optional).collect();
+        assert_eq!(cpu.iter().map(|f| name(&f.path)).collect::<Vec<_>>(), ["ggml-small-q8_0.bin"]);
+        assert!(super::required(&VoiceConfig::default()).iter().all(|f| !f.optional));
     }
 
     #[test]
@@ -414,13 +433,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("fsc-models-verify-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("silero_vad.onnx");
-        let m = super::ModelFile { label: "test", url: None, path: path.clone() };
+        let m = super::ModelFile { label: "test", url: None, path: path.clone(), optional: false };
         // A replaced file is moved aside, not used.
         std::fs::write(&path, b"evil").unwrap();
         assert!(!super::verified(&m));
         assert!(!path.exists() && dir.join("silero_vad.onnx.bad").exists());
         // A file with no recorded checksum passes, unhashed.
-        let other = super::ModelFile { label: "test", url: None, path: dir.join("my-own-voice.onnx") };
+        let other = super::ModelFile { label: "test", url: None, path: dir.join("my-own-voice.onnx"), optional: false };
         std::fs::write(&other.path, b"anything").unwrap();
         assert!(super::verified(&other));
         let _ = std::fs::remove_dir_all(&dir);
@@ -440,7 +459,7 @@ mod tests {
         });
         let dir = std::env::temp_dir().join(format!("fsc-models-test-{}", std::process::id()));
         let path = dir.join("silero_vad.onnx");
-        let m = super::ModelFile { label: "test", url: Some(format!("http://127.0.0.1:{port}/x")), path: path.clone() };
+        let m = super::ModelFile { label: "test", url: Some(format!("http://127.0.0.1:{port}/x")), path: path.clone(), optional: false };
         let err = super::download(&m, |_, _| {}).unwrap_err().to_string();
         assert!(err.contains("isn't the file"), "{err}");
         assert!(!path.exists() && !path.with_extension("part").exists());
