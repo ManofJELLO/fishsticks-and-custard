@@ -19,6 +19,9 @@ a small popup and, if you spoke, reads the reply aloud.
 - **Remembers what matters.** It keeps a short list of facts about you between
   conversations. It's a plain file you can read, edit or delete.
 - **Speaks 23 languages**, with a choice of voices for each.
+- **Fits your desktop.** It takes its colours from your Qt or GTK theme (on a Mac, from
+  the system), and comes in four styles: its own, or HyprCustard's neumorphic,
+  neubrutalism and frosted acrylic.
 
 ## Contents
 
@@ -307,6 +310,8 @@ The menu:
 | **Model** / **Mode** | Chooses the agent's model, and how much it asks before acting. |
 | **New conversation** | Starts a new conversation. |
 | **Forget memories** | Deletes what it remembers about you. |
+| **Style** | How the popup is drawn: original, neumorphic, neubrutalism or acrylic (see [Settings](#settings)). |
+| **Colours** | Linux: takes the popup's colours from your Qt theme, your GTK theme, or its own black and white. |
 | **Settings…** | Opens your settings (see [Settings](#settings)). |
 | **Quit** | Closes the assistant. |
 
@@ -350,6 +355,8 @@ full list.
 | `fsc speak [voice\|always\|never]` | Sets when replies are read aloud. |
 | `fsc language [code]` / `fsc voice [name]` | Lists the languages or voices, or switches. |
 | `fsc memory` / `fsc forget` | Shows what it remembers, or deletes it. |
+| `fsc style [name]` | Shows the popup's style, or switches to `original`, `neumorphic`, `neubrutalism` or `acrylic`. |
+| `fsc palette [qt\|gtk\|app]` | Linux: shows where the popup's colours come from, or switches. |
 | `fsc history [n] [--open]` | Lists saved conversations, or prints one; `--open` shows them in the popup. |
 | `fsc settings` | Opens your settings. |
 | `fsc setup-keys [--remove]` | Linux: puts the keys from `[keys]` in your desktop's shortcuts, or takes them out. |
@@ -592,13 +599,21 @@ Some settings you might want to change:
 The settings file lists them all, with explanations (on Linux it's also at
 `/usr/share/fishsticks-and-custard/config.example.toml`).
 
-On Linux the popup follows your Qt theme's colours (qt6ct on Hyprland, as HyprCustard
-sets them) and your desktop's light or dark mode. Choose **Colours ▸ GTK theme** in the
-tray menu to follow your GTK theme instead, or **App's own** for plain black and white. On a Mac it sits on the system's glass
-and follows its light or dark mode. **Style** in the tray menu draws it in one of
-HyprCustard's styles (neumorphic, neubrutalism or acrylic) in those same colours. Acrylic
-shows the desktop through the popup, blurred where your compositor blurs it (on Hyprland,
-the layer rule in `fsc.lua` turns blur on for the layer popup).
+**Colours and style:** on Linux the popup follows your Qt theme's colours (qt6ct on
+Hyprland, as HyprCustard sets them) and your desktop's light or dark mode. Choose
+**Colours ▸ GTK theme** in the tray menu to follow your GTK theme instead, or **App's
+own** for plain black and white. On a Mac it sits on the system's glass and follows its
+light or dark mode. **Style** in the tray menu draws it in one of
+[HyprCustard](https://github.com/ManofJELLO/hyprcustard)'s styles, in those same colours:
+
+<p align="center"><img src="docs/images/popup-styles.png" alt="The popup in its four styles: original, with a red glowing caret; neumorphic, with soft raised and pressed-in shapes; neubrutalism, with thick black outlines and hard shadows; and acrylic, frosted, with the desktop blurred behind it" width="780"></p>
+
+Acrylic shows the desktop through the popup, blurred where your compositor blurs it. On
+Hyprland, the layer rule in `fsc.lua` turns blur on for the layer popup. If you write your
+own rule, keep its `ignore_alpha` below the panel's real opacity: acrylic draws the panel
+at `opacity` × 0.72 on a dark theme (× 0.9 on a light one), so about 0.66 with the default
+0.92, and 0.43 with 0.6. Above that, the compositor skips the blur. HyprCustard's FSC page
+warns about this and can lower it for you.
 
 **Personality:** how the assistant talks is described in `persona.md` in the assistant's
 home (or the [`memory_path`](#sharing-memory-between-computers) folder). Edit it and press **Ctrl+N** to start a conversation with the change. Leave out
@@ -627,6 +642,9 @@ list to be asked again, or add one to `deny` to refuse it every time.
   word** isn't ticked. Run `fscd --self-test` to check the speech models.
 - **It cuts you off mid-sentence:** raise `end_silence_ms` in the `[voice]` settings.
 - **It wakes up by accident:** choose a longer or more unusual phrase with `fsc wake`.
+- **The acrylic popup isn't blurred:** your compositor's blur rule skips it. Lower the
+  rule's `ignore_alpha` below the panel's opacity (see
+  [Colours and style](#settings)), or use the rule in `fsc.lua`.
 - **Nothing happens when you press Alt+A:** check that the assistant is running
   (`fsc status`), and run `fsc setup-keys` again: it says if another shortcut has the key.
   On a Mac, check that no other app uses Option+A, or choose other keys in `[keys]`.
