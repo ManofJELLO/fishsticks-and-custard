@@ -1,7 +1,7 @@
 // What a button or the text field is drawn on, in the style chosen (Look).
 // Original: FSC's hairline pill. The others: a small raised shape, pressed
 // in while held (neubrutalism: sits down into its shadow), and the text
-// field pressed in. `shift` is how far the face moved, for its label.
+// field pressed in (in acrylic, a raised sheet: Look.wellsRaised). `shift` is how far the face moved, for its label.
 import QtQuick
 import dev.fsc.app
 
@@ -44,12 +44,12 @@ Item {
         id: raised
         visible: !Look.original
         anchors.fill: parent
-        sunk: face.field || (!Look.brutal && face.down)
+        sunk: (face.field && !Look.wellsRaised) || (!Look.brutal && face.down)
         pressed: face.down
         hovered: face.hovered && !face.field
         ring: face.field && face.focused
         radius: Look.brutal ? 0 : face.field ? Look.radiusSmall : height / 2
-        depth: face.field ? Look.depthInset
+        depth: face.field ? (sunk ? Look.depthInset : Look.depthSmall)
                : Look.brutal ? Look.depthSmall
                : face.down ? 1 : (face.hovered ? 3 : 2)
         outline: face.field ? Look.inkWidth : 2

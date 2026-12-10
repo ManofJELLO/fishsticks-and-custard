@@ -303,11 +303,12 @@ FocusScope {
             Layout.preferredHeight: Backend.vizHeight
             onYChanged: root.paintPanelSoon()
 
-            // In another style the visualiser sits in a well.
+            // In another style the visualiser sits in a well, or in acrylic
+            // on a raised sheet.
             Raised {
                 z: -1
                 visible: !Look.original
-                sunk: true
+                sunk: !Look.wellsRaised
                 anchors.fill: parent
                 anchors.leftMargin: -10
                 anchors.rightMargin: -10

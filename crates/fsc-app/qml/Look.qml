@@ -17,6 +17,9 @@ QtObject {
     readonly property bool neu: style === "neumorphic"
     readonly property bool brutal: style === "neubrutalism"
     readonly property bool acrylic: style === "acrylic"
+    // Acrylic is frosted sheets floating over the blur: the visualiser and
+    // the text field are sheets raised off the panel there, not wells.
+    readonly property bool wellsRaised: acrylic
 
     readonly property color bg: Backend.bg
     readonly property color fg: Backend.fg
