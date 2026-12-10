@@ -58,7 +58,7 @@ palette = "qt"                # Linux: the popup's colours from your "qt" theme 
 # With "qt", the Qt palette is your desktop's on GNOME, KDE and COSMIC; qt6ct's on Hyprland, Sway and niri.
 style = "original"            # how it's drawn: "original" (hairline pills), or HyprCustard's "neumorphic",
                               # "neubrutalism" or "acrylic" (frosted; its frost is `opacity`); also in the tray menu
-caret = true                  # the text field's caret in the style (acrylic's glowing line, also on a Mac);
+caret = true                  # the text field's caret in the style (a glowing line: red in the original style, acrylic's on a Mac);
                               # false = a thin accent line
 tray_icon = "police-box"      # or "fishbone" or "fez" (macOS default); a dot in the corner means it's recording
 visualiser = "spectrum"       # "spectrum" (frequency bars) or "loudness" (level over time)

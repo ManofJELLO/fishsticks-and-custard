@@ -493,8 +493,11 @@ FocusScope {
                     field: true
                     focused: entry.activeFocus
                 }
-                // In the style (Look.caret), or a thin accent line.
-                cursorDelegate: Look.caret === "plain" ? plainCaret : styledCaret
+                // In the style (Look.caret), or a thin accent line. A new
+                // caret for each look: a glow's hidden layer didn't redraw
+                // when the colour changed (acrylic to red lost its glow).
+                cursorDelegate: ({ "acrylic": acrylicCaret, "red": redCaret, "brutal": brutalCaret, "neu": neuCaret })[Look.caret]
+                                ?? plainCaret
                 Component {
                     id: plainCaret
                     Rectangle {
@@ -511,10 +514,10 @@ FocusScope {
                         }
                     }
                 }
-                Component {
-                    id: styledCaret
-                    Caret {}
-                }
+                Component { id: acrylicCaret; Caret {} }
+                Component { id: redCaret; Caret {} }
+                Component { id: brutalCaret; Caret {} }
+                Component { id: neuCaret; Caret {} }
                 Keys.onPressed: (event) => root.handleKey(event)
                 onAccepted: {
                     if (Backend.submit(text)) {

@@ -9,6 +9,8 @@ import dev.fsc.app
 //  - acrylic (and the Mac's original look, like the system's launcher): a
 //    bright line in a soft glow, cool blue at the top shading to warm amber
 //    at the bottom;
+//  - red (Linux's original look): the same, a red line in a red glow, FSC's
+//    red (style.rs NOTHING_RED) whatever the accent;
 //  - neubrutalism: a thick accent block with a hard ink shadow;
 //  - neumorphic: a softly lit accent line.
 // The field places it and sets its height; it only blinks, and never
@@ -22,6 +24,10 @@ Item {
                                   && !caret.field.readOnly
                                   && caret.field.selectionStart === caret.field.selectionEnd
     readonly property bool acrylic: Look.caret === "acrylic"
+    readonly property bool red: Look.caret === "red"
+    // Drawn in a blurred glow.
+    readonly property bool glows: caret.acrylic || caret.red
+    readonly property color nothingRed: "#d71921"
     readonly property bool brutal: Look.caret === "brutal"
 
     width: caret.brutal ? 3 : 2
@@ -59,7 +65,14 @@ Item {
         GradientStop { position: 1; color: Qt.rgba(1.0, 0.70, 0.30, 1) }
     }
 
-    // Acrylic's glow: the spectrum drawn as a line a little wider and
+    // Red's: brighter at the top, FSC's red (nothingRed) below. Written out:
+    // an inline component can't see `caret`.
+    component Ember: Gradient {
+        GradientStop { position: 0; color: "#ff4d55" }
+        GradientStop { position: 1; color: "#d71921" }
+    }
+
+    // The glow: the spectrum (or red) drawn as a line a little wider and
     // longer than the caret, out of sight, then blurred around it.
     Item {
         id: spectrumLine
@@ -71,17 +84,19 @@ Item {
         visible: false
         // Always on in acrylic: switched off as the caret hid, the blur
         // below did not pick the layer up again (HyprCustard found this).
-        layer.enabled: caret.acrylic
+        layer.enabled: caret.glows
         Rectangle {
             anchors.centerIn: parent
             width: 6
             height: caret.height + 6
             radius: 3
-            gradient: Spectrum {}
+            gradient: caret.red ? ember : spectrum
+            Spectrum { id: spectrum }
+            Ember { id: ember }
         }
     }
     MultiEffect {
-        visible: caret.acrylic
+        visible: caret.glows
         source: spectrumLine
         anchors.fill: spectrumLine
         autoPaddingEnabled: false
@@ -92,7 +107,7 @@ Item {
 
     // Neumorphic's glow, the accent's, a little wider than the caret.
     Rectangle {
-        visible: !caret.brutal && !caret.acrylic
+        visible: !caret.brutal && !caret.glows
         width: 6
         height: caret.height + 3
         x: (caret.width - width) / 2
@@ -116,9 +131,11 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: caret.brutal ? 0 : 1
-        // In acrylic a plain bright line: white on dark, the text's colour on light.
-        color: caret.acrylic ? (Look.dark ? "white" : Look.fg) : Backend.accent
-        gradient: caret.acrylic || caret.brutal ? null : coreLit
+        // In acrylic a plain bright line: white on dark, the text's colour on
+        // light. Red's is a lighter red than its glow, so it reads as the core.
+        color: caret.acrylic ? (Look.dark ? "white" : Look.fg)
+               : caret.red ? Qt.lighter(caret.nothingRed, 1.25) : Backend.accent
+        gradient: caret.glows || caret.brutal ? null : coreLit
         Gradient {
             id: coreLit
             GradientStop { position: 0; color: Qt.lighter(Backend.accent, 1.35) }
