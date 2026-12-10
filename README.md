@@ -576,6 +576,7 @@ Some settings you might want to change:
 | `[ui] visualiser` | `"spectrum"` (default) shows bars, `"loudness"` shows a level over time. |
 | `[ui] accent` | The highlight colour. By default it follows your desktop. |
 | `[ui] palette` | Linux: where the popup's colours come from. `"qt"` (default) is your Qt theme, `"gtk"` your GTK theme with your own gtk.css on top, `"app"` the app's own black and white. Also under **Colours** in the tray menu, or `fsc palette`. |
+| `[ui] style` | How the popup is drawn: `"original"` (default, hairline pills), or one of HyprCustard's three styles: `"neumorphic"` (soft raised and pressed-in shapes), `"neubrutalism"` (thick black outlines, hard shadows, square corners) or `"acrylic"` (frosted, the desktop blurred behind; its frost is `opacity`). Colours still come from `palette`. Also under **Style** in the tray menu, or `fsc style`. |
 | `[ui] width`, `max_height` | The popup's width, and how tall the conversation gets before it scrolls (until you press EXPAND). |
 | `[voice] end_silence_ms` | How long a pause ends what you're saying. Raise it if it cuts you off mid-thought. |
 | `[voice] conversation` | Set it to `false` to stop listening again after each spoken reply. |
@@ -593,7 +594,10 @@ The settings file lists them all, with explanations (on Linux it's also at
 On Linux the popup follows your Qt theme's colours (qt6ct on Hyprland, as HyprCustard
 sets them) and your desktop's light or dark mode. Choose **Colours ▸ GTK theme** in the
 tray menu to follow your GTK theme instead, or **App's own** for plain black and white. On a Mac it sits on the system's glass
-and follows its light or dark mode.
+and follows its light or dark mode. **Style** in the tray menu draws it in one of
+HyprCustard's styles (neumorphic, neubrutalism or acrylic) in those same colours. Acrylic
+shows the desktop through the popup, blurred where your compositor blurs it (on Hyprland,
+the layer rule in `fsc.lua` turns blur on for the layer popup).
 
 **Personality:** how the assistant talks is described in `persona.md` in the assistant's
 home (or the [`memory_path`](#sharing-memory-between-computers) folder). Edit it and press **Ctrl+N** to start a conversation with the change. Leave out

@@ -13,7 +13,7 @@ use tokio::sync::mpsc;
 use fsc_audio::{AudioEvent, AudioHandle};
 use fsc_core::Phase;
 use fsc_core::agent::{AgentEvent, AgentHandle, Choices, Setting, pretty_model, pretty_tool};
-use fsc_core::config::{self as config, AgentKind, Config, PaletteSource, SpeakMode, Surface};
+use fsc_core::config::{self as config, AgentKind, Config, PaletteSource, SpeakMode, Style, Surface};
 use fsc_core::ipc::{Command, Reply};
 use fsc_core::lang::{self, Language, Spoken};
 use fsc_core::permission::{self, Answer, PermissionAsk};
@@ -591,6 +591,7 @@ impl Controller {
             Command::Mic { name } => return self.set_mic(name),
             Command::Speak { mode } => return self.set_speak(mode),
             Command::Palette { source } => return self.set_palette(source),
+            Command::Style { name } => return self.set_style(name),
             Command::Settings => return self.open_settings(),
             // The server takes these (they wait on the screenshot).
             Command::Look | Command::Capture { .. } => return Reply::err("send it over the control socket (`fsc look`)"),
@@ -1393,6 +1394,23 @@ impl Controller {
         match Config::save_value("ui", "palette", source.key()) {
             Ok(()) => Reply::state(format!("colours: {name}")),
             Err(e) => Reply::state(format!("colours: {name} until fscd restarts (not saved: {e:#})")),
+        }
+    }
+
+    fn set_style(&mut self, name: Option<String>) -> Reply {
+        let Some(name) = name else { return Reply::state(self.cfg.ui.style.key()) };
+        let Some(style) = Style::from_key(&name) else {
+            return Reply::err(format!("style {name:?}? Use original, neumorphic, neubrutalism or acrylic"));
+        };
+        self.cfg.ui.style = style;
+        // Redrawn with the colours: the panel, and the shapes in QML.
+        self.effects.push(Effect::Palette);
+        self.push_tray();
+        self.flash_meta(&format!("STYLE: {}", style.name().to_uppercase()));
+        let name = style.name().to_lowercase();
+        match Config::save_value("ui", "style", style.key()) {
+            Ok(()) => Reply::state(format!("style: {name}")),
+            Err(e) => Reply::state(format!("style: {name} until fscd restarts (not saved: {e:#})")),
         }
     }
 
@@ -2232,22 +2250,33 @@ impl Controller {
         Some(c.frame())
     }
 
-    fn panel_look(&self) -> panel::Look {
+    pub fn panel_look(&self) -> panel::Look {
         let ui = &self.cfg.ui;
+        let (style, frost) = (ui.style, ui.opacity.clamp(0.3, 0.95));
+        let look = |framed, opacity, gradient, edge| panel::Look { framed, opacity, gradient, edge, style, frost };
         match ui.surface {
-            Surface::Layer => panel::Look { framed: true, opacity: ui.opacity, gradient: ui.gradient, edge: true },
+            Surface::Layer => look(true, ui.opacity, ui.gradient, true),
             // macOS: rounded, over the system's glass, tinted by `opacity`
             // (none by default, like the system's own launcher). With
-            // `glass = false`, a solid rounded panel.
-            Surface::Window if cfg!(target_os = "macos") => match ui.glass {
-                true => panel::Look { framed: true, opacity: ui.opacity, gradient: ui.gradient, edge: false },
-                false => panel::Look { framed: true, opacity: 1.0, gradient: false, edge: true },
+            // `glass = false`, or a style whose shapes need a solid ground,
+            // a solid panel.
+            Surface::Window if cfg!(target_os = "macos") => match self.glass() {
+                true => look(true, ui.opacity, ui.gradient, false),
+                false => look(true, 1.0, false, true),
             },
             // Opaque: Hyprland's `opacity` window rule makes it see-through.
-            Surface::Window | Surface::Headless => {
-                panel::Look { framed: false, opacity: 1.0, gradient: false, edge: false }
-            }
+            Surface::Window | Surface::Headless => look(false, 1.0, false, false),
         }
+    }
+
+    pub fn style(&self) -> Style {
+        self.cfg.ui.style
+    }
+
+    /// macOS: the system's glass behind the panel. Not under neumorphic
+    /// and neubrutalism, whose shapes are drawn on a solid ground.
+    pub fn glass(&self) -> bool {
+        self.cfg.ui.glass && matches!(self.cfg.ui.style, Style::Original | Style::Acrylic)
     }
 
     // --- state helpers --------------------------------------------------------
@@ -2309,6 +2338,7 @@ impl Controller {
             mic_missing: st.mic_missing,
             speak: st.speak,
             palette: st.palette_source,
+            style: self.cfg.ui.style,
             language: st.spoken.code,
             voice: st.wanted.clone().unwrap_or_else(|| st.voice_name.clone()),
             fetching: st.fetching.clone(),

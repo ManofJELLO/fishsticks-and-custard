@@ -82,6 +82,7 @@ Window {
         }
         function onHidePopup() { win.visible = false }
         function onBgChanged() { win.restyleSoon() }
+        function onStyleChanged() { win.restyleSoon() }
     }
 
     Shot { target: popup }

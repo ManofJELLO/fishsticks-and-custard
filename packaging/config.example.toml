@@ -56,6 +56,8 @@ theme = "auto"                # light/dark for the tray icon (and palette = "app
 palette = "qt"                # Linux: the popup's colours from your "qt" theme (qt6ct, KDE), your "gtk" theme
                               # (with your gtk.css), or the "app"'s own black and white; also in the tray menu
 # With "qt", the Qt palette is your desktop's on GNOME, KDE and COSMIC; qt6ct's on Hyprland, Sway and niri.
+style = "original"            # how it's drawn: "original" (hairline pills), or HyprCustard's "neumorphic",
+                              # "neubrutalism" or "acrylic" (frosted; its frost is `opacity`); also in the tray menu
 tray_icon = "police-box"      # or "fishbone" or "fez" (macOS default); a dot in the corner means it's recording
 visualiser = "spectrum"       # "spectrum" (frequency bars) or "loudness" (level over time)
 bands = 16                    # spectrum bars

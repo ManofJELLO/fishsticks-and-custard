@@ -104,15 +104,16 @@ FocusScope {
             font.family: Backend.fontFamily
             font.pixelSize: 9
             font.letterSpacing: 2
+            font.bold: Look.brutal
             color: root.fg(pastButton.hovered ? 0.95 : 0.72)
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
+            transform: Translate { x: pastButtonFace.shift; y: pastButtonFace.shift }
         }
-        background: Rectangle {
-            radius: height / 2
-            color: pastButton.hovered ? root.fg(0.04) : "transparent"
-            border.width: 1
-            border.color: pastButton.hovered ? root.fg(0.55) : root.fg(0.22)
+        background: Face {
+            id: pastButtonFace
+            hovered: pastButton.hovered
+            down: pastButton.down
         }
         onClicked: root.togglePast()
     }
@@ -145,15 +146,16 @@ FocusScope {
             font.family: Backend.fontFamily
             font.pixelSize: 9
             font.letterSpacing: 2
+            font.bold: Look.brutal
             color: root.fg(sizeButton.hovered ? 0.95 : 0.72)
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
+            transform: Translate { x: sizeButtonFace.shift; y: sizeButtonFace.shift }
         }
-        background: Rectangle {
-            radius: height / 2
-            color: sizeButton.hovered ? root.fg(0.04) : "transparent"
-            border.width: 1
-            border.color: sizeButton.hovered ? root.fg(0.55) : root.fg(0.22)
+        background: Face {
+            id: sizeButtonFace
+            hovered: sizeButton.hovered
+            down: sizeButton.down
         }
         onClicked: root.toggleSize()
     }
@@ -194,6 +196,7 @@ FocusScope {
             else if (part === "viz") viz.update()
         }
         function onBgChanged() { root.paintPanelSoon() }
+        function onStyleChanged() { root.paintPanelSoon() }
         function onFgChanged() { root.paintPanelSoon() }
         function onHistoryShownChanged() {
             if (Backend.historyShown) history.settle()
@@ -254,9 +257,10 @@ FocusScope {
         id: content
         anchors.fill: parent
         anchors.topMargin: 20
-        anchors.bottomMargin: 20
+        // Neubrutalism's hard shadow takes the panel's right and bottom.
+        anchors.bottomMargin: 20 + Backend.panelShadow
         anchors.leftMargin: root.padX
-        anchors.rightMargin: root.padX
+        anchors.rightMargin: root.padX + Backend.panelShadow
         spacing: 16
 
         RowLayout {
@@ -298,6 +302,18 @@ FocusScope {
             Layout.fillWidth: true
             Layout.preferredHeight: Backend.vizHeight
             onYChanged: root.paintPanelSoon()
+
+            // In another style the visualiser sits in a well.
+            Raised {
+                z: -1
+                visible: !Look.original
+                sunk: true
+                anchors.fill: parent
+                anchors.leftMargin: -10
+                anchors.rightMargin: -10
+                anchors.topMargin: -6
+                anchors.bottomMargin: -6
+            }
         }
 
         Flickable {
@@ -472,11 +488,9 @@ FocusScope {
                 topPadding: 8
                 bottomPadding: 8
                 implicitHeight: 26 + topPadding + bottomPadding
-                background: Rectangle {
-                    radius: height / 2
-                    color: root.fg(0.04)
-                    border.width: 1
-                    border.color: entry.activeFocus ? root.fg(0.55) : root.fg(0.22)
+                background: Face {
+                    field: true
+                    focused: entry.activeFocus
                 }
                 cursorDelegate: Rectangle {
                     width: 1.5

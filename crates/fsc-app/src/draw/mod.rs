@@ -95,6 +95,23 @@ impl Canvas {
         self.pm.stroke_path(path, &paint, &stroke, self.t, None);
     }
 
+    pub fn stroke_with(&mut self, path: &Path, shader: Shader<'_>, width: f64) {
+        let paint = Paint { shader, anti_alias: true, ..Default::default() };
+        let stroke = Stroke { width: width as f32, ..Default::default() };
+        self.pm.stroke_path(path, &paint, &stroke, self.t, None);
+    }
+
+    /// Make what's under `path` fully transparent.
+    pub fn clear(&mut self, path: &Path) {
+        let paint = Paint {
+            shader: Shader::SolidColor(tiny_skia::Color::TRANSPARENT),
+            blend_mode: tiny_skia::BlendMode::Clear,
+            anti_alias: false,
+            ..Default::default()
+        };
+        self.pm.fill_path(path, &paint, FillRule::Winding, self.t, None);
+    }
+
     pub fn fill_circle(&mut self, x: f64, y: f64, r: f64, c: Rgb, a: f64) {
         if let Some(p) = PathBuilder::from_circle(x as f32, y as f32, r as f32) {
             self.fill(&p, c, a);

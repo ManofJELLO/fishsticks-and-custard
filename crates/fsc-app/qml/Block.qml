@@ -93,17 +93,32 @@ Item {
     Component {
         id: cardPart
         Item {
-            implicitHeight: card.implicitHeight + 4
+            id: cardItem
+            // In another style the card is a raised shape, inside the
+            // conversation's edges so its shadow isn't cut off.
+            readonly property int room: Look.original ? 0 : 10
+            readonly property int pad: Look.original ? 0 : 12
+            readonly property int inset: room + pad
+            implicitHeight: card.implicitHeight + 4 + 2 * inset
+            Raised {
+                visible: !Look.original
+                x: cardItem.room
+                y: cardItem.room
+                width: parent.width - 2 * cardItem.room
+                height: parent.height - 2 * cardItem.room
+            }
             Rectangle {
+                x: cardItem.inset
+                y: cardItem.inset
                 width: 2
-                height: parent.height
-                color: block.model.answered ? block.fg(0.14) : Backend.accent
+                height: parent.height - 2 * cardItem.inset
+                color: block.model.answered ? block.fg(0.14) : Look.popText(Backend.accent)
             }
             ColumnLayout {
                 id: card
-                x: 14
-                y: 2
-                width: parent.width - 14
+                x: cardItem.inset + 14
+                y: cardItem.inset + 2
+                width: parent.width - 2 * cardItem.inset - 14
                 spacing: 6
 
                 Text {
@@ -130,7 +145,13 @@ Item {
                     visible: block.model.detail.length > 0
                     implicitHeight: detail.implicitHeight + 12
                     radius: 8
-                    color: block.fg(0.04)
+                    color: Look.original ? block.fg(0.04) : "transparent"
+                    Raised {
+                        visible: !Look.original
+                        anchors.fill: parent
+                        sunk: true
+                        radius: Look.radiusSmall
+                    }
                     Line {
                         id: detail
                         x: 10

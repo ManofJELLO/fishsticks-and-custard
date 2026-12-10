@@ -92,6 +92,11 @@ enum Cmd {
         #[arg(value_enum)]
         source: Option<PaletteArg>,
     },
+    /// Say how the popup is drawn, or change it (saved in config.toml)
+    Style {
+        #[arg(value_enum)]
+        name: Option<StyleArg>,
+    },
     /// Open the settings (HyprCustard if installed, else config.toml)
     Settings,
     /// List the languages, or speak and listen in another (saved in config.toml)
@@ -181,6 +186,18 @@ enum PaletteArg {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum StyleArg {
+    /// Hairline pills on a translucent panel
+    Original,
+    /// Raised and pressed-in shapes with soft shadows
+    Neumorphic,
+    /// Thick black outlines over hard shadows
+    Neubrutalism,
+    /// Frosted sheets over the blurred desktop
+    Acrylic,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum OnOff {
     On,
     Off,
@@ -247,6 +264,15 @@ fn main() -> ExitCode {
                 PaletteArg::Qt => "qt",
                 PaletteArg::Gtk => "gtk",
                 PaletteArg::App => "app",
+            }
+            .into()),
+        },
+        Cmd::Style { name } => Command::Style {
+            name: name.map(|s| match s {
+                StyleArg::Original => "original",
+                StyleArg::Neumorphic => "neumorphic",
+                StyleArg::Neubrutalism => "neubrutalism",
+                StyleArg::Acrylic => "acrylic",
             }
             .into()),
         },

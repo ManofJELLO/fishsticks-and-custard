@@ -1,0 +1,59 @@
+// What a button or the text field is drawn on, in the style chosen (Look).
+// Original: FSC's hairline pill. The others: a small raised shape, pressed
+// in while held (neubrutalism: sits down into its shadow), and the text
+// field pressed in. `shift` is how far the face moved, for its label.
+import QtQuick
+import dev.fsc.app
+
+Item {
+    id: face
+
+    property bool hovered: false
+    property bool down: false
+    // ALLOW: the accent's.
+    property bool primary: false
+    // The text field: pressed in, ringed while it has the keyboard.
+    property bool field: false
+    property bool focused: false
+
+    readonly property real shift: raised.visible ? raised.shift : 0
+    // The label's colour on it.
+    readonly property color text: {
+        if (face.primary && Look.original) return Backend.accentText
+        if (face.primary && Look.brutal) return Look.ink
+        if (face.primary) return Backend.accent
+        return Look.wash(Backend.fg, face.hovered ? 0.95 : 0.72)
+    }
+
+    function fg(a) { return Qt.rgba(Backend.fg.r, Backend.fg.g, Backend.fg.b, a) }
+
+    Rectangle {
+        visible: Look.original
+        anchors.fill: parent
+        radius: height / 2
+        color: face.primary
+               ? Qt.rgba(Backend.accent.r, Backend.accent.g, Backend.accent.b, face.hovered ? 0.85 : 1.0)
+               : face.field ? face.fg(0.04)
+               : (face.hovered ? face.fg(0.04) : "transparent")
+        border.width: 1
+        border.color: face.primary ? Backend.accent
+                      : (face.hovered || face.focused) ? face.fg(0.55) : face.fg(0.22)
+    }
+
+    Raised {
+        id: raised
+        visible: !Look.original
+        anchors.fill: parent
+        sunk: face.field || (!Look.brutal && face.down)
+        pressed: face.down
+        hovered: face.hovered && !face.field
+        ring: face.field && face.focused
+        radius: Look.brutal ? 0 : face.field ? Look.radiusSmall : height / 2
+        depth: face.field ? Look.depthInset
+               : Look.brutal ? Look.depthSmall
+               : face.down ? 1 : (face.hovered ? 3 : 2)
+        outline: face.field ? Look.inkWidth : 2
+        fill: face.primary && Look.brutal ? Look.pop(Backend.accent)
+              : sunk ? Look.well : Look.face
+    }
+}

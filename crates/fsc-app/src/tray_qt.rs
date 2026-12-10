@@ -164,6 +164,7 @@ mod tests {
                 mic_missing: false,
                 speak: SpeakMode::Voice,
                 palette: Default::default(),
+                style: Default::default(),
                 language: "en",
                 voice: "en_GB-alan-medium".into(),
                 fetching: None,

@@ -73,6 +73,9 @@ pub enum Command {
     /// Where the popup's colours come from on Linux ("qt", "gtk" or "app";
     /// saved), or say which (`None`).
     Palette { source: Option<String> },
+    /// How the popup's shapes are drawn ("original", "neumorphic",
+    /// "neubrutalism" or "acrylic"; saved), or say which (`None`).
+    Style { name: Option<String> },
     /// Open the settings: HyprCustard when it's installed, otherwise the
     /// config file in the desktop's editor.
     Settings,

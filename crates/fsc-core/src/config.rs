@@ -518,6 +518,50 @@ impl PaletteSource {
     }
 }
 
+/// How the popup's shapes are drawn: FSC's own, or one of HyprCustard's
+/// three styles, with the same numbers (style/spec.toml there).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Style {
+    /// Hairline pills on a translucent panel.
+    #[default]
+    Original,
+    /// Raised and pressed-in shapes with soft shadows, lit at the top left.
+    Neumorphic,
+    /// Thick black outlines over hard, offset shadows; square corners.
+    Neubrutalism,
+    /// Frosted: see-through sheets over the blurred desktop.
+    Acrylic,
+}
+
+impl Style {
+    pub const ALL: [Style; 4] = [Style::Original, Style::Neumorphic, Style::Neubrutalism, Style::Acrylic];
+
+    /// As written in config.toml.
+    pub fn key(self) -> &'static str {
+        match self {
+            Style::Original => "original",
+            Style::Neumorphic => "neumorphic",
+            Style::Neubrutalism => "neubrutalism",
+            Style::Acrylic => "acrylic",
+        }
+    }
+
+    pub fn from_key(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|m| m.key().eq_ignore_ascii_case(s.trim()))
+    }
+
+    /// For the tray menu.
+    pub fn name(self) -> &'static str {
+        match self {
+            Style::Original => "Original",
+            Style::Neumorphic => "Neumorphic",
+            Style::Neubrutalism => "Neubrutalism",
+            Style::Acrylic => "Acrylic",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum TrayIcon {
@@ -580,6 +624,8 @@ pub struct UiConfig {
     /// Linux: the popup's colours from the Qt theme, the GTK theme, or the
     /// app's own. (macOS and Windows follow the system.)
     pub palette: PaletteSource,
+    /// How the popup's shapes are drawn.
+    pub style: Style,
     pub tray_icon: TrayIcon,
     pub visualiser: Visualiser,
     /// Frequency bands shown by the spectrum visualiser.
@@ -608,6 +654,7 @@ impl Default for UiConfig {
             accent: "system".into(),
             theme: ThemePref::Auto,
             palette: PaletteSource::Qt,
+            style: Style::Original,
             tray_icon: TrayIcon::default(),
             visualiser: Visualiser::Spectrum,
             bands: 16,

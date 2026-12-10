@@ -11,7 +11,7 @@ use std::collections::HashMap;
 
 use fsc_audio::Microphone;
 use fsc_core::agent::{Choices, Select};
-use fsc_core::config::{AgentKind, Config, PaletteSource, SpeakMode};
+use fsc_core::config::{AgentKind, Config, PaletteSource, SpeakMode, Style};
 use fsc_core::ipc::Command;
 
 use crate::icon::IconState;
@@ -31,6 +31,8 @@ pub struct MenuState {
     pub speak: SpeakMode,
     /// Where the popup's colours come from (Linux only: macOS follows the system).
     pub palette: PaletteSource,
+    /// How the popup is drawn.
+    pub style: Style,
     /// The language's code (`fsc_core::lang`).
     pub language: &'static str,
     /// The Piper voice in use, and one being downloaded (percent).
@@ -48,6 +50,7 @@ impl MenuState {
             mic_missing: false,
             speak: cfg.voice.speak,
             palette: cfg.ui.palette,
+            style: cfg.ui.style,
             language: cfg.voice.spoken().code,
             voice: cfg.voice.voice(),
             fetching: None,
@@ -134,6 +137,7 @@ pub fn items(muted: bool, m: &MenuState, mics: &Mics) -> Vec<Item> {
         action("New conversation", "", Command::New),
         action("Forget memories", "edit-clear-history-symbolic", Command::Forget),
         Item::Separator,
+        style_menu(m),
         action("Settings…", "preferences-system-symbolic", Command::Settings),
         action("Quit", "", Command::Quit),
     ];
@@ -143,6 +147,13 @@ pub fn items(muted: bool, m: &MenuState, mics: &Mics) -> Vec<Item> {
         items.insert(settings, palette_menu(m));
     }
     items
+}
+
+/// Style ▸ Original / Neumorphic / Neubrutalism / Acrylic.
+fn style_menu(m: &MenuState) -> Item {
+    let selected = Style::ALL.iter().position(|&s| s == m.style).unwrap_or(0);
+    let options = Style::ALL.iter().map(|s| Opt::new(s.name(), Command::Style { name: Some(s.key().into()) })).collect();
+    choice(format!("Style: {}", m.style.name()), "preferences-desktop-appearance-symbolic", Some(selected), options)
 }
 
 /// Colours ▸ Qt theme / GTK theme / App's own.
@@ -274,6 +285,7 @@ mod tests {
             mic_missing: false,
             speak: SpeakMode::Voice,
             palette: PaletteSource::Qt,
+            style: Style::Original,
             language: "en",
             voice: "en_GB-alan-medium".into(),
             fetching: None,
@@ -310,6 +322,17 @@ mod tests {
         let Item::Choice { label, options, .. } = &all[at - 1] else { panic!("no Colours menu") };
         assert_eq!(label, "Colours: Qt theme");
         assert_eq!(options[1].cmd, Some(Command::Palette { source: Some("gtk".into()) }));
+    }
+
+    #[test]
+    fn style_sits_above_colours_and_settings() {
+        let all = items(false, &state(), &Mics::default());
+        let at = all.iter().position(|i| matches!(i, Item::Action { cmd: Command::Settings, .. })).unwrap();
+        let above = if cfg!(target_os = "linux") { 2 } else { 1 };
+        let Item::Choice { label, options, .. } = &all[at - above] else { panic!("no Style menu") };
+        assert_eq!(label, "Style: Original");
+        assert_eq!(options.len(), 4);
+        assert_eq!(options[2].cmd, Some(Command::Style { name: Some("neubrutalism".into()) }));
     }
 
     #[test]

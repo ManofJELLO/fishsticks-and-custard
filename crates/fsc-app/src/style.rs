@@ -39,6 +39,18 @@ impl Rgb {
         0.2126 * self.0 + 0.7152 * self.1 + 0.0722 * self.2
     }
 
+    /// `amount` of `self` over `other`: 1 is all `self`, 0 all `other`.
+    pub fn mix(self, other: Rgb, amount: f64) -> Rgb {
+        let m = |a: f64, b: f64| a * amount + b * (1.0 - amount);
+        Rgb(m(self.0, other.0), m(self.1, other.1), m(self.2, other.2))
+    }
+
+    /// Toward white (positive `amount`) or black (negative), as
+    /// HyprCustard's styles shade a background.
+    pub fn shade(self, amount: f64) -> Rgb {
+        if amount >= 0.0 { Rgb(1.0, 1.0, 1.0).mix(self, amount) } else { Rgb(0.0, 0.0, 0.0).mix(self, -amount) }
+    }
+
     /// `#rrggbb`.
     pub fn hex(self) -> String {
         let [r, g, b] = self.bytes();

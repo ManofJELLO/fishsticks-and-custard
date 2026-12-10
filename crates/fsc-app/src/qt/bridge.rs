@@ -84,6 +84,12 @@ pub mod qobject {
         #[qproperty(QColor, accent_text, cxx_name = "accentText")]
         #[qproperty(QColor, error)]
         #[qproperty(QString, font_family, cxx_name = "fontFamily")]
+        /// How the popup's shapes are drawn (`[ui] style`), and acrylic's
+        /// frost (`[ui] opacity`).
+        #[qproperty(QString, style)]
+        #[qproperty(f64, frost)]
+        /// Room at the panel's right and bottom for neubrutalism's shadow.
+        #[qproperty(i32, panel_shadow, cxx_name = "panelShadow")]
         #[qproperty(QString, surface)]
         #[qproperty(i32, popup_width, cxx_name = "popupWidth")]
         #[qproperty(i32, max_height, cxx_name = "maxHeight")]
@@ -305,6 +311,9 @@ pub struct BackendRust {
     accent_text: QColor,
     error: QColor,
     font_family: QString,
+    style: QString,
+    frost: f64,
+    panel_shadow: i32,
     surface: QString,
     popup_width: i32,
     max_height: i32,
@@ -517,6 +526,10 @@ impl qobject::Backend {
         self.as_mut().set_accent(qcolor(p.accent));
         self.as_mut().set_accent_text(qcolor(p.on_accent()));
         self.as_mut().set_error(qcolor(p.error));
+        let Some((style, look)) = self.as_ref().rust().ctl.as_ref().map(|c| (c.style(), c.panel_look())) else { return };
+        self.as_mut().set_style(QString::from(style.key()));
+        self.as_mut().set_frost(look.frost);
+        self.as_mut().set_panel_shadow(look.shadow() as i32);
         // The panel is drawn when QML lays it out (`paintPanel`), which a
         // colour change doesn't cause.
         self.as_mut().repaint(&QString::from("panel"));
@@ -618,7 +631,7 @@ impl qobject::Backend {
         let Some(ctl) = this.rust().ctl.as_ref() else { return };
         let dark = ctl.palette().mode == ThemeMode::Dark;
         // SAFETY: QML passes its own window object, alive for this call.
-        unsafe { qobject::float_window(window, activate, ctl.cfg.ui.glass, dark, panel::RADIUS) };
+        unsafe { qobject::float_window(window, activate, ctl.glass(), dark, ctl.panel_look().radius()) };
     }
 
     /// # Safety
