@@ -12,7 +12,7 @@ import dev.fsc.app
 //  - red (Linux's original look): the same, a red line in a red glow, FSC's
 //    red (style.rs NOTHING_RED) whatever the accent;
 //  - neubrutalism: a thick accent block with a hard ink shadow;
-//  - neumorphic: a softly lit accent line.
+//  - neumorphic: an accent line in a soft accent glow.
 // The field places it and sets its height; it only blinks, and never
 // shifts the text or anything else.
 Item {
@@ -133,13 +133,10 @@ Item {
         radius: caret.brutal ? 0 : 1
         // In acrylic a plain bright line: white on dark, the text's colour on
         // light. Red's is a lighter red than its glow, so it reads as the core.
+        // Neumorphic's and neubrutalism's are the accent itself (Qt's, or the
+        // desktop's): lightened, as HyprCustard's is, a pale accent read as
+        // white.
         color: caret.acrylic ? (Look.dark ? "white" : Look.fg)
                : caret.red ? Qt.lighter(caret.nothingRed, 1.25) : Backend.accent
-        gradient: caret.glows || caret.brutal ? null : coreLit
-        Gradient {
-            id: coreLit
-            GradientStop { position: 0; color: Qt.lighter(Backend.accent, 1.35) }
-            GradientStop { position: 1; color: Backend.accent }
-        }
     }
 }
