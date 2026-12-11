@@ -41,7 +41,8 @@ if (-not $phontab) { throw "no espeak-ng-data in espeak-ng.msi" }
 Copy-Item -Recurse $phontab.Directory.FullName "$app\espeak-ng-data"
 
 # Qt's libraries, plugins and the QML modules the popup imports.
-windeployqt --release --qmldir "$root\crates\fsc-app\qml" --no-translations --no-system-d3d-compiler "$app\fscd.exe"
+# --no-compiler-runtime: not Microsoft's runtime installer; its DLLs go in below.
+windeployqt --release --qmldir "$root\crates\fsc-app\qml" --no-translations --no-system-d3d-compiler --no-compiler-runtime "$app\fscd.exe"
 if ($LASTEXITCODE -ne 0) { throw "windeployqt failed" }
 
 # The C++ runtime, beside the programs (no installer needed).
