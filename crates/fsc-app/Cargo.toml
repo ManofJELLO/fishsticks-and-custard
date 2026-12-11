@@ -38,6 +38,15 @@ global-hotkey = "=0.11.0"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# The log (standard error into a pipe); the same version fsc-core uses.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = [
+  "Win32_Foundation",
+  "Win32_System_Console",
+  "Win32_System_Pipes",
+  "Win32_System_Threading",
+] }
+
 [build-dependencies]
 # link_qt_object_files is what makes a Cargo-only build (no CMake) link a
 # QML module correctly.

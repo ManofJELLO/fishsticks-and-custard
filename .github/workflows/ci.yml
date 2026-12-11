@@ -1,6 +1,7 @@
-# Build and test on macOS (Apple Silicon) and Windows. Linux is built and
-# packaged by package.yml for each tag; these two have no package yet, so
-# this is where they're first compiled. Nothing here is published.
+# Build and test on macOS (Apple Silicon) and Windows, and build each one's
+# app (kept 14 days as a run artifact). Linux is built and packaged by
+# package.yml for each tag. Nothing here is published: macos-app.yml and
+# windows-app.yml put the apps on a tag's release.
 
 name: ci
 
@@ -128,6 +129,19 @@ jobs:
           LIBCLANG_PATH: C:\Program Files\LLVM\bin
           CMAKE_GENERATOR: Ninja
         run: cargo test --release --workspace --locked
+
+      # The app folder, zipped, after it has started and drawn its popup.
+      - name: App
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"' | Select-Object -First 1).Matches.Groups[1].Value
+          packaging/windows/build-zip.ps1 "$version-ci" "$env:RUNNER_TEMP\app"
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: FishsticksAndCustard-windows
+          path: ${{ runner.temp }}/app/FishsticksAndCustard-*.zip*
+          retention-days: 14
 
       # A test program that can't start (STATUS_DLL_NOT_FOUND): name its DLLs.
       - name: DLLs the test programs need

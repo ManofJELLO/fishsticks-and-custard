@@ -758,9 +758,10 @@ impl Default for UiConfig {
 
 impl UiConfig {
     /// The popup is placed by `anchor` and the margins: a layer popup on
-    /// Linux, and the popup on macOS. (Elsewhere the desktop places it.)
+    /// Linux, and the popup on macOS and Windows. (Elsewhere the desktop
+    /// places it.)
     pub fn placed(&self) -> bool {
-        if cfg!(target_os = "macos") {
+        if cfg!(any(target_os = "macos", windows)) {
             self.surface != Surface::Headless
         } else {
             cfg!(target_os = "linux") && self.surface == Surface::Layer

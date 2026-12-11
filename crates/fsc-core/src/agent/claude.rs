@@ -360,8 +360,9 @@ impl Conn for ClaudeConn {
 }
 
 fn start(cfg: &ClaudeConfig, screen: Option<&super::ScreenServer>, home: &Path, prompt: &str) -> Result<ClaudeConn, String> {
-    let mut cmd = tokio::process::Command::new(&cfg.bin);
+    let mut cmd = tokio::process::Command::new(crate::spawn::program(&cfg.bin));
     crate::own_env::restore(cmd.as_std_mut());
+    crate::spawn::no_window(cmd.as_std_mut());
     cmd.args([
         "-p",
         "--input-format",

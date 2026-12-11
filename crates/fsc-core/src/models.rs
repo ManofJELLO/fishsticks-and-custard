@@ -34,9 +34,12 @@ impl ModelFile {
     }
 }
 
+/// The local data folder: on Windows `%LOCALAPPDATA%`, so ~900 MB of models
+/// don't travel with a roaming profile. (On Linux and macOS it's the same
+/// folder as `data_dir`.)
 pub fn models_dir() -> PathBuf {
     directories::BaseDirs::new()
-        .map(|d| d.data_dir().join("fsc").join("models"))
+        .map(|d| d.data_local_dir().join("fsc").join("models"))
         .unwrap_or_else(|| PathBuf::from(".fsc-models"))
 }
 

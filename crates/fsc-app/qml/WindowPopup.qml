@@ -2,9 +2,10 @@
 // class dev.fsc.FishsticksAndCustard) float, place and decorate it. Also
 // the root in headless mode, where it's never shown.
 //
-// On macOS it places itself where [ui] anchor and the margins say (the
-// tray's Position menu), and floats like a launcher: on every Space and over
-// full-screen apps.
+// On macOS and Windows it places itself where [ui] anchor and the margins
+// say (the tray's Position menu). On macOS it floats like a launcher: on
+// every Space and over full-screen apps. On Windows it stays on top, with
+// no taskbar button (the tray icon is its button).
 import QtQuick
 import QtQuick.Window
 import dev.fsc.app
@@ -13,7 +14,7 @@ Window {
     id: win
 
     title: "Fishsticks & Custard"
-    flags: Qt.Window | Qt.FramelessWindowHint
+    flags: win.windows ? (Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint) : (Qt.Window | Qt.FramelessWindowHint)
     color: "transparent"
     visible: false
     width: Backend.popupWidth
@@ -27,6 +28,9 @@ Window {
     maximumHeight: popup.implicitHeight
 
     readonly property bool mac: Qt.platform.os === "osx" || Qt.platform.os === "macos"
+    readonly property bool windows: Qt.platform.os === "windows"
+    // It sits where [ui] anchor says, rather than where the desktop puts it.
+    readonly property bool placesItself: win.mac || win.windows
 
     Popup {
         id: popup
@@ -53,7 +57,7 @@ Window {
     }
     onHeightChanged: {
         // Pinned to the bottom, it grows upward; and it stays on screen.
-        if (win.mac && win.visible) Backend.placeWindow(win, false)
+        if (win.placesItself && win.visible) Backend.placeWindow(win, false)
         win.restyleSoon()
     }
     onActiveChanged: win.restyleSoon()
@@ -68,9 +72,9 @@ Window {
     Connections {
         target: Backend
         function onShowPopup(focus) {
+            // Placed as it opens: once up, only a new Position moves it.
+            if (win.placesItself && !win.visible) Backend.placeWindow(win, true)
             if (win.mac) {
-                // Placed as it opens: once up, only a new Position moves it.
-                if (!win.visible) Backend.placeWindow(win, true)
                 Backend.floatWindow(win, focus)
                 win.restyleSoon()
             }
@@ -84,7 +88,7 @@ Window {
         function onHidePopup() { win.visible = false }
         // You picked a Position: move there now.
         function onPlacementChanged() {
-            if (win.mac && win.visible) Backend.placeWindow(win, true)
+            if (win.placesItself && win.visible) Backend.placeWindow(win, true)
         }
         function onBgChanged() { win.restyleSoon() }
         function onStyleChanged() { win.restyleSoon() }

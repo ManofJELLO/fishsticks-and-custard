@@ -1,0 +1,100 @@
+# The Windows app: for each tag, build the app folder (fscd.exe, fsc.exe and
+# everything they need), check it starts and draws its popup, and attach the
+# zip to the tag's GitHub release. Setup as in ci.yml's windows job.
+name: windows-app
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to (re)build, e.g. v0.16.4"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  QT_VERSION: "6.8.3"
+
+jobs:
+  app:
+    # Visual Studio 2022: under 2026, whisper.cpp's shader tool finds no
+    # compiler and espeak-ng's headers fail its preprocessor.
+    runs-on: windows-2022
+    env:
+      # whisper.cpp's nested shader-tool build passes Windows' 260-character
+      # path limit under the checkout's target/.
+      CARGO_TARGET_DIR: C:\t
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Check tag matches the version
+        id: version
+        shell: pwsh
+        run: |
+          $tag = "${{ github.event.inputs.tag || github.ref_name }}"
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"' | Select-Object -First 1).Matches.Groups[1].Value
+          Write-Output "tag=$tag version=$version"
+          if ($tag -ne "v$version") { Write-Output "::error::tag $tag isn't v$version (Cargo.toml)"; exit 1 }
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Rust (stable)
+        run: rustup update stable && rustup default stable && rustc --version
+
+      - name: Qt
+        uses: jurplel/install-qt-action@v4.5.0
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: win64_msvc2022_64
+          cache: true
+
+      - name: Vulkan SDK
+        uses: jakoch/install-vulkan-sdk-action@v1.8.1
+        with:
+          install_runtime: true
+          cache: true
+
+      - name: Vulkan runtime on PATH
+        shell: pwsh
+        run: |
+          $dll = Get-ChildItem C:\VulkanSDK -Recurse -Filter vulkan-1.dll | Where-Object { $_.FullName -match 'x64' } | Select-Object -First 1
+          if (-not $dll) { $dll = Get-ChildItem C:\VulkanSDK -Recurse -Filter vulkan-1.dll | Select-Object -First 1 }
+          $dll.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: MSVC developer shell
+        uses: ilammy/msvc-dev-cmd@v1.13.0
+      - name: Ninja
+        run: choco install ninja -y --no-progress
+
+      - name: Build
+        # PowerShell, not Git Bash: there Git's own `link` (coreutils)
+        # comes before MSVC's link.exe on PATH.
+        shell: pwsh
+        env:
+          LIBCLANG_PATH: C:\Program Files\LLVM\bin
+          CMAKE_GENERATOR: Ninja
+        run: cargo build --release --workspace --locked
+
+      - name: App
+        shell: pwsh
+        run: packaging/windows/build-zip.ps1 "${{ steps.version.outputs.version }}" "$env:RUNNER_TEMP\app"
+
+      - name: Publish to the tag's release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          gh release view -R $env:GITHUB_REPOSITORY $env:TAG *> $null
+          if ($LASTEXITCODE -ne 0) {
+            $pre = if ($env:TAG -match '-') { "--prerelease" } else { $null }
+            gh release create -R $env:GITHUB_REPOSITORY $env:TAG $pre --verify-tag --latest=false --title $env:TAG --notes "macOS: brew install --cask ManofJELLO/tap/fishsticks-and-custard. Windows (preview): unzip FishsticksAndCustard-*-windows-x64.zip anywhere and run fscd.exe."
+          }
+          $files = Get-ChildItem "$env:RUNNER_TEMP\app" -Filter "FishsticksAndCustard-*-windows-x64.zip*" | ForEach-Object { $_.FullName }
+          gh release upload -R $env:GITHUB_REPOSITORY $env:TAG @files --clobber

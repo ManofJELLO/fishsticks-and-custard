@@ -53,6 +53,8 @@ a small popup and, if you spoke, reads the reply aloud.
   The tray icon needs a tray: KDE, COSMIC and Sway have one, Hyprland and niri need a
   bar with one (such as Waybar's `tray` module), and GNOME needs the AppIndicator
   extension. It works without one too.
+- **Or Windows 10 or 11** (64-bit), as a preview: see [Windows](#windows-preview).
+  Speech recognition runs on the graphics card through its normal driver.
 - **An account with one of the agents** (see [Choosing an agent](#choosing-an-agent)).
   Claude Code is the default. OpenCode needs no account at all.
 - **For voice:** a microphone, and speakers or headphones. Typing works without either.
@@ -94,6 +96,40 @@ a small popup and, if you spoke, reads the reply aloud.
 
 The app isn't signed with an Apple developer ID, so after an update macOS may ask for
 microphone access again.
+
+### Windows (preview)
+
+New and not yet tried on a real PC. Each build is started on a Windows test machine and
+checked to draw its popup, but voice, the tray icon and the agents haven't been tested yet.
+Showing it your screen (Alt+S) is Linux-only for now.
+
+1. **Download** `FishsticksAndCustard-<version>-windows-x64.zip` from the
+   [latest release](https://github.com/ManofJELLO/fishsticks-and-custard/releases) and
+   unzip it to a folder you'll keep, such as one in your user folder.
+
+2. **Install an agent and sign in.** For Claude, install the
+   [Claude Code](https://claude.com/claude-code) CLI and run `claude` once to sign in. For
+   the others, see [Choosing an agent](#choosing-an-agent).
+
+3. **Download the speech models** (about 900 MB), then check them. In PowerShell, in the
+   unzipped folder:
+
+   ```powershell
+   .\fsc.exe fetch-models
+   .\fscd.exe --self-test 2>&1 | Out-Host
+   ```
+
+   The self-test speaks a sentence out loud and transcribes it back, so turn your
+   volume up.
+
+4. **Start it** by opening `fscd.exe`. A police box appears in the tray; Windows may tuck
+   it under the **^** arrow, so drag it onto the taskbar to keep it in sight. Press
+   **Alt+A** to type, or hold **Alt+Shift+A** to talk. If it can't hear you, turn on
+   **Let desktop apps access your microphone** in Settings › Privacy & security ›
+   Microphone.
+
+5. **To start it when you sign in,** press Win+R, type `shell:startup`, and put a
+   shortcut to `fscd.exe` in the folder that opens.
 
 ### Arch Linux
 
@@ -626,14 +662,14 @@ list to be asked again, or add one to `deny` to refuse it every time.
 
 ### Where things are kept
 
-| | Linux | macOS |
-|---|---|---|
-| Settings | `~/.config/fsc/config.toml` | `~/Library/Application Support/fsc/config.toml` |
-| The assistant's home (memory, persona, workspace) | `~/.local/share/fsc/home` | `~/Library/Application Support/fsc/home` |
-| Saved conversations, if you save them | `~/.local/share/fsc/conversations` | `~/Library/Application Support/fsc/conversations` |
-| Memory, persona and saved conversations, if you set `memory_path` | that folder | that folder |
-| Speech models | `~/.local/share/fsc/models` | `~/Library/Application Support/fsc/models` |
-| Log | `~/.local/state/fsc/fscd.log` | `~/Library/Application Support/fsc/state/fscd.log` |
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| Settings | `~/.config/fsc/config.toml` | `~/Library/Application Support/fsc/config.toml` | `%APPDATA%\fsc\config.toml` |
+| The assistant's home (memory, persona, workspace) | `~/.local/share/fsc/home` | `~/Library/Application Support/fsc/home` | `%APPDATA%\fsc\home` |
+| Saved conversations, if you save them | `~/.local/share/fsc/conversations` | `~/Library/Application Support/fsc/conversations` | `%APPDATA%\fsc\conversations` |
+| Memory, persona and saved conversations, if you set `memory_path` | that folder | that folder | that folder |
+| Speech models | `~/.local/share/fsc/models` | `~/Library/Application Support/fsc/models` | `%LOCALAPPDATA%\fsc\models` |
+| Log | `~/.local/state/fsc/fscd.log` | `~/Library/Application Support/fsc/state/fscd.log` | `%LOCALAPPDATA%\fsc\state\fscd.log` |
 
 ## Troubleshooting
 
@@ -675,6 +711,11 @@ the assistant with `fsc quit`, then `fscd`. To uninstall, first run
 `fsc setup-keys --remove` and `fsc autostart off`, then
 `sudo pacman -Rns fishsticks-and-custard`. Your settings and data stay in
 `~/.config/fsc` and `~/.local/share/fsc`. Delete those folders to remove them too.
+
+**Windows:** quit it from the tray icon, replace the folder with the new zip's, and open
+`fscd.exe` again. To uninstall, quit it, delete the folder (and its shortcut in
+`shell:startup`, if you made one), then `%APPDATA%\fsc` and `%LOCALAPPDATA%\fsc` to remove
+your settings, memory, models and log as well.
 
 **Nix:** update with `nix profile upgrade fishsticks-and-custard` (or update your flake
 input), then restart it the same way. To uninstall, run `fsc setup-keys --remove` and

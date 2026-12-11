@@ -6,6 +6,11 @@
 //! over one async channel, which `qt::bridge` hands to the `controller` on
 //! the Qt thread.
 
+// A tray app, not a console program: started from Explorer or at sign-in,
+// Windows opens no console window for it (and closing one won't kill it).
+// Its messages go to the log. Debug builds keep the console.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod controller;
 mod draw;
 mod history;

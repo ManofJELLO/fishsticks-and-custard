@@ -102,7 +102,8 @@ async fn run(
     timeout: Duration,
 ) -> Result<Option<Vec<u8>>> {
     use tokio::io::AsyncWriteExt;
-    let mut cmd = tokio::process::Command::new(program);
+    let mut cmd = tokio::process::Command::new(fsc_core::spawn::program(program));
+    fsc_core::spawn::no_window(cmd.as_std_mut());
     cmd.args(args)
         .stdin(if input.is_some() {
             std::process::Stdio::piped()
@@ -402,10 +403,9 @@ fn quick(program: &str, args: &[&str]) -> Option<Vec<u8>> {
     );
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let out = std::process::Command::new(&program)
-            .args(&args)
-            .stdin(std::process::Stdio::null())
-            .output();
+        let mut cmd = std::process::Command::new(fsc_core::spawn::program(&program));
+        fsc_core::spawn::no_window(&mut cmd);
+        let out = cmd.args(&args).stdin(std::process::Stdio::null()).output();
         let _ = tx.send(out);
     });
     let out = rx.recv_timeout(Duration::from_millis(500)).ok()?.ok()?;
