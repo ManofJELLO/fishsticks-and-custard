@@ -237,6 +237,13 @@ impl Stt {
         self.run(state, pcm, &language, prompt)
     }
 
+    /// `transcribe` with no prompt: to check that an early spot of the wake
+    /// phrase wasn't the prompt (which has it) echoed back.
+    pub fn transcribe_unprompted(&self, pcm: &[f32]) -> Result<String> {
+        let (language, _) = self.languages();
+        self.run(&self.state, pcm, &language, "")
+    }
+
     /// The wake phrase has a (smaller) model of its own: what's said after
     /// it is heard again with the main one.
     pub fn separate_wake(&self) -> bool {

@@ -306,7 +306,7 @@ pub static LANGUAGES: [Language; 23] = [
             agree: &["no problem", "no worries", "why not"],
         },
         wake_fillers: &[
-            "hey", "hi", "hello", "hiya", "oi", "yo", "ok", "okay", "oh", "um", "umm", "uh", "uhh", "er", "erm", "ah",
+            "hey", "hay", "hi", "hello", "hiya", "oi", "yo", "ok", "okay", "oh", "um", "umm", "uh", "uhh", "er", "erm", "ah",
             "eh", "hm", "hmm", "mm", "so", "right", "alright", "well", "now", "there", "please",
         ],
         phrases: Phrases {
