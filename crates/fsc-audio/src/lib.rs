@@ -314,9 +314,11 @@ struct Heard {
     main: Option<String>,
     /// The phrase's language differs from the one spoken.
     differs: bool,
-    /// An early check heard the phrase, this finished segment's transcript
-    /// lost it, and that early audio heard again without the prompt still
-    /// has it: so it was said, and not the prompt echoed back.
+    /// Heard again without the prompt, the phrase is still there: so it was
+    /// said, and not the prompt echoed back. For a finished segment: an
+    /// early check heard the phrase and this transcript lost it. For an
+    /// early check of speech carrying on from other speech: it heard the
+    /// phrase there.
     confirmed: bool,
 }
 
@@ -418,13 +420,25 @@ impl WakeDetector {
                 // question). Hear that early audio again with no prompt, so
                 // no echo of it, by the main model (the small wake model
                 // can't spell the phrase unprompted: "Fistics and custom").
-                let confirmed = done
-                    && heard_early
-                    && found.is_none()
-                    && !differs
-                    && stt
-                        .transcribe_unprompted(&audio[..recheck_len(head, audio.len())])
-                        .is_ok_and(|t| wake::match_wake_after(&t, &phrase, head_lead, &language).is_some());
+                let heard_unprompted = |audio: &[f32], lead| {
+                    let text = stt.transcribe_unprompted(audio).unwrap_or_default();
+                    let hit = wake::match_wake_after(&text, &phrase, lead, &language);
+                    if std::env::var_os("FSC_TRACE_WAKE").is_some() {
+                        eprintln!("TRACE unprompted lead={lead:?} {text:?} -> {hit:?}");
+                    }
+                    hit.is_some()
+                };
+                let confirmed = if done {
+                    heard_early && found.is_none() && !differs && heard_unprompted(&audio[..recheck_len(head, audio.len())], head_lead)
+                } else {
+                    // An early look into speech that carries on from other
+                    // speech (a TV, a call) heard the phrase among other
+                    // words. The prompt echoes back most there: "Hi, I'm
+                    // Fishsticks And Custard." over a video (2026-12-11).
+                    // The popup opens only if it's heard again with no prompt;
+                    // otherwise the finished segment decides, without it.
+                    found.is_some() && matches!(lead, wake::Lead::Any(_)) && (differs || heard_unprompted(&audio, lead))
+                };
                 // Woken with a command: hear it again with the main model
                 // when the phrase has a smaller one of its own, or in its
                 // own language when that's another than the phrase's (here,
@@ -506,7 +520,7 @@ impl WakeDetector {
                 self.heard_head = (job.len, job.lead);
                 self.lead = wake::Lead::Any(usize::MAX);
                 self.heard = true;
-                self.spotted = true;
+                self.spotted = job.lead == wake::Lead::Fillers || confirmed;
                 self.spot_heard = heard.clone();
             } else if wake::could_start(&heard, phrase) {
                 // Maybe mid-phrase ("hey, uh... fishsticks and"): look again later.
@@ -1172,12 +1186,16 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         if news.finishing && self.spotted {
             (self.emit)(AudioEvent::Transcribing);
         }
-        if news.dropped && std::mem::take(&mut self.spotted) {
+        if news.dropped {
             // What it took for the phrase, and the start of what it was:
             // enough to see why, without logging the conversation.
             let (early, full) = spot_heard.unwrap_or_default();
-            eprintln!("fsc: not the wake phrase after all: heard {early:?} at first, then {:?}", first_words(&full, 10));
-            (self.emit)(AudioEvent::WakeDropped);
+            if std::mem::take(&mut self.spotted) {
+                eprintln!("fsc: not the wake phrase after all: heard {early:?} at first, then {:?}", first_words(&full, 10));
+                (self.emit)(AudioEvent::WakeDropped);
+            } else {
+                eprintln!("fsc: not the wake phrase (popup kept shut): heard {early:?} at first, then {:?}", first_words(&full, 10));
+            }
         }
         let Some(hit) = hit else { return };
         if self.wake_heard(hit) {
@@ -1835,6 +1853,43 @@ mod tests {
         det.jobs.push_back(full);
         assert_eq!(det.poll(phrase, "en"), Some(("Fishsticks And Custard.".into(), question.into())));
         assert!(!det.take_news().dropped);
+    }
+
+    #[test]
+    fn a_spot_over_other_speech_opens_the_popup_only_when_heard_again() {
+        // 2026-12-11: "Hi, I'm Fishsticks And Custard." in a look carrying on
+        // from other speech; the whole segment was something else.
+        let phrase = "fishsticks and custard";
+        let lead = wake::Lead::Any(OVERLAP_LEADING_WORDS);
+        let job = |det: &WakeDetector, done: bool, heard: Heard| {
+            let (tx, rx) = mpsc::channel();
+            tx.send(heard).unwrap();
+            Job { generation: det.generation, done, lead: det.lead, heard: det.heard, len: OVERLAP + RECHECK, rx }
+        };
+        let echo = "Hi, I'm Fishsticks And Custard.";
+        for confirmed in [false, true] {
+            let mut det = WakeDetector::default();
+            det.start(vec![0.0; OVERLAP + RECHECK], OVERLAP + RECHECK, lead);
+            det.check = Check::Waiting;
+            det.jobs.push_back(job(&det, false, Heard { text: echo.into(), confirmed, ..Heard::default() }));
+            assert!(det.poll(phrase, "en").is_none());
+            assert_eq!(det.take_news().spotted, confirmed);
+            assert!(det.heard, "the finished segment still gets the last word");
+            let full = "We're still looking at the GRR and the KICK program.";
+            det.jobs.push_back(job(&det, true, Heard { text: full.into(), ..Heard::default() }));
+            assert!(det.poll(phrase, "en").is_none());
+            assert!(det.take_news().dropped);
+        }
+        // Not heard again, but the finished segment has it: woken all the same.
+        let mut det = WakeDetector::default();
+        det.start(vec![0.0; OVERLAP + RECHECK], OVERLAP + RECHECK, lead);
+        det.check = Check::Waiting;
+        det.jobs.push_back(job(&det, false, Heard { text: echo.into(), ..Heard::default() }));
+        assert!(det.poll(phrase, "en").is_none());
+        assert!(!det.take_news().spotted);
+        let full = "and so on. Fishsticks and custard, what time is it?";
+        det.jobs.push_back(job(&det, true, Heard { text: full.into(), ..Heard::default() }));
+        assert_eq!(det.poll(phrase, "en").map(|(_, rest)| rest).as_deref(), Some("what time is it?"));
     }
 
     #[test]
