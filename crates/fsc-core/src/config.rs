@@ -712,8 +712,8 @@ pub struct UiConfig {
     /// The text field's caret drawn in the style: acrylic's a bright line in
     /// a cool-to-warm glow (also macOS's in the original style, as in the
     /// system's launcher; Linux's original glows in FSC's red), neubrutalism's
-    /// an accent block with a hard shadow, neumorphic's an accent line in a
-    /// soft accent glow. Off: a thin accent line.
+    /// an accent block with a hard shadow, neumorphic's the original's glowing
+    /// line in the accent. Off: a thin accent line.
     pub caret: bool,
     pub tray_icon: TrayIcon,
     pub visualiser: Visualiser,

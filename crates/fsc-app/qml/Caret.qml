@@ -12,7 +12,8 @@ import dev.fsc.app
 //  - red (Linux's original look): the same, a red line in a red glow, FSC's
 //    red (style.rs NOTHING_RED) whatever the accent;
 //  - neubrutalism: a thick accent block with a hard ink shadow;
-//  - neumorphic: an accent line in a soft accent glow.
+//  - neumorphic: red's glowing line, in the accent (Qt's, or the desktop's)
+//    rather than FSC's red.
 // The field places it and sets its height; it only blinks, and never
 // shifts the text or anything else.
 Item {
@@ -25,8 +26,9 @@ Item {
                                   && caret.field.selectionStart === caret.field.selectionEnd
     readonly property bool acrylic: Look.caret === "acrylic"
     readonly property bool red: Look.caret === "red"
+    readonly property bool neu: Look.caret === "neu"
     // Drawn in a blurred glow.
-    readonly property bool glows: caret.acrylic || caret.red
+    readonly property bool glows: caret.acrylic || caret.red || caret.neu
     readonly property color nothingRed: "#d71921"
     readonly property bool brutal: Look.caret === "brutal"
 
@@ -90,7 +92,9 @@ Item {
             width: 6
             height: caret.height + 6
             radius: 3
-            gradient: caret.red ? ember : spectrum
+            // Neumorphic's is the accent alone.
+            color: Backend.accent
+            gradient: caret.neu ? null : caret.red ? ember : spectrum
             Spectrum { id: spectrum }
             Ember { id: ember }
         }
@@ -103,18 +107,6 @@ Item {
         blurEnabled: true
         blurMax: 20
         blur: 1
-    }
-
-    // Neumorphic's glow, the accent's, a little wider than the caret.
-    Rectangle {
-        visible: !caret.brutal && !caret.glows
-        width: 6
-        height: caret.height + 3
-        x: (caret.width - width) / 2
-        y: -1.5
-        radius: width / 2
-        opacity: 0.18
-        color: Backend.accent
     }
 
     // Neubrutalism's hard shadow, down and to the right.
@@ -134,8 +126,8 @@ Item {
         // In acrylic a plain bright line: white on dark, the text's colour on
         // light. Red's is a lighter red than its glow, so it reads as the core.
         // Neumorphic's and neubrutalism's are the accent itself (Qt's, or the
-        // desktop's): lightened, as HyprCustard's is, a pale accent read as
-        // white.
+        // desktop's), not a lighter core as red's: lightened, a pale accent
+        // read as white.
         color: caret.acrylic ? (Look.dark ? "white" : Look.fg)
                : caret.red ? Qt.lighter(caret.nothingRed, 1.25) : Backend.accent
     }
