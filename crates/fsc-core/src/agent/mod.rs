@@ -51,6 +51,9 @@ pub enum AgentEvent {
     Permission(PermissionAsk),
     /// The agent withdrew a permission question.
     PermissionClosed { id: String },
+    /// The agent began a turn by itself, not for a prompt: e.g. Claude
+    /// reporting on a background task it started in an earlier reply.
+    TurnStarted,
     /// The turn finished.
     TurnDone { ok: bool, interrupted: bool, error: Option<String> },
     /// The agent process went away. It is restarted on the next prompt.
@@ -292,6 +295,8 @@ static LANGUAGE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 pub(crate) enum Event {
     /// The session is up.
     Ready { session_id: String, model: String },
+    /// The agent is starting a reply (it may do so unprompted).
+    TurnStart,
     /// A new block of reply text starts (kept apart from the one before).
     TextStart,
     Text(String),
@@ -721,7 +726,11 @@ impl<B: Backend, F: Fn(AgentEvent)> Session<B, F> {
                     return;
                 }
                 self.deny_pending().await;
-                if self.turn.active && self.interrupt().await {
+                if !self.turn.active {
+                    // Nothing is running, yet the app thinks a reply is: say
+                    // it has ended, so a stop always frees the app.
+                    (self.emit)(AgentEvent::TurnDone { ok: true, interrupted: true, error: None });
+                } else if self.interrupt().await {
                     self.turn.interrupted = true;
                 }
             }
@@ -947,6 +956,16 @@ where
 fn on_event<F: Fn(AgentEvent)>(event: Event, turn: &mut Turn, emit: &F) -> After {
     match event {
         Event::Ready { session_id, model } => emit(AgentEvent::Ready { session_id, model }),
+        // A reply nobody asked for: Claude does this when a background task
+        // it started finishes. Track it like any turn so its end is seen.
+        Event::TurnStart if !turn.active => {
+            *turn = Turn { active: true, ..Default::default() };
+            emit(AgentEvent::TurnStarted);
+        }
+        Event::TurnStart => {}
+        // Output outside any turn (the end of one already ended): showing it
+        // would leave the app waiting for an end that won't come.
+        Event::TextStart | Event::Text(_) | Event::ToolUse { .. } if !turn.active => {}
         // Keep separate text blocks on separate lines.
         Event::TextStart if turn.internal => {
             if !turn.buf.is_empty() {
@@ -1286,6 +1305,8 @@ mod tests {
                         };
                         Event::Permission { ask, auto: kind == "auto" }
                     }
+                    "begin" => Event::TurnStart,
+                    "tool" => Event::ToolUse { name: arg.into() },
                     "end" => Event::TurnEnd { ok: true, error: None },
                     "fail" => Event::TurnEnd { ok: false, error: Some(arg.into()) },
                     _ => return Vec::new(),
@@ -1397,6 +1418,44 @@ mod tests {
         h.fake.say("end");
         assert!(matches!(h.next().await, AgentEvent::TurnDone { ok: true, interrupted: false, .. }));
         assert_eq!(h.fake.log(), ["start false", "prompt hello", "answer p1 Once"]);
+    }
+
+    /// Claude replies on its own when a background task it started ends
+    /// (2026-12-11: that reply's end was ignored and the app stayed busy).
+    #[tokio::test]
+    async fn a_turn_the_agent_starts_itself() {
+        let mut h = Harness::new("unprompted");
+        h.send(Req::Ask("copy the file".into()));
+        h.settle().await;
+        h.fake.say("begin");
+        h.fake.say("text:copying in the background");
+        assert!(matches!(h.next().await, AgentEvent::TextDelta(_)));
+        h.fake.say("end");
+        assert!(matches!(h.next().await, AgentEvent::TurnDone { ok: true, .. }));
+
+        // Output from no turn at all isn't shown.
+        h.fake.say("text:stray");
+        h.fake.say("tool:Bash");
+        // The task ends: the agent replies unprompted, and that turn's end is seen.
+        h.fake.say("begin");
+        assert!(matches!(h.next().await, AgentEvent::TurnStarted));
+        h.fake.say("tool:Bash");
+        assert!(matches!(h.next().await, AgentEvent::ToolUse { name } if name == "Bash"));
+        h.fake.say("begin");
+        h.fake.say("text:done");
+        assert!(matches!(h.next().await, AgentEvent::TextDelta(t) if t == "done"));
+        h.fake.say("end");
+        assert!(matches!(h.next().await, AgentEvent::TurnDone { ok: true, interrupted: false, .. }));
+    }
+
+    #[tokio::test]
+    async fn a_stop_with_nothing_running_still_ends_the_turn() {
+        let mut h = Harness::new("stop-idle");
+        h.send(Req::Interrupt);
+        assert!(matches!(h.next().await, AgentEvent::TurnDone { ok: true, interrupted: true, .. }));
+        h.settle().await;
+        // Nothing was sent to the agent.
+        assert_eq!(h.fake.log(), ["start false"]);
     }
 
     #[tokio::test]

@@ -120,6 +120,8 @@ struct Exchange {
     /// text is shown at most once per pass of the event loop rather than on
     /// every chunk, since each change lays out the whole reply again.
     stale: bool,
+    /// The agent started it by itself: no question goes with it.
+    unprompted: bool,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -629,6 +631,7 @@ impl Controller {
                     self.restore_meta();
                 }
             }
+            AgentEvent::TurnStarted => self.unprompted_turn(),
             AgentEvent::TextDelta(t) => {
                 if self.st.claude != Phase::Responding {
                     self.set_claude(Phase::Responding);
@@ -678,14 +681,14 @@ impl Controller {
                 }
                 if let Some(cur) = &cur {
                     let note = if interrupted { Some("(stopped)".to_string()) } else { error.as_ref().map(|e| format!("! {e}")) };
-                    self.record_answer(&cur.text, note);
+                    self.record_answer(&cur.text, note, cur.unprompted);
                     self.history.update(cur.reply, |b| b.finished = true);
                     if cur.text.trim().is_empty() {
                         self.history.set_visible(cur.reply, false);
                     }
                     if interrupted {
                         self.history.append_to_group(cur.group, Kind::Note, "— STOPPED");
-                    } else if ok && cur.text.trim().is_empty() {
+                    } else if ok && cur.text.trim().is_empty() && !cur.unprompted {
                         // Some agents end a turn silently, e.g. after a refusal.
                         self.history.append_to_group(cur.group, Kind::Note, "— NO REPLY");
                     }
@@ -984,6 +987,24 @@ impl Controller {
 
     // --- actions ----------------------------------------------------------
 
+    /// The agent began a reply by itself (Claude reporting on a background
+    /// task it started): show it like any other, with no question above it.
+    fn unprompted_turn(&mut self) {
+        if self.st.current.is_some() {
+            return;
+        }
+        let group = self.history.new_group();
+        let reply = self.history.push(group, Kind::Reply, "");
+        self.history.set_visible(reply, false);
+        self.history.trim(MAX_EXCHANGES);
+        self.effects.push(Effect::HistoryShown(true));
+        let st = &mut self.st;
+        st.current = Some(Exchange { group, reply, text: String::new(), last_tool: None, stale: false, unprompted: true });
+        st.sentences.clear();
+        self.set_claude(Phase::Thinking);
+        self.scroll_to_end(false);
+    }
+
     /// Send a prompt. `voice`: it came from speech, so speak the reply.
     fn ask(&mut self, text: &str, voice: bool) -> bool {
         let text = text.trim();
@@ -1021,7 +1042,7 @@ impl Controller {
         self.effects.push(Effect::HistoryShown(true));
 
         let st = &mut self.st;
-        st.current = Some(Exchange { group, reply, text: String::new(), last_tool: None, stale: false });
+        st.current = Some(Exchange { group, reply, text: String::new(), last_tool: None, stale: false, unprompted: false });
         st.voice_turn = voice;
         st.sentences.clear();
         self.set_claude(Phase::Thinking);
@@ -1215,14 +1236,25 @@ impl Controller {
     }
 
     /// The reply to the last recorded question has ended: save the file.
-    fn record_answer(&mut self, text: &str, note: Option<String>) {
+    /// `more`: the agent added it unprompted, after that reply.
+    fn record_answer(&mut self, text: &str, note: Option<String>, more: bool) {
         let Some(conv) = self.st.saved.as_mut() else { return };
         let Some(last) = conv.exchanges.last_mut() else { return };
-        last.answer = match note {
+        let answer = match note {
             Some(note) if text.trim().is_empty() => note,
             Some(note) => format!("{}\n\n{note}", text.trim()),
             None => text.trim().to_string(),
         };
+        if !more {
+            last.answer = answer;
+        } else if answer.is_empty() {
+            return;
+        } else {
+            if !last.answer.is_empty() {
+                last.answer.push_str("\n\n");
+            }
+            last.answer.push_str(&answer);
+        }
         let dir = fsc_core::conversations::dir(&self.cfg);
         if let Err(e) = fsc_core::conversations::save(&dir, conv, self.cfg.history.keep) {
             eprintln!("fsc: could not save the conversation in {}: {e}", dir.display());
@@ -2038,6 +2070,12 @@ impl Controller {
     pub fn new_conversation(&mut self) {
         self.cancel_listen();
         self.stop_speaking();
+        // A reply under way belongs to the conversation being left. The stop
+        // is answered with the turn's end even if the agent has lost track
+        // of it, so a new question is always taken.
+        if self.st.claude.busy() {
+            self.claude.interrupt();
+        }
         self.end_session(false);
         self.history.clear();
         self.effects.push(Effect::HistoryShown(false));

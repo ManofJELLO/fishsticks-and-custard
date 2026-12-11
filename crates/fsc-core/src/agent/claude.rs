@@ -481,6 +481,9 @@ fn parse_line(line: &str, pending: &mut Vec<Pending>) -> (Option<Event>, Option<
             }
             let ev = &v["event"];
             match ev["type"].as_str() {
+                // Each model call of a turn starts one; the first of an
+                // unprompted turn is how one is noticed.
+                Some("message_start") => Event::TurnStart,
                 Some("content_block_start") => {
                     let block = &ev["content_block"];
                     match block["type"].as_str() {
@@ -715,6 +718,8 @@ mod tests {
 
         let (e, _) = parse(json!({"type": "system", "subtype": "init", "session_id": "s", "model": "claude-x"}));
         assert!(matches!(e, Some(Event::Ready { model, .. }) if model == "claude-x"));
+        let (e, _) = parse(json!({"type": "stream_event", "parent_tool_use_id": null, "event": {"type": "message_start"}}));
+        assert!(matches!(e, Some(Event::TurnStart)));
         let (e, _) = parse(json!({"type": "stream_event", "parent_tool_use_id": null,
             "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "hi"}}}));
         assert!(matches!(e, Some(Event::Text(t)) if t == "hi"));
@@ -811,5 +816,48 @@ mod real {
         let _ = std::fs::remove_dir_all(&home);
         assert_eq!(done, (true, None));
         assert!(text.to_lowercase().contains("pong"), "{text:?}");
+    }
+
+    /// Claude replies again by itself when a background command ends; that
+    /// turn must be seen to start and end (2026-12-11: the app stayed busy).
+    #[tokio::test]
+    #[ignore]
+    async fn real_claude_unprompted_turn() {
+        let home = std::env::temp_dir().join(format!("fsc-real-claude-bg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let cfg = crate::config::Config {
+            claude: ClaudeConfig { model: "haiku".into(), ..Default::default() },
+            agent: crate::config::AgentConfig { memory: Some(false), ..Default::default() },
+            ..Default::default()
+        };
+        let agent = AgentHandle::spawn(&cfg, home.clone(), move |e| {
+            let _ = tx.send(e);
+        });
+        agent.ask(
+            "Use the Bash tool with run_in_background set to true to run `sleep 5; echo finished`. \
+             Don't wait for it: reply with just the word started. When it has finished, reply with just the word done.",
+        );
+        let mut seen = Vec::new();
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(120), async {
+            while let Some(e) = rx.recv().await {
+                match e {
+                    AgentEvent::Permission(ask) => agent.answer(&ask.id, crate::permission::Answer::Once),
+                    AgentEvent::TurnStarted => seen.push("started".to_string()),
+                    AgentEvent::TurnDone { ok, .. } => {
+                        seen.push(format!("done {ok}"));
+                        if seen.iter().any(|s| s == "started") {
+                            return;
+                        }
+                    }
+                    AgentEvent::Exited { reason } => return seen.push(reason),
+                    _ => {}
+                }
+            }
+        })
+        .await;
+        agent.end(false);
+        let _ = std::fs::remove_dir_all(&home);
+        assert_eq!(seen, ["done true", "started", "done true"]);
     }
 }
