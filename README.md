@@ -356,6 +356,7 @@ full list.
 | `fsc language [code]` / `fsc voice [name]` | Lists the languages or voices, or switches. |
 | `fsc memory` / `fsc forget` | Shows what it remembers, or deletes it. |
 | `fsc style [name]` | Shows the popup's style, or switches to `original`, `neumorphic`, `neubrutalism` or `acrylic`. |
+| `fsc position [anchor]` | macOS, and `surface = "layer"` on Linux: shows where the popup sits, or moves it to `top`, `top-left`, `center`, `bottom-right`, and so on. |
 | `fsc palette [qt\|gtk\|app]` | Linux: shows where the popup's colours come from, or switches. |
 | `fsc history [n] [--open]` | Lists saved conversations, or prints one; `--open` shows them in the popup. |
 | `fsc settings` | Opens your settings. |
@@ -577,7 +578,7 @@ Some settings you might want to change:
 
 | Setting | What it does |
 |---|---|
-| `[ui] surface` | `"window"` (default) is a normal floating window. `"layer"` pins the popup to a screen edge or corner (`anchor`, `margin`); not on GNOME, where it stays a window. `"headless"` shows no popup: you talk to it, and questions and typed replies arrive as notifications. |
+| `[ui] surface` | `"window"` (default) is a normal floating window. `"layer"` pins the popup to a screen edge or corner (`anchor`, `margin`, `margin_x`; also **Position** in the tray menu, or `fsc position`); not on GNOME, where it stays a window. On macOS the popup always sits where `anchor` and the margins say (by default centred at the top, 120 px below the menu bar). `"headless"` shows no popup: you talk to it, and questions and typed replies arrive as notifications. |
 | `[ui] tray_icon` | `"police-box"` (default), `"fishbone"` or `"fez"` (the default on macOS, where the menu bar shows icons in one colour). |
 | `[ui] glass`, `opacity` | macOS: the popup sits on the system's glass (Liquid Glass on macOS 26 and later), like the system's own launcher. `opacity` adds a tint over it (0, none, by default; higher is darker in dark mode, lighter in light mode). `glass = false` gives a solid panel. |
 | `[ui] visualiser` | `"spectrum"` (default) shows bars, `"loudness"` shows a level over time. |

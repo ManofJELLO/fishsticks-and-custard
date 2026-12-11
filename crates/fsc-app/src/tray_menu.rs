@@ -11,7 +11,7 @@ use std::collections::HashMap;
 
 use fsc_audio::Microphone;
 use fsc_core::agent::{Choices, Select};
-use fsc_core::config::{AgentKind, Config, PaletteSource, SpeakMode, Style};
+use fsc_core::config::{AgentKind, Anchor, Config, PaletteSource, SpeakMode, Style};
 use fsc_core::ipc::Command;
 
 use crate::icon::IconState;
@@ -33,6 +33,10 @@ pub struct MenuState {
     pub palette: PaletteSource,
     /// How the popup is drawn.
     pub style: Style,
+    /// Where it sits, and whether that's ours to say (`UiConfig::placed`;
+    /// else the desktop places it, and the Position menu is greyed out).
+    pub anchor: Anchor,
+    pub placed: bool,
     /// The language's code (`fsc_core::lang`).
     pub language: &'static str,
     /// The Piper voice in use, and one being downloaded (percent).
@@ -51,6 +55,8 @@ impl MenuState {
             speak: cfg.voice.speak,
             palette: cfg.ui.palette,
             style: cfg.ui.style,
+            anchor: cfg.ui.anchor,
+            placed: cfg.ui.placed(),
             language: cfg.voice.spoken().code,
             voice: cfg.voice.voice(),
             fetching: None,
@@ -137,6 +143,7 @@ pub fn items(muted: bool, m: &MenuState, mics: &Mics) -> Vec<Item> {
         action("New conversation", "", Command::New),
         action("Forget memories", "edit-clear-history-symbolic", Command::Forget),
         Item::Separator,
+        position_menu(m),
         style_menu(m),
         action("Settings…", "preferences-system-symbolic", Command::Settings),
         action("Quit", "", Command::Quit),
@@ -147,6 +154,18 @@ pub fn items(muted: bool, m: &MenuState, mics: &Mics) -> Vec<Item> {
         items.insert(settings, palette_menu(m));
     }
     items
+}
+
+/// Position ▸ Top left / Top / Top right / Left / Center / ... Greyed out
+/// where the desktop places the popup.
+fn position_menu(m: &MenuState) -> Item {
+    let selected = Anchor::ALL.iter().position(|&a| a == m.anchor);
+    let options = Anchor::ALL
+        .iter()
+        .map(|a| Opt { label: a.name().into(), enabled: m.placed, cmd: Some(Command::Position { anchor: Some(a.key().into()) }) })
+        .collect();
+    let label = if m.placed { format!("Position: {}", m.anchor.name()) } else { "Position: set by the desktop".into() };
+    Item::Choice { label, icon: "view-restore-symbolic", enabled: m.placed, selected: selected.filter(|_| m.placed), options }
 }
 
 /// Style ▸ Original / Neumorphic / Neubrutalism / Acrylic.
@@ -286,6 +305,8 @@ mod tests {
             speak: SpeakMode::Voice,
             palette: PaletteSource::Qt,
             style: Style::Original,
+            anchor: Anchor::Top,
+            placed: true,
             language: "en",
             voice: "en_GB-alan-medium".into(),
             fetching: None,
@@ -333,6 +354,24 @@ mod tests {
         assert_eq!(label, "Style: Original");
         assert_eq!(options.len(), 4);
         assert_eq!(options[2].cmd, Some(Command::Style { name: Some("neubrutalism".into()) }));
+    }
+
+    #[test]
+    fn position_sits_above_style_and_greys_out_where_the_desktop_places_it() {
+        let all = items(false, &state(), &Mics::default());
+        let at = all.iter().position(|i| matches!(i, Item::Choice { label, .. } if label.starts_with("Style"))).unwrap();
+        let Item::Choice { label, enabled, selected, options, .. } = &all[at - 1] else { panic!("no Position menu") };
+        assert_eq!((label.as_str(), *enabled, *selected), ("Position: Top", true, Some(1)));
+        assert_eq!(options.len(), 9);
+        assert_eq!(options[8].cmd, Some(Command::Position { anchor: Some("bottom-right".into()) }));
+
+        let mut m = state();
+        m.placed = false;
+        let menu = items(false, &m, &Mics::default());
+        assert_eq!(menu.len(), all.len());
+        let Item::Choice { label, enabled, selected, options, .. } = &menu[at - 1] else { panic!("no Position menu") };
+        assert_eq!((label.as_str(), *enabled, *selected), ("Position: set by the desktop", false, None));
+        assert!(options.iter().all(|o| !o.enabled));
     }
 
     #[test]

@@ -63,6 +63,9 @@ Window {
             }
         }
         function onHidePopup() { win.visible = false }
+        // A new Position: the anchors follow Backend.anchors; the margins
+        // go on the edges it's pinned to now.
+        function onPlacementChanged() { Backend.layerMargins(win.LayerShell.Window) }
     }
 
     Shot { target: popup }

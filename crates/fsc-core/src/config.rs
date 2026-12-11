@@ -453,6 +453,87 @@ pub enum Anchor {
 }
 
 impl Anchor {
+    /// As on the screen, row by row: the tray's Position menu.
+    pub const ALL: [Anchor; 9] = [
+        Anchor::TopLeft,
+        Anchor::Top,
+        Anchor::TopRight,
+        Anchor::Left,
+        Anchor::Center,
+        Anchor::Right,
+        Anchor::BottomLeft,
+        Anchor::Bottom,
+        Anchor::BottomRight,
+    ];
+
+    /// As written in config.toml.
+    pub fn key(self) -> &'static str {
+        match self {
+            Anchor::Top => "top",
+            Anchor::TopLeft => "top-left",
+            Anchor::TopRight => "top-right",
+            Anchor::Bottom => "bottom",
+            Anchor::BottomLeft => "bottom-left",
+            Anchor::BottomRight => "bottom-right",
+            Anchor::Left => "left",
+            Anchor::Right => "right",
+            Anchor::Center => "center",
+        }
+    }
+
+    /// A key ("top-left"; "top left", "top_left" and "centre" too).
+    pub fn from_key(s: &str) -> Option<Self> {
+        let s = s.trim().replace([' ', '_'], "-");
+        let s = if s.eq_ignore_ascii_case("centre") { "center" } else { &s };
+        Self::ALL.into_iter().find(|a| a.key().eq_ignore_ascii_case(s))
+    }
+
+    /// For the tray menu.
+    pub fn name(self) -> &'static str {
+        match self {
+            Anchor::Top => "Top",
+            Anchor::TopLeft => "Top left",
+            Anchor::TopRight => "Top right",
+            Anchor::Bottom => "Bottom",
+            Anchor::BottomLeft => "Bottom left",
+            Anchor::BottomRight => "Bottom right",
+            Anchor::Left => "Left",
+            Anchor::Right => "Right",
+            Anchor::Center => "Center",
+        }
+    }
+
+    /// Where a window of `size` (w, h) goes in `area` (x, y, w, h: the
+    /// screen less the menu bar and Dock): `margin` from the top or bottom
+    /// edge it's pinned to, `margin_x` from the left or right, centred on
+    /// the others. Kept inside the area however big the margins.
+    pub fn place(self, area: (i32, i32, i32, i32), size: (i32, i32), margin: i32, margin_x: i32) -> (i32, i32) {
+        let (ax, ay, aw, ah) = area;
+        let (w, h) = size;
+        let (top, bottom, left, right) = self.edges();
+        let x = if left {
+            ax + margin_x
+        } else if right {
+            ax + aw - w - margin_x
+        } else {
+            ax + (aw - w) / 2
+        };
+        let y = if top {
+            ay + margin
+        } else if bottom {
+            ay + ah - h - margin
+        } else {
+            ay + (ah - h) / 2
+        };
+        // Too big for the area: its top left corner stays on screen.
+        (x.min(ax + aw - w).max(ax), y.min(ay + ah - h).max(ay))
+    }
+
+    /// Pinned to the bottom edge, so it grows upward.
+    pub fn bottom(self) -> bool {
+        self.edges().1
+    }
+
     /// (top, bottom, left, right) edges to pin to.
     pub fn edges(self) -> (bool, bool, bool, bool) {
         match self {
@@ -595,12 +676,14 @@ pub enum Visualiser {
 #[serde(default)]
 pub struct UiConfig {
     pub surface: Surface,
-    /// Layer only: which edge or corner to pin to. (`position` is the old name.)
+    /// Layer and macOS: which edge or corner to pin to. (`position` is the
+    /// old name.) Also the tray's Position menu.
     #[serde(alias = "position")]
     pub anchor: Anchor,
-    /// Layer only: distance from the top or bottom edge it's pinned to.
+    /// Layer and macOS: distance from the top or bottom edge it's pinned to
+    /// (on macOS, from the menu bar or the Dock).
     pub margin: i32,
-    /// Layer only: distance from the left or right edge it's pinned to.
+    /// Layer and macOS: distance from the left or right edge it's pinned to.
     pub margin_x: i32,
     /// Layer only: output name ("DP-1"); empty = the focused one.
     pub monitor: String,
@@ -647,7 +730,9 @@ impl Default for UiConfig {
         Self {
             surface: Surface::Window,
             anchor: Anchor::Top,
-            margin: 80,
+            // macOS: about where it opened before it could be moved, an
+            // eighth of the way down the screen.
+            margin: if cfg!(target_os = "macos") { 120 } else { 80 },
             margin_x: 24,
             monitor: String::new(),
             // macOS: the system's glass alone, like its own launcher.
@@ -667,6 +752,18 @@ impl Default for UiConfig {
             bands: 16,
             block_percent: 10,
             notify_when_hidden: true,
+        }
+    }
+}
+
+impl UiConfig {
+    /// The popup is placed by `anchor` and the margins: a layer popup on
+    /// Linux, and the popup on macOS. (Elsewhere the desktop places it.)
+    pub fn placed(&self) -> bool {
+        if cfg!(target_os = "macos") {
+            self.surface != Surface::Headless
+        } else {
+            cfg!(target_os = "linux") && self.surface == Surface::Layer
         }
     }
 }
@@ -788,6 +885,13 @@ impl Config {
         std::fs::write(&tmp, new).with_context(|| format!("writing {}", tmp.display()))?;
         std::fs::rename(&tmp, &path).with_context(|| format!("replacing {}", path.display()))?;
         Ok(())
+    }
+
+    /// Whether config.toml sets `key` in `table` (false if there's no file).
+    pub fn file_has(table: &str, key: &str) -> bool {
+        let Some(text) = Self::path().and_then(|p| std::fs::read_to_string(p).ok()) else { return false };
+        let Ok(doc) = text.parse::<toml_edit::DocumentMut>() else { return false };
+        doc.get(table).and_then(|t| t.as_table_like()).is_some_and(|t| t.contains_key(key))
     }
 
     /// The config file, created first if there isn't one: the example
@@ -1020,6 +1124,34 @@ mod tests {
         assert_eq!(cfg.keys, KeysConfig::default());
         let none: Config = toml::from_str("[keys]\ntype = \"\"").unwrap();
         assert_eq!((none.keys.type_key.as_str(), none.keys.talk.as_str()), ("", "alt+shift+a"));
+    }
+
+    #[test]
+    fn anchors_place_the_popup_inside_the_area() {
+        // A 1440x900 screen less a 30 px menu bar; a 680x200 popup.
+        let area = (0, 30, 1440, 870);
+        let at = |a: Anchor| a.place(area, (680, 200), 120, 24);
+        assert_eq!(at(Anchor::Top), (380, 150));
+        assert_eq!(at(Anchor::TopLeft), (24, 150));
+        assert_eq!(at(Anchor::BottomRight), (1440 - 680 - 24, 30 + 870 - 200 - 120));
+        assert_eq!(at(Anchor::Center), (380, 30 + 335));
+        assert_eq!(at(Anchor::Left), (24, 30 + 335));
+        // A margin bigger than the room left keeps it on screen.
+        assert_eq!(Anchor::Bottom.place(area, (680, 200), 2000, 24), (380, 30));
+        // A second screen to the left, below the first's top.
+        assert_eq!(Anchor::TopRight.place((-1920, 200, 1920, 1080), (680, 200), 80, 24), (-24 - 680, 280));
+    }
+
+    #[test]
+    fn anchor_keys() {
+        for a in Anchor::ALL {
+            assert_eq!(Anchor::from_key(a.key()), Some(a));
+            let c: Config = toml::from_str(&format!("[ui]\nanchor = \"{}\"\n", a.key())).unwrap();
+            assert_eq!(c.ui.anchor, a);
+        }
+        assert_eq!(Anchor::from_key("Top Left"), Some(Anchor::TopLeft));
+        assert_eq!(Anchor::from_key("centre"), Some(Anchor::Center));
+        assert_eq!(Anchor::from_key("middle"), None);
     }
 
     #[test]

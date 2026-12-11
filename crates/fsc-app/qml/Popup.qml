@@ -22,8 +22,7 @@ FocusScope {
     property bool pastOpen: false
     // Pinned to the bottom edge, the popup grows upward: the size button
     // goes by the text field there, so growing doesn't carry it away.
-    readonly property bool growsUp: Backend.surface === "layer"
-                                    && (Backend.anchors & 2) !== 0 && (Backend.anchors & 1) === 0
+    readonly property bool growsUp: Backend.placed && (Backend.anchors & 2) !== 0 && (Backend.anchors & 1) === 0
 
     implicitWidth: Backend.popupWidth
     implicitHeight: content.implicitHeight + content.anchors.topMargin + content.anchors.bottomMargin

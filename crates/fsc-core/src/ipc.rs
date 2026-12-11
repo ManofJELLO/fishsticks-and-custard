@@ -76,6 +76,9 @@ pub enum Command {
     /// How the popup's shapes are drawn ("original", "neumorphic",
     /// "neubrutalism" or "acrylic"; saved), or say which (`None`).
     Style { name: Option<String> },
+    /// Where the popup sits: an `config::Anchor` key ("top", "top-left",
+    /// ...; saved), or say which (`None`). Layer popups and macOS only.
+    Position { anchor: Option<String> },
     /// Open the settings: HyprCustard when it's installed, otherwise the
     /// config file in the desktop's editor.
     Settings,

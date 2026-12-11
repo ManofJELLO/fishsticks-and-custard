@@ -13,7 +13,7 @@ use tokio::sync::mpsc;
 use fsc_audio::{AudioEvent, AudioHandle};
 use fsc_core::Phase;
 use fsc_core::agent::{AgentEvent, AgentHandle, Choices, Setting, pretty_model, pretty_tool};
-use fsc_core::config::{self as config, AgentKind, Config, PaletteSource, SpeakMode, Style, Surface};
+use fsc_core::config::{self as config, Anchor, AgentKind, Config, PaletteSource, SpeakMode, Style, Surface};
 use fsc_core::ipc::{Command, Reply};
 use fsc_core::lang::{self, Language, Spoken};
 use fsc_core::permission::{self, Answer, PermissionAsk};
@@ -74,6 +74,8 @@ pub enum Effect {
     Meta(String),
     /// The colours changed.
     Palette,
+    /// `[ui] anchor` changed: move the popup there.
+    Place,
     /// Whether the conversation area shows (it doesn't until there's one).
     HistoryShown(bool),
     /// Show the newest text. `force`: even if you've scrolled up to read.
@@ -592,6 +594,7 @@ impl Controller {
             Command::Speak { mode } => return self.set_speak(mode),
             Command::Palette { source } => return self.set_palette(source),
             Command::Style { name } => return self.set_style(name),
+            Command::Position { anchor } => return self.set_position(anchor),
             Command::Settings => return self.open_settings(),
             // The server takes these (they wait on the screenshot).
             Command::Look | Command::Capture { .. } => return Reply::err("send it over the control socket (`fsc look`)"),
@@ -1411,6 +1414,31 @@ impl Controller {
         match Config::save_value("ui", "style", style.key()) {
             Ok(()) => Reply::state(format!("style: {name}")),
             Err(e) => Reply::state(format!("style: {name} until fscd restarts (not saved: {e:#})")),
+        }
+    }
+
+    /// `fsc position` and the tray's Position menu: where the popup sits.
+    /// An open popup moves there now (you asked for it).
+    fn set_position(&mut self, anchor: Option<String>) -> Reply {
+        if !self.cfg.ui.placed() {
+            return Reply::err(
+                "the desktop places the popup here; a position is for macOS, and surface = \"layer\" on Linux",
+            );
+        }
+        let Some(anchor) = anchor else { return Reply::state(self.cfg.ui.anchor.key()) };
+        let Some(anchor) = Anchor::from_key(&anchor) else {
+            let keys: Vec<_> = Anchor::ALL.iter().map(|a| a.key()).collect();
+            return Reply::err(format!("position {anchor:?}? Use {}", keys.join(", ")));
+        };
+        self.cfg.ui.anchor = anchor;
+        self.effects.push(Effect::Place);
+        self.push_tray();
+        self.flash_meta(&format!("POSITION: {}", anchor.name().to_uppercase()));
+        // 0.5.x files may still call it `position`: two names would clash.
+        let key = if Config::file_has("ui", "position") { "position" } else { "anchor" };
+        match Config::save_value("ui", key, anchor.key()) {
+            Ok(()) => Reply::state(format!("position: {}", anchor.key())),
+            Err(e) => Reply::state(format!("position: {} until fscd restarts (not saved: {e:#})", anchor.key())),
         }
     }
 
@@ -2343,6 +2371,8 @@ impl Controller {
             speak: st.speak,
             palette: st.palette_source,
             style: self.cfg.ui.style,
+            anchor: self.cfg.ui.anchor,
+            placed: self.cfg.ui.placed(),
             language: st.spoken.code,
             voice: st.wanted.clone().unwrap_or_else(|| st.voice_name.clone()),
             fetching: st.fetching.clone(),

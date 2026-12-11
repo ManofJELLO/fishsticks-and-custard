@@ -4,11 +4,13 @@
 #include <QtCore/QCoreApplication>
 #include <QtCore/QMargins>
 #include <QtCore/QObject>
+#include <QtCore/QRect>
 #include <QtCore/QString>
 #include <QtCore/QVariant>
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QIcon>
+#include <QtGui/QScreen>
 #include <QtGui/QWindow>
 #include <QtQuick/QQuickWindow>
 #include <QtQuick/QSGRendererInterface>
@@ -43,6 +45,28 @@ inline void set_margins(QObject* layer_window, int left, int top, int right, int
 {
     if (layer_window) {
         layer_window->setProperty("margins", QVariant::fromValue(QMargins(left, top, right, bottom)));
+    }
+}
+
+// The part of a window's screen it may use: on macOS, less the menu bar
+// and the Dock. Empty if it's no window or has no screen yet.
+inline QRect screen_area(QObject* window)
+{
+    auto* w = qobject_cast<QWindow*>(window);
+    return w && w->screen() ? w->screen()->availableGeometry() : QRect();
+}
+
+// A window's place and size on the virtual desktop.
+inline QRect window_rect(QObject* window)
+{
+    auto* w = qobject_cast<QWindow*>(window);
+    return w ? w->geometry() : QRect();
+}
+
+inline void move_window(QObject* window, int x, int y)
+{
+    if (auto* w = qobject_cast<QWindow*>(window)) {
+        w->setPosition(x, y);
     }
 }
 

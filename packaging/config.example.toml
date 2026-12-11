@@ -39,10 +39,11 @@ extra_args = []
 
 [ui]
 surface = "window"            # "window" (your desktop places/decorates it), "layer" (edge/corner popup; not on GNOME), "headless" (voice + tray only)
-# Layer mode only:
-anchor = "top"                # top, top-left, top-right, bottom, bottom-left, bottom-right, left, right, center
-margin = 80                   # px from the top/bottom edge it's pinned to (added below Waybar)
+# Layer mode and macOS:
+anchor = "top"                # top, top-left, top-right, bottom, bottom-left, bottom-right, left, right, center; also Position in the tray menu
+margin = 80                   # px from the top/bottom edge it's pinned to (added below Waybar; on macOS below the menu bar or above the Dock, 120 by default)
 margin_x = 24                 # px from the left/right edge it's pinned to
+# Layer mode only:
 monitor = ""                  # output name, e.g. "DP-1"; empty = focused
 opacity = 0.92                # panel opacity (window mode: your compositor's opacity rules, if it has them); macOS: a tint over the glass, 0 (none) by default
 gradient = false              # fade: most see-through behind the visualiser, solid behind text (also macOS)

@@ -97,6 +97,11 @@ enum Cmd {
         #[arg(value_enum)]
         name: Option<StyleArg>,
     },
+    /// Say where the popup sits, or move it (saved in config.toml; macOS, and surface = "layer" on Linux)
+    Position {
+        #[arg(value_enum)]
+        anchor: Option<PositionArg>,
+    },
     /// Open the settings (HyprCustard if installed, else config.toml)
     Settings,
     /// List the languages, or speak and listen in another (saved in config.toml)
@@ -198,6 +203,19 @@ enum StyleArg {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum PositionArg {
+    TopLeft,
+    Top,
+    TopRight,
+    Left,
+    Center,
+    Right,
+    BottomLeft,
+    Bottom,
+    BottomRight,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum OnOff {
     On,
     Off,
@@ -275,6 +293,9 @@ fn main() -> ExitCode {
                 StyleArg::Acrylic => "acrylic",
             }
             .into()),
+        },
+        Cmd::Position { anchor } => Command::Position {
+            anchor: anchor.map(|a| a.to_possible_value().expect("no skipped values").get_name().to_string()),
         },
         Cmd::Settings => Command::Settings,
         Cmd::Language { code } => Command::Language { code },

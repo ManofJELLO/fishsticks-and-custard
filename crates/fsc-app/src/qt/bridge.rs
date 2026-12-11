@@ -18,6 +18,8 @@ pub mod qobject {
         type QColor = cxx_qt_lib::QColor;
         include!("cxx-qt-lib/qpainter.h");
         type QPainter = cxx_qt_lib::QPainter;
+        include!("cxx-qt-lib/qrect.h");
+        type QRect = cxx_qt_lib::QRect;
         include!(<QtQuick/QQuickPaintedItem>);
         type QQuickPaintedItem;
     }
@@ -34,6 +36,17 @@ pub mod qobject {
 
         #[namespace = "fsc"]
         fn quit_app();
+
+        /// The part of a window's screen it may use (less the menu bar and
+        /// Dock on macOS); empty without one.
+        #[namespace = "fsc"]
+        unsafe fn screen_area(window: *mut QObject) -> QRect;
+
+        #[namespace = "fsc"]
+        unsafe fn window_rect(window: *mut QObject) -> QRect;
+
+        #[namespace = "fsc"]
+        unsafe fn move_window(window: *mut QObject, x: i32, y: i32);
 
         /// Linux: the compositor offers wlr-layer-shell (the layer popup's
         /// protocol). False elsewhere.
@@ -96,6 +109,8 @@ pub mod qobject {
         #[qproperty(i32, popup_width, cxx_name = "popupWidth")]
         #[qproperty(i32, max_height, cxx_name = "maxHeight")]
         #[qproperty(i32, anchors)]
+        /// The popup sits where `[ui] anchor` says (`UiConfig::placed`).
+        #[qproperty(bool, placed)]
         #[qproperty(QString, monitor)]
         #[qproperty(i32, viz_height, cxx_name = "vizHeight")]
         #[qproperty(i32, status_height, cxx_name = "statusHeight")]
@@ -158,6 +173,12 @@ pub mod qobject {
         /// A drawn part ("panel", "status", "viz") has a new frame.
         #[qsignal]
         fn repaint(self: Pin<&mut Backend>, part: &QString);
+
+        /// `[ui] anchor` changed (`anchors` is already the new one): an open
+        /// popup moves there.
+        #[qsignal]
+        #[cxx_name = "placementChanged"]
+        fn placement_changed(self: Pin<&mut Backend>);
     }
 
     extern "RustQt" {
@@ -255,6 +276,14 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "layerMargins"]
         unsafe fn layer_margins(self: Pin<&mut Backend>, layer_window: *mut QObject);
+
+        /// macOS: put the popup's window where `[ui] anchor` and the margins
+        /// say (`opening`, or the anchor changed); else, as it grows or
+        /// shrinks, keep its bottom edge if it's pinned there, and keep it
+        /// on screen.
+        #[qinvokable]
+        #[cxx_name = "placeWindow"]
+        unsafe fn place_window(self: Pin<&mut Backend>, window: *mut QObject, opening: bool);
     }
 
     impl cxx_qt::Initialize for Backend {}
@@ -321,6 +350,7 @@ pub struct BackendRust {
     popup_width: i32,
     max_height: i32,
     anchors: i32,
+    placed: bool,
     monitor: QString,
     viz_height: i32,
     status_height: i32,
@@ -334,6 +364,12 @@ pub struct BackendRust {
     tray_menu: QString,
     tray: crate::tray_qt::QtTray,
     ctl: Option<Controller>,
+}
+
+/// LayerShellQt's anchor bits (also how QML tells a bottom anchor).
+fn anchor_bits(anchor: fsc_core::config::Anchor) -> i32 {
+    let (top, bottom, left, right) = anchor.edges();
+    top as i32 | (bottom as i32) << 1 | (left as i32) << 2 | (right as i32) << 3
 }
 
 fn qcolor(c: Rgb) -> QColor {
@@ -363,10 +399,8 @@ impl cxx_qt::Initialize for qobject::Backend {
         let history = &start.ctl.cfg.history;
         let past = history.save || !fsc_core::conversations::list(&fsc_core::conversations::dir(&start.ctl.cfg)).is_empty();
         self.as_mut().set_past_enabled(past);
-        let (top, bottom, left, right) = ui.anchor.edges();
-        // LayerShellQt's anchor bits.
-        let anchors = top as i32 | (bottom as i32) << 1 | (left as i32) << 2 | (right as i32) << 3;
-        self.as_mut().set_anchors(anchors);
+        self.as_mut().set_anchors(anchor_bits(ui.anchor));
+        self.as_mut().set_placed(ui.placed());
         self.as_mut().set_monitor(QString::from(&ui.monitor));
         self.as_mut().set_viz_height(draw::viz::HEIGHT);
         self.as_mut().set_status_height(controller::status_height() as i32);
@@ -509,6 +543,11 @@ impl qobject::Backend {
                 Effect::Quit => qobject::quit_app(),
                 Effect::Meta(text) => self.as_mut().set_meta(QString::from(&text)),
                 Effect::Palette => self.as_mut().push_palette(),
+                Effect::Place => {
+                    let Some(anchor) = self.as_ref().rust().ctl.as_ref().map(|c| c.cfg.ui.anchor) else { continue };
+                    self.as_mut().set_anchors(anchor_bits(anchor));
+                    self.as_mut().placement_changed();
+                }
                 Effect::HistoryShown(on) => self.as_mut().set_history_shown(on),
                 Effect::Scroll { force } => self.as_mut().scroll_to_end(force),
                 Effect::ClearPick => self.as_mut().clear_pick(),
@@ -651,6 +690,35 @@ impl qobject::Backend {
         // SAFETY: QML passes the live attached object (or null, which is checked).
         unsafe {
             qobject::set_margins(layer_window, m(left, ui.margin_x), m(top, ui.margin), m(right, ui.margin_x), m(bottom, ui.margin));
+        }
+    }
+
+    /// # Safety
+    /// `window` is the popup's live Window, from QML (or null).
+    pub unsafe fn place_window(self: Pin<&mut Self>, window: *mut qobject::QObject, opening: bool) {
+        let this = self.as_ref();
+        let Some(ctl) = this.rust().ctl.as_ref() else { return };
+        let ui = &ctl.cfg.ui;
+        // SAFETY: QML passes its own window object, alive for this call;
+        // the helpers check it's a window.
+        let (area, now) = unsafe { (qobject::screen_area(window), qobject::window_rect(window)) };
+        if area.width() <= 0 || area.height() <= 0 {
+            return;
+        }
+        let area = (area.x(), area.y(), area.width(), area.height());
+        let size = (now.width(), now.height());
+        let (x, y) = ui.anchor.place(area, size, ui.margin, ui.margin_x);
+        let to = if opening {
+            (x, y)
+        } else if ui.anchor.bottom() {
+            (now.x(), y)
+        } else {
+            // Growing keeps the top edge, unless that runs it off the bottom.
+            (now.x(), now.y().min(area.1 + area.3 - size.1).max(area.1))
+        };
+        if to != (now.x(), now.y()) {
+            // SAFETY: as above.
+            unsafe { qobject::move_window(window, to.0, to.1) };
         }
     }
 }

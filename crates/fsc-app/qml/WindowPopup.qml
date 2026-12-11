@@ -2,8 +2,9 @@
 // class dev.fsc.FishsticksAndCustard) float, place and decorate it. Also
 // the root in headless mode, where it's never shown.
 //
-// On macOS it places itself, centred near the top of the screen, and floats
-// like a launcher: on every Space and over full-screen apps.
+// On macOS it places itself where [ui] anchor and the margins say (the
+// tray's Position menu), and floats like a launcher: on every Space and over
+// full-screen apps.
 import QtQuick
 import QtQuick.Window
 import dev.fsc.app
@@ -50,7 +51,11 @@ Window {
             Backend.floatWindow(win, false)
         }
     }
-    onHeightChanged: win.restyleSoon()
+    onHeightChanged: {
+        // Pinned to the bottom, it grows upward; and it stays on screen.
+        if (win.mac && win.visible) Backend.placeWindow(win, false)
+        win.restyleSoon()
+    }
     onActiveChanged: win.restyleSoon()
 
     // Closing it (e.g. Hyprland's killactive) hides it; the assistant keeps
@@ -64,12 +69,8 @@ Window {
         target: Backend
         function onShowPopup(focus) {
             if (win.mac) {
-                // Placed only as it opens: once up, it never moves.
-                if (!win.visible) {
-                    const s = win.screen
-                    win.x = s.virtualX + Math.round((s.width - win.width) / 2)
-                    win.y = s.virtualY + Math.round(s.height * 0.12)
-                }
+                // Placed as it opens: once up, only a new Position moves it.
+                if (!win.visible) Backend.placeWindow(win, true)
                 Backend.floatWindow(win, focus)
                 win.restyleSoon()
             }
@@ -81,6 +82,10 @@ Window {
             }
         }
         function onHidePopup() { win.visible = false }
+        // You picked a Position: move there now.
+        function onPlacementChanged() {
+            if (win.mac && win.visible) Backend.placeWindow(win, true)
+        }
         function onBgChanged() { win.restyleSoon() }
         function onStyleChanged() { win.restyleSoon() }
     }
