@@ -157,7 +157,7 @@ pub fn fetch(rel: &Release, dir: &Path, mut progress: impl FnMut(u64, u64)) -> R
     let want = match (&rel.sha256, &rel.sha256_url) {
         (Some(h), _) => h.clone(),
         (None, Some(url)) => {
-            let text = ureq::get(url).call().and_then(|mut r| r.body_mut().read_to_string()).context("downloading the checksum")?;
+            let text = download_request(url).call().and_then(|mut r| r.body_mut().read_to_string()).context("downloading the checksum")?;
             let h = text.split_whitespace().next().unwrap_or_default().to_lowercase();
             if !is_sha256(&h) {
                 bail!("the release's checksum file doesn't hold a SHA-256");
@@ -169,7 +169,7 @@ pub fn fetch(rel: &Release, dir: &Path, mut progress: impl FnMut(u64, u64)) -> R
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     let path = dir.join(zip_name(&rel.version));
     let part = path.with_extension("part");
-    let resp = ureq::get(&rel.url).call().with_context(|| format!("downloading {}", rel.url))?;
+    let resp = download_request(&rel.url).call().with_context(|| format!("downloading {}", rel.url))?;
     let total = resp
         .headers()
         .get("content-length")
@@ -200,6 +200,16 @@ pub fn fetch(rel: &Release, dir: &Path, mut progress: impl FnMut(u64, u64)) -> R
     }
     std::fs::rename(&part, &path)?;
     Ok(path)
+}
+
+/// A GET for a download that gives up when the connection stalls (no
+/// limit on the whole: a slow line takes a while over 80 MB).
+fn download_request(url: &str) -> ureq::RequestBuilder<ureq::typestate::WithoutBody> {
+    ureq::get(url)
+        .config()
+        .timeout_connect(Some(Duration::from_secs(30)))
+        .timeout_per_read(Some(Duration::from_secs(60)))
+        .build()
 }
 
 /// Extract `zip` into `dest` (emptied first). Returns the folder holding

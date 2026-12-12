@@ -260,7 +260,15 @@ pub fn download(m: &ModelFile, mut progress: impl FnMut(u64, Option<u64>)) -> an
             m.label
         );
     };
-    let resp = ureq::get(&encode_url(url)).call().with_context(|| format!("downloading {url}"))?;
+    // Gives up when the connection stalls, so a dropped line doesn't leave
+    // a voice "downloading" for good.
+    let resp = ureq::get(&encode_url(url))
+        .config()
+        .timeout_connect(Some(std::time::Duration::from_secs(30)))
+        .timeout_per_read(Some(std::time::Duration::from_secs(60)))
+        .build()
+        .call()
+        .with_context(|| format!("downloading {url}"))?;
     if resp.status() != 200 {
         bail!("HTTP {} for {url}", resp.status());
     }

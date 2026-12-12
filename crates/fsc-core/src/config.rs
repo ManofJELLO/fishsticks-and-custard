@@ -1012,14 +1012,20 @@ fn runnable(p: &std::path::Path) -> bool {
     p.is_file()
 }
 
-/// `p`, and on Windows `p` with each executable ending.
+/// `p`; on Windows, a name without an ending only with each executable
+/// ending, as cmd.exe finds it. Not `p` itself there: npm puts a shell
+/// script called just `claude` beside `claude.cmd`, which Windows can't run.
 fn with_exe_suffixes(p: &std::path::Path) -> Vec<PathBuf> {
-    let mut out = vec![p.to_path_buf()];
-    if cfg!(windows) && p.extension().is_none() {
-        let exts = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
-        out.extend(exts.split(';').filter(|e| !e.is_empty()).map(|e| p.with_extension(e.trim_start_matches('.'))));
+    with_endings(p, cfg!(windows).then(|| std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into())))
+}
+
+fn with_endings(p: &std::path::Path, pathext: Option<String>) -> Vec<PathBuf> {
+    match pathext {
+        Some(exts) if p.extension().is_none() => {
+            exts.split(';').filter(|e| !e.is_empty()).map(|e| p.with_extension(e.trim_start_matches('.'))).collect()
+        }
+        _ => vec![p.to_path_buf()],
     }
-    out
 }
 
 /// "~" or "~/x" -> under the home directory, as a shell would. TOML has no
@@ -1033,6 +1039,17 @@ fn expand_tilde(p: &std::path::Path, home: Option<&std::path::Path>) -> PathBuf 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn windows_finds_a_bare_name_only_with_an_executable_ending() {
+        use std::path::{Path, PathBuf};
+        let exts = Some(".COM;.EXE;.BAT;.CMD".to_string());
+        let found = super::with_endings(Path::new("npm/claude"), exts.clone());
+        assert!(!found.contains(&PathBuf::from("npm/claude")), "npm's shell script isn't runnable on Windows");
+        assert!(found.contains(&PathBuf::from("npm/claude.CMD")));
+        assert_eq!(super::with_endings(Path::new("npm/claude.cmd"), exts), [PathBuf::from("npm/claude.cmd")]);
+        assert_eq!(super::with_endings(Path::new("bin/claude"), None), [PathBuf::from("bin/claude")]);
+    }
+
     use super::*;
 
     #[test]

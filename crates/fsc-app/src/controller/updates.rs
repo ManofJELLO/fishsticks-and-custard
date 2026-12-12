@@ -3,6 +3,7 @@
 //! manager updates FSC, and none of this runs.
 
 use std::path::PathBuf;
+use std::process::Stdio;
 use std::time::Duration;
 
 use fsc_core::ipc::Reply;
@@ -40,6 +41,8 @@ pub(super) struct Updates {
     release: Option<Release>,
     /// Install what the check running now finds (`fsc update` asked).
     install_when_found: bool,
+    /// What was shown before the check running now.
+    shown_before: UpdateShown,
 }
 
 impl Updates {
@@ -99,7 +102,8 @@ impl Controller {
     }
 
     fn check_updates(&mut self) {
-        self.st.updates.shown = UpdateShown::Checking;
+        let u = &mut self.st.updates;
+        u.shown_before = std::mem::replace(&mut u.shown, UpdateShown::Checking);
         self.push_tray();
         let tx = self.events.clone();
         std::thread::spawn(move || {
@@ -172,6 +176,11 @@ impl Controller {
                             }
                         }
                     }
+                    // The newest release has no Windows zip yet: one found
+                    // before is still worth installing.
+                    Ok(None) if matches!(self.st.updates.shown_before, UpdateShown::Available(_) | UpdateShown::Scoop(_)) => {
+                        self.st.updates.shown = self.st.updates.shown_before.clone();
+                    }
                     Ok(_) => self.st.updates.shown = UpdateShown::Current,
                     Err(e) => {
                         eprintln!("fsc: couldn't look for updates: {e}");
@@ -191,6 +200,8 @@ impl Controller {
                 let mut cmd = std::process::Command::new(new.join("fsc.exe"));
                 cmd.arg("apply-update").arg("--from").arg(&new).arg("--to").arg(&app);
                 cmd.arg("--pid").arg(std::process::id().to_string()).current_dir(&new);
+                // Not fscd's log pipe: nobody reads it once fscd has quit.
+                cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
                 fsc_core::spawn::no_window(&mut cmd);
                 match cmd.spawn() {
                     Ok(_) => {

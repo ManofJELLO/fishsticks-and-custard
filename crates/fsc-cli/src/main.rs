@@ -379,7 +379,9 @@ fn apply_update(from: &std::path::Path, to: &std::path::Path, pid: u32) -> ExitC
         if let Some(mut f) = log_path.as_ref().and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok()) {
             let _ = writeln!(f, "{stamp} {line}");
         }
-        eprintln!("fsc: {line}");
+        // Not eprintln!, which panics if stderr has gone: that would stop
+        // the update halfway, with no fscd started and no rollback.
+        let _ = writeln!(std::io::stderr(), "fsc: {line}");
     };
     log(&format!("updating {} from {}", to.display(), from.display()));
     if !fsc_core::update::wait_for_exit(pid, std::time::Duration::from_secs(120)) {
