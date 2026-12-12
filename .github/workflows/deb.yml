@@ -200,12 +200,16 @@ jobs:
           for suite in */; do
             suite=${suite%/}
             # Filenames in Packages are relative to the URI, above the suite.
+            # apt wants the Release's Suite or Codename to be the sources'
+            # "debian13/" less its slash, or it warns "Conflicting distribution".
             apt-ftparchive packages "$suite" > "$suite/Packages"
             gzip -9kn "$suite/Packages"
             apt-ftparchive \
               -o APT::FTPArchive::Release::Origin="Fishsticks & Custard" \
               -o APT::FTPArchive::Release::Label="Fishsticks & Custard" \
               -o APT::FTPArchive::Release::Description="Fishsticks & Custard for $suite" \
+              -o APT::FTPArchive::Release::Suite="$suite" \
+              -o APT::FTPArchive::Release::Codename="$suite" \
               release "$suite" > "$suite/Release.tmp"
             mv "$suite/Release.tmp" "$suite/Release"
             gpg --batch --yes --local-user "$FPR" --digest-algo SHA512 --clearsign -o "$suite/InRelease" "$suite/Release"
