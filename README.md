@@ -99,13 +99,23 @@ microphone access again.
 
 ### Windows (preview)
 
-New and not yet tried on a real PC. Each build is started on a Windows test machine and
-checked to draw its popup, but voice, the tray icon and the agents haven't been tested yet.
-Showing it your screen (Alt+S) is Linux-only for now.
+New, and tried on one PC so far. Each build is also started on a Windows test machine and
+checked to draw its popup. Showing it your screen (Alt+S) is Linux-only for now.
 
 1. **Download** `FishsticksAndCustard-<version>-windows-x64.zip` from the
    [latest release](https://github.com/ManofJELLO/fishsticks-and-custard/releases) and
-   unzip it to a folder you'll keep, such as one in your user folder.
+   unzip it to a folder you'll keep, such as one in your user folder (not Program Files:
+   it updates itself, so it needs to write there).
+
+   Or, with [Scoop](https://scoop.sh):
+
+   ```powershell
+   scoop bucket add manofjello https://github.com/ManofJELLO/scoop-bucket
+   scoop install manofjello/fishsticks-and-custard
+   ```
+
+   Scoop puts `fsc` on your PATH and **Fishsticks & Custard** in the Start menu. In the
+   steps below, run `fsc` and `fscd` without the `.\`.
 
 2. **Install an agent and sign in.** For Claude, install the
    [Claude Code](https://claude.com/claude-code) CLI and run `claude` once to sign in. For
@@ -130,6 +140,12 @@ Showing it your screen (Alt+S) is Linux-only for now.
 
 5. **To start it when you sign in,** press Win+R, type `shell:startup`, and put a
    shortcut to `fscd.exe` in the folder that opens.
+
+It looks for a newer version when it starts and once a day, by asking GitHub for the latest
+release. When there is one, the tray menu says **Update to …**: choose it to download the
+new version, check it against the release's checksum, and restart into it. Set
+`check = false` under `[updates]` in the settings to look only when you choose **Check for
+updates**.
 
 ### Arch Linux
 
@@ -712,10 +728,15 @@ the assistant with `fsc quit`, then `fscd`. To uninstall, first run
 `sudo pacman -Rns fishsticks-and-custard`. Your settings and data stay in
 `~/.config/fsc` and `~/.local/share/fsc`. Delete those folders to remove them too.
 
-**Windows:** quit it from the tray icon, replace the folder with the new zip's, and open
-`fscd.exe` again. To uninstall, quit it, delete the folder (and its shortcut in
-`shell:startup`, if you made one), then `%APPDATA%\fsc` and `%LOCALAPPDATA%\fsc` to remove
-your settings, memory, models and log as well.
+**Windows:** choose **Update to …** in the tray menu when it appears, or run
+`.\fsc.exe update`. It downloads the new version, quits, swaps the files in its folder and
+starts again; `%LOCALAPPDATA%\fsc\state\update.log` says how that went. (Versions before
+0.16.5 can't do this: quit it from the tray icon, replace the folder with the new zip's,
+and open `fscd.exe` again.) With Scoop, quit it from the tray icon and run
+`scoop update fishsticks-and-custard`. To uninstall, quit it, delete the folder (or
+`scoop uninstall fishsticks-and-custard`) and its shortcut in `shell:startup`, if you made
+one, then `%APPDATA%\fsc` and `%LOCALAPPDATA%\fsc` to remove your settings, memory, models
+and log as well.
 
 **Nix:** update with `nix profile upgrade fishsticks-and-custard` (or update your flake
 input), then restart it the same way. To uninstall, run `fsc setup-keys --remove` and

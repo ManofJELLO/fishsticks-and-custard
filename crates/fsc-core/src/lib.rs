@@ -14,6 +14,7 @@ pub mod permission;
 pub mod phase;
 pub mod spawn;
 pub mod system;
+pub mod update;
 pub mod voices;
 
 pub use phase::Phase;

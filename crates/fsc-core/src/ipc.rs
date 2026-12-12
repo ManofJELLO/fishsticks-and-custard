@@ -88,6 +88,9 @@ pub enum Command {
     /// Speak with another Piper voice ("" or "default": the language's
     /// usual one), or list the language's voices (`None`). Saved.
     Voice { name: Option<String> },
+    /// Windows: look for a newer version; with `install`, also install it
+    /// (fscd downloads it, quits, and the new one starts).
+    Update { install: bool },
     Quit,
 }
 

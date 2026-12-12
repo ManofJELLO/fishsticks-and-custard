@@ -35,9 +35,10 @@ fn menu_label(s: &str) -> String {
 fn to_ksni(item: Item) -> MenuItem<FscTray> {
     match item {
         Item::Separator => MenuItem::Separator,
-        Item::Action { label, icon, cmd } => StandardItem {
+        Item::Action { label, icon, enabled, cmd } => StandardItem {
             label: menu_label(&label),
             icon_name: icon.into(),
+            enabled,
             activate: Box::new(move |t: &mut FscTray| t.send(cmd.clone())),
             ..Default::default()
         }
@@ -145,7 +146,7 @@ pub async fn run(
         tokio::select! {
             u = updates.recv() => match u {
                 Some(TrayUpdate::Icon(st)) => { handle.update(|t| t.st = st).await; }
-                Some(TrayUpdate::Menu(m)) => { handle.update(|t| t.menu = m).await; }
+                Some(TrayUpdate::Menu(m)) => { handle.update(|t| t.menu = *m).await; }
                 None => break,
             },
             Some(()) = refreshes.recv() => {

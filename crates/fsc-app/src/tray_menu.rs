@@ -42,6 +42,29 @@ pub struct MenuState {
     /// The Piper voice in use, and one being downloaded (percent).
     pub voice: String,
     pub fetching: Option<(String, u32)>,
+    /// Windows: where looking for a newer version has got to.
+    pub update: UpdateShown,
+}
+
+/// The Windows update item's state (`update_item`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum UpdateShown {
+    /// Not looked yet ([updates] check is off): offers to look.
+    #[default]
+    Unchecked,
+    Checking,
+    /// This is the newest version.
+    Current,
+    /// Looking failed: offers to try again.
+    Failed,
+    /// This version is newer, and choosing the item installs it.
+    Available(String),
+    /// Newer, but Scoop installed FSC, so Scoop updates it.
+    Scoop(String),
+    /// Downloading it (percent).
+    Downloading(String, u32),
+    /// Downloaded: fscd is about to quit for the swap.
+    Installing(String),
 }
 
 impl MenuState {
@@ -60,13 +83,14 @@ impl MenuState {
             language: cfg.voice.spoken().code,
             voice: cfg.voice.voice(),
             fetching: None,
+            update: UpdateShown::default(),
         }
     }
 }
 
 pub enum TrayUpdate {
     Icon(IconState),
-    Menu(MenuState),
+    Menu(Box<MenuState>),
 }
 
 /// The microphones to list: those connected now, and every one seen while
@@ -91,7 +115,7 @@ impl Mics {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Item {
-    Action { label: String, icon: &'static str, cmd: Command },
+    Action { label: String, icon: &'static str, enabled: bool, cmd: Command },
     Check { label: String, checked: bool, cmd: Command },
     /// A submenu of options, one of them chosen (if any). Options without
     /// a command are notes ("Not loaded yet"), shown greyed out.
@@ -126,7 +150,7 @@ pub fn tooltip(st: &IconState, mic_missing: bool) -> String {
 
 /// The whole menu, top to bottom.
 pub fn items(muted: bool, m: &MenuState, mics: &Mics) -> Vec<Item> {
-    let action = |label: &str, icon, cmd| Item::Action { label: label.into(), icon, cmd };
+    let action = |label: &str, icon, cmd| Item::Action { label: label.into(), icon, enabled: true, cmd };
     let mut items = vec![
         action("Type…", "input-keyboard-symbolic", Command::Type),
         action("Talk", "audio-input-microphone-symbolic", Command::Listen),
@@ -153,7 +177,30 @@ pub fn items(muted: bool, m: &MenuState, mics: &Mics) -> Vec<Item> {
         let settings = items.len() - 2;
         items.insert(settings, palette_menu(m));
     }
+    // Windows: no package manager updates the zip (see `fsc_core::update`).
+    if cfg!(windows) {
+        let quit = items.len() - 1;
+        items.insert(quit, update_item(&m.update));
+    }
     items
+}
+
+/// Windows: "Update to 0.16.6…" when there's a newer version, else greyed
+/// out saying where things stand. Always there, so the menu keeps its shape.
+fn update_item(u: &UpdateShown) -> Item {
+    let current = env!("CARGO_PKG_VERSION");
+    let (label, enabled) = match u {
+        UpdateShown::Unchecked => ("Check for updates".to_string(), true),
+        UpdateShown::Checking => ("Checking for updates…".to_string(), false),
+        UpdateShown::Current => (format!("Up to date ({current})"), false),
+        UpdateShown::Failed => ("Couldn't check for updates: try again".to_string(), true),
+        UpdateShown::Available(v) => (format!("Update to {v}…"), true),
+        UpdateShown::Scoop(v) => (format!("{v} is out: run scoop update"), false),
+        UpdateShown::Downloading(v, pct) => (format!("Updating to {v} · {pct}%"), false),
+        UpdateShown::Installing(v) => (format!("Updating to {v} · restarting"), false),
+    };
+    let install = matches!(u, UpdateShown::Available(_));
+    Item::Action { label, icon: "system-software-update-symbolic", enabled, cmd: Command::Update { install } }
 }
 
 /// Position ▸ Top left / Top / Top right / Left / Center / ... Greyed out
@@ -310,7 +357,31 @@ mod tests {
             language: "en",
             voice: "en_GB-alan-medium".into(),
             fetching: None,
+            update: UpdateShown::Unchecked,
         }
+    }
+
+    #[test]
+    fn the_update_item_installs_only_when_theres_a_version_to_install() {
+        let item = |u| match update_item(&u) {
+            Item::Action { label, enabled, cmd, .. } => (label, enabled, cmd),
+            _ => panic!(),
+        };
+        assert_eq!(item(UpdateShown::Available("9.0.0".into())), ("Update to 9.0.0…".into(), true, Command::Update { install: true }));
+        assert_eq!(item(UpdateShown::Unchecked), ("Check for updates".into(), true, Command::Update { install: false }));
+        assert!(item(UpdateShown::Failed).1);
+        for greyed in [UpdateShown::Checking, UpdateShown::Current, UpdateShown::Scoop("9.0.0".into()), UpdateShown::Downloading("9.0.0".into(), 40), UpdateShown::Installing("9.0.0".into())] {
+            assert!(!item(greyed).1);
+        }
+        assert_eq!(item(UpdateShown::Current).0, format!("Up to date ({})", env!("CARGO_PKG_VERSION")));
+    }
+
+    #[test]
+    fn the_update_item_sits_above_quit_on_windows_only() {
+        let all = items(false, &state(), &Mics::default());
+        let above_quit = &all[all.len() - 2];
+        let is_update = matches!(above_quit, Item::Action { cmd: Command::Update { .. }, .. });
+        assert_eq!(is_update, cfg!(windows));
     }
 
     #[test]

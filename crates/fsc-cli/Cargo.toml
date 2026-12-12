@@ -13,4 +13,5 @@ path = "src/main.rs"
 fsc-core.workspace = true
 anyhow.workspace = true
 clap = { version = "4", features = ["derive"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 serde_json.workspace = true

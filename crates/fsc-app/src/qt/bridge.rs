@@ -452,7 +452,7 @@ impl qobject::Backend {
         let icon = matches!(u, TrayUpdate::Icon(_));
         match u {
             TrayUpdate::Icon(st) => self.as_mut().rust_mut().tray.icon = Some(st),
-            TrayUpdate::Menu(m) => self.as_mut().rust_mut().tray.menu = Some(m),
+            TrayUpdate::Menu(m) => self.as_mut().rust_mut().tray.menu = Some(*m),
         }
         self.tray_refresh(icon);
     }

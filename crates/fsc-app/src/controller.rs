@@ -18,6 +18,9 @@ use fsc_core::ipc::{Command, Reply};
 use fsc_core::lang::{self, Language, Spoken};
 use fsc_core::permission::{self, Answer, PermissionAsk};
 
+mod updates;
+pub use updates::UpdateEvent;
+
 use crate::AppEvent;
 use crate::draw::{Canvas, Frame, dotfont, panel, viz::Viz};
 use crate::history::{Card, History, Kind};
@@ -99,6 +102,8 @@ pub enum Timer {
     HangUp,
     /// Quit even though the memory save hasn't reported back.
     QuitAnyway,
+    /// Windows: time to look for a newer version.
+    UpdateCheck,
 }
 
 /// A permission question on screen.
@@ -177,6 +182,8 @@ struct State {
     unsaved: Option<(String, String)>,
     /// The voice in use being downloaded, and how far (percent).
     fetching: Option<(String, u32)>,
+    /// Windows: a newer version found, or being installed.
+    updates: updates::Updates,
     /// Every voice download running (one per voice: two would write the
     /// same file).
     downloads: Vec<String>,
@@ -357,6 +364,7 @@ impl Controller {
                 piper_voice,
                 voice_name,
                 fetching: None,
+                updates: updates::Updates::default(),
                 wanted: None,
                 unsaved: None,
                 downloads: Vec::new(),
@@ -409,6 +417,7 @@ impl Controller {
         };
         c.restore_meta();
         c.use_palette_source();
+        c.start_updates();
         c
     }
 
@@ -466,6 +475,7 @@ impl Controller {
             AppEvent::Capture(c) => self.capture_event(c),
             AppEvent::Audio(e) => self.audio_event(e),
             AppEvent::VoiceFetch { voice, progress } => self.voice_fetch(voice, progress),
+            AppEvent::Update(e) => self.update_event(e),
             AppEvent::Theme(mode) => self.set_theme(mode),
             AppEvent::Accent(c) => {
                 self.st.desktop_accent = c;
@@ -505,6 +515,7 @@ impl Controller {
                 }
             }
             Timer::QuitAnyway => self.effects.push(Effect::Quit),
+            Timer::UpdateCheck => self.update_timer(),
         }
     }
 
@@ -618,6 +629,7 @@ impl Controller {
             }
             Command::Language { code } => return self.set_language(code),
             Command::Voice { name } => return self.set_voice(name),
+            Command::Update { install } => return self.update_command(install),
             Command::Quit => self.quit(),
         }
         Reply::ok()
@@ -2414,10 +2426,11 @@ impl Controller {
             language: st.spoken.code,
             voice: st.wanted.clone().unwrap_or_else(|| st.voice_name.clone()),
             fetching: st.fetching.clone(),
+            update: st.updates.shown.clone(),
         };
         if st.menu_sent.as_ref() != Some(&menu) {
             st.menu_sent = Some(menu.clone());
-            let _ = self.tray_tx.send(TrayUpdate::Menu(menu));
+            let _ = self.tray_tx.send(TrayUpdate::Menu(Box::new(menu)));
         }
     }
 

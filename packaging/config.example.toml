@@ -103,3 +103,6 @@ screen_tool = "ask"           # the agent's tool to look at your screen: "ask" e
 type = "alt+a"                # open the popup to type ("alt" is Option on a Mac; "" for none)
 talk = "alt+shift+a"          # hold to talk, or tap and just talk
 look = "alt+s"                # pick a part of the screen to ask about (`fsc look`)
+
+[updates]                     # Windows only (pacman, Nix, Homebrew and Scoop update FSC elsewhere)
+check = true                  # look for a newer version at start and once a day; the tray menu says when there is one

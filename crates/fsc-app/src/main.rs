@@ -70,6 +70,8 @@ pub enum AppEvent {
     /// A voice download moved on: `Ok(Some(percent))` while it runs,
     /// `Ok(None)` when it's done, `Err` if it failed.
     VoiceFetch { voice: String, progress: Result<Option<u32>, String> },
+    /// Windows: news of looking for, or installing, a newer version.
+    Update(controller::UpdateEvent),
     /// A timer the controller set is due.
     Timer(controller::Timer),
     /// A minute has passed (idle sessions are rotated).

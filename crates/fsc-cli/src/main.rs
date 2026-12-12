@@ -164,6 +164,26 @@ enum Cmd {
         #[arg(long, short)]
         yes: bool,
     },
+    /// Windows: install the newest version (fscd downloads it, quits and
+    /// starts again). Elsewhere your package manager updates FSC.
+    Update {
+        /// Only say whether there's a newer version
+        #[arg(long)]
+        check: bool,
+    },
+    /// The last step of an update, run from the new version's folder by
+    /// fscd as it quits: wait for it to exit, copy the new files into the
+    /// app's folder, and start the new fscd.
+    #[command(hide = true)]
+    ApplyUpdate {
+        #[arg(long)]
+        from: std::path::PathBuf,
+        #[arg(long)]
+        to: std::path::PathBuf,
+        /// fscd's process id.
+        #[arg(long)]
+        pid: u32,
+    },
     /// Download any missing speech models (whisper, silero VAD, piper voice)
     FetchModels {
         /// Print the default models' URLs instead (for the release check)
@@ -239,6 +259,9 @@ fn main() -> ExitCode {
         Cmd::History { number, path, open: false } => return history(number, path),
         Cmd::Look => Command::Look,
         Cmd::Mcp => return mcp::run(),
+        Cmd::Update { check: true } => return check_update(),
+        Cmd::Update { check: false } => Command::Update { install: true },
+        Cmd::ApplyUpdate { from, to, pid } => return apply_update(&from, &to, pid),
         Cmd::Autostart { state, desktop, yes } => {
             let remove = state == OnOff::Off;
             return setup_keys::run(setup_keys::Args { what: setup_keys::What::Autostart, desktop, remove, yes, force: false });
@@ -319,6 +342,61 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// `fsc update --check`: asks GitHub itself, so fscd needn't be running.
+fn check_update() -> ExitCode {
+    let current = env!("CARGO_PKG_VERSION");
+    match fsc_core::update::latest() {
+        Ok(Some(rel)) if fsc_core::update::newer(current, &rel.version) => {
+            let how = if cfg!(windows) { "`fsc update` (or the tray menu) installs it" } else { "your package manager installs it" };
+            println!("{} is out (this is {current}): {how}.", rel.version);
+            ExitCode::SUCCESS
+        }
+        Ok(_) => {
+            println!("{current} is the newest version.");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("fsc: {e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `fsc apply-update`: see `Cmd::ApplyUpdate`. It has no console (fscd
+/// starts it without one), so it says how it went in `update.log`, beside
+/// fscd's log.
+fn apply_update(from: &std::path::Path, to: &std::path::Path, pid: u32) -> ExitCode {
+    use std::io::Write;
+    let state = fsc_core::paths::state_dir();
+    if let Some(d) = &state {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let log_path = state.map(|d| d.join("update.log"));
+    let mut log = |line: &str| {
+        let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
+        if let Some(mut f) = log_path.as_ref().and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok()) {
+            let _ = writeln!(f, "{stamp} {line}");
+        }
+        eprintln!("fsc: {line}");
+    };
+    log(&format!("updating {} from {}", to.display(), from.display()));
+    if !fsc_core::update::wait_for_exit(pid, std::time::Duration::from_secs(120)) {
+        log("fscd didn't quit within 2 minutes; the update wasn't installed");
+        return ExitCode::FAILURE;
+    }
+    let result = fsc_core::update::apply(from, to, &mut log);
+    if let Err(e) = &result {
+        log(&format!("the update wasn't installed: {e:#}"));
+    }
+    // The new fscd, or the old one again if the update failed.
+    let fscd = to.join("fscd.exe");
+    match std::process::Command::new(&fscd).current_dir(to).spawn() {
+        Ok(_) => log(&format!("started {}", fscd.display())),
+        Err(e) => log(&format!("couldn't start {}: {e}", fscd.display())),
+    }
+    if result.is_ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
 /// `fsc history`: reads the saved files itself, so fscd needn't be running.

@@ -20,7 +20,7 @@ use crate::tray_menu::{self, Item, MenuState, Mics, TrayUpdate};
 /// Hand the controller's updates to the Qt thread, which shows them.
 pub async fn run(initial: IconState, menu: MenuState, mut rx: mpsc::UnboundedReceiver<TrayUpdate>, tx: async_channel::Sender<AppEvent>) {
     let _ = tx.send(AppEvent::Tray(TrayUpdate::Icon(initial))).await;
-    let _ = tx.send(AppEvent::Tray(TrayUpdate::Menu(menu))).await;
+    let _ = tx.send(AppEvent::Tray(TrayUpdate::Menu(Box::new(menu)))).await;
     let _ = tx.send(AppEvent::TrayMics(list_mics().await)).await;
     while let Some(u) = rx.recv().await {
         if tx.send(AppEvent::Tray(u)).await.is_err() {
@@ -64,7 +64,9 @@ impl QtTray {
             .into_iter()
             .map(|item| match item {
                 Item::Separator => json!({ "kind": "sep" }),
-                Item::Action { label, cmd, .. } => json!({ "kind": "action", "label": label, "act": act(Some(cmd)) }),
+                Item::Action { label, enabled, cmd, .. } => {
+                    json!({ "kind": "action", "label": label, "enabled": enabled, "act": act(Some(cmd)) })
+                }
                 Item::Check { label, checked, cmd } => {
                     json!({ "kind": "check", "label": label, "checked": checked, "act": act(Some(cmd)) })
                 }
@@ -170,6 +172,7 @@ mod tests {
                 language: "en",
                 voice: "en_GB-alan-medium".into(),
                 fetching: None,
+                update: Default::default(),
             }),
             ..Default::default()
         };

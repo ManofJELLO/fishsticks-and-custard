@@ -117,6 +117,7 @@ P.SystemTrayIcon {
     function set(e, it) {
         e.text = label(it.label)
         e.act = it.act
+        e.enabled = it.enabled !== false
         if (it.kind === "check") e.checked = it.checked
     }
 

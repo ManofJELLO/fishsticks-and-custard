@@ -19,6 +19,24 @@ pub struct Config {
     pub keys: KeysConfig,
     pub history: HistoryConfig,
     pub context: ContextConfig,
+    pub updates: UpdatesConfig,
+}
+
+/// Windows: how fscd keeps itself up to date (no package manager does
+/// there, unless Scoop installed it).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct UpdatesConfig {
+    /// Ask GitHub for the newest version at start and once a day; the
+    /// tray menu says when there is one. Off: only when you ask (the tray's
+    /// "Check for updates", `fsc update`).
+    pub check: bool,
+}
+
+impl Default for UpdatesConfig {
+    fn default() -> Self {
+        Self { check: true }
+    }
 }
 
 /// What the agent may know of the screen.
