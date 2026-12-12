@@ -1,0 +1,49 @@
+# Install from the published apt repositories the way the README says, on a
+# clean Debian 13 and Ubuntu 26.04: after each deb.yml run, or by hand.
+
+name: apt-check
+
+on:
+  workflow_run:
+    workflows: [deb]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "debian:trixie", suite: debian13 }
+          - { image: "ubuntu:26.04", suite: ubuntu26.04 }
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Add the repository (README, "Debian and Ubuntu" step 1)
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl
+          curl -fsSLo /etc/apt/keyrings/fishsticks-and-custard.asc \
+            https://github.com/ManofJELLO/fishsticks-and-custard/releases/download/${{ matrix.suite }}/fishsticks-and-custard.asc
+          tee /etc/apt/sources.list.d/fishsticks-and-custard.sources > /dev/null <<EOF
+          Types: deb
+          URIs: https://github.com/ManofJELLO/fishsticks-and-custard/releases/download/
+          Suites: ${{ matrix.suite }}/
+          Signed-By: /etc/apt/keyrings/fishsticks-and-custard.asc
+          EOF
+          cat /etc/apt/sources.list.d/fishsticks-and-custard.sources
+
+      - name: Install it (step 2)
+        run: |
+          apt-get update 2>&1 | tee update.log
+          if grep -qiE "^(W|E):" update.log; then echo "::error::apt update complained"; exit 1; fi
+          apt-get install -y fishsticks-and-custard
+          apt-cache policy fishsticks-and-custard
+          fsc --version
