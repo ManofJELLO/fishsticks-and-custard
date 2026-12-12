@@ -67,6 +67,15 @@ jobs:
         with:
           ref: ${{ env.REF }}
 
+      # whisper.cpp compiles for the build machine's own CPU (-march=native),
+      # which crashes on older ones ("Illegal instruction"), unless
+      # SOURCE_DATE_EPOCH is set (the Arch package gets it from makepkg).
+      - name: Build for any CPU
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$PWD"
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+
       - name: Check tag matches version
         if: startsWith(env.REF, 'v')
         shell: bash
@@ -77,7 +86,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2.9.3
         with:
-          key: ${{ matrix.suite }}
+          key: ${{ matrix.suite }}-any-cpu
 
       - name: Build
         shell: bash

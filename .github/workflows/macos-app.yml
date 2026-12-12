@@ -31,6 +31,15 @@ jobs:
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
 
+      # whisper.cpp compiles for the build machine's own CPU (-march=native),
+      # which crashes on older ones ("Illegal instruction"), unless
+      # SOURCE_DATE_EPOCH is set (the Arch package gets it from makepkg).
+      - name: Build for any CPU
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$PWD"
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+
       - name: Check tag matches the version
         id: version
         run: |

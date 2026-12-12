@@ -31,6 +31,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # whisper.cpp compiles for the build machine's own CPU (-march=native),
+      # which crashes on older ones ("Illegal instruction"), unless
+      # SOURCE_DATE_EPOCH is set (the Arch package gets it from makepkg).
+      - name: Build for any CPU
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$PWD"
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+
       - name: Rust (stable)
         run: rustup update stable && rustup default stable && rustc --version
 
@@ -46,6 +55,8 @@ jobs:
         run: brew install cmake pkg-config espeak-ng librsvg
 
       - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          key: any-cpu
 
       - name: Build
         run: cargo build --release --workspace --locked
@@ -72,6 +83,15 @@ jobs:
       CARGO_TARGET_DIR: C:\t
     steps:
       - uses: actions/checkout@v7
+
+      # whisper.cpp compiles for the build machine's own CPU (-march=native),
+      # which crashes on older ones ("Illegal instruction"), unless
+      # SOURCE_DATE_EPOCH is set (the Arch package gets it from makepkg).
+      - name: Build for any CPU
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$PWD"
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
 
       - name: Rust (stable)
         run: rustup update stable && rustup default stable && rustc --version
@@ -111,6 +131,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2.9.3
         with:
           workspaces: ". -> C:\\t"
+          key: any-cpu
 
       - name: Build
         # PowerShell, not Git Bash: there Git's own `link` (coreutils)
