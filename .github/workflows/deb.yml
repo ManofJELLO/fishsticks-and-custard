@@ -1,0 +1,235 @@
+# Build the .deb for Debian 13 and Ubuntu 26.04 for a version tag, check that
+# each installs and draws its popup on a clean system, then publish them:
+# attached to the tag's release, and as a signed apt repository per system,
+# each on its own GitHub release ("debian13", "ubuntu26.04"):
+#
+#   Types: deb
+#   URIs: https://github.com/ManofJELLO/fishsticks-and-custard/releases/download/
+#   Suites: debian13/
+#   Signed-By: /etc/apt/keyrings/fishsticks-and-custard.asc
+#
+# These are "flat" repositories (a suite ending in "/"): release assets can't
+# sit in folders, so each one's Packages, Release and .deb are side by side.
+# The packages are signed with the pacman repository's key (package.yml).
+
+name: deb
+
+on:
+  push:
+    # Plain versions only, as for the pacman repository.
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Tag or branch to build, e.g. v0.16.7 or main"
+        required: true
+      publish:
+        description: "Publish (only for a version tag): attach to its release and update the apt repositories"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  REF: ${{ github.event.inputs.ref || github.ref_name }}
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "debian:trixie", suite: debian13 }
+          - { image: "ubuntu:26.04", suite: ubuntu26.04 }
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      # Debian keeps Qt's own tools out of PATH; cxx-qt finds the rest from qmake.
+      QMAKE: /usr/lib/qt6/bin/qmake
+    steps:
+      - name: Build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git file build-essential dpkg-dev \
+            pkg-config clang libclang-dev cmake \
+            qt6-base-dev qt6-base-dev-tools qt6-declarative-dev qt6-declarative-dev-tools libwayland-dev \
+            libvulkan-dev glslc libpipewire-0.3-dev libspa-0.2-dev libasound2-dev libpcaudio-dev libsonic-dev
+
+      - name: Rust (stable)
+        run: |
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.REF }}
+
+      - name: Check tag matches version
+        if: startsWith(env.REF, 'v')
+        shell: bash
+        run: |
+          cargo_ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "ref=$REF cargo=$cargo_ver"
+          [ "$REF" = "v$cargo_ver" ] || { echo "::error::the tag and the Cargo version must match"; exit 1; }
+
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          key: ${{ matrix.suite }}
+
+      - name: Build
+        shell: bash
+        run: |
+          # whisper.cpp's shader generator can drop shaders and fail the link
+          # (see package.yml): on that failure only, rebuild whisper with every
+          # glslc run one at a time.
+          build() { cargo build --locked --release -p fsc-app -p fsc-cli 2>&1 | tee "$RUNNER_TEMP/build.log"; }
+          if ! build; then
+            grep -qE "undefined (reference to|symbol).*_cm1" "$RUNNER_TEMP/build.log" || exit 1
+            echo "::warning::whisper.cpp shaders went missing; rebuilding them one at a time"
+            mkdir -p /opt/glslc-serial
+            printf '#!/bin/sh\nexec flock /tmp/glslc.lock %s "$@"\n' "$(command -v glslc)" > /opt/glslc-serial/glslc
+            chmod 755 /opt/glslc-serial/glslc
+            cargo clean --release -p whisper-rs-sys
+            PATH="/opt/glslc-serial:$PATH" build
+          fi
+
+      - name: Test
+        run: cargo test --locked --release -p fsc-core
+
+      - name: Package
+        run: packaging/debian/build-deb.sh "${{ matrix.suite }}" "$RUNNER_TEMP/deb"
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: deb-${{ matrix.suite }}
+          path: ${{ runner.temp }}/deb/*.deb
+          retention-days: 14
+
+  # On a clean system: install the package (apt finds its dependencies), then
+  # start it and draw the popup.
+  test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "debian:trixie", suite: debian13 }
+          - { image: "ubuntu:26.04", suite: ubuntu26.04 }
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.REF }}
+
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: deb-${{ matrix.suite }}
+          path: ${{ runner.temp }}/deb
+
+      - name: Install
+        run: |
+          apt-get update
+          apt-get install -y "$RUNNER_TEMP"/deb/*.deb
+          apt-get install -y --no-install-recommends sway dbus
+          fsc --version
+
+      - name: Start it and draw the popup
+        run: |
+          useradd -m tester
+          mkdir -p "$RUNNER_TEMP/shot"
+          chown tester "$RUNNER_TEMP/shot"
+          runuser -u tester -- dbus-run-session -- bash packaging/debian/smoke-test.sh "$RUNNER_TEMP/shot/popup.png"
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: popup-${{ matrix.suite }}
+          path: ${{ runner.temp }}/shot/popup.png
+          if-no-files-found: ignore
+          retention-days: 14
+
+  publish:
+    needs: test
+    if: startsWith(github.event.inputs.ref || github.ref_name, 'v') && (github.event_name == 'push' || github.event.inputs.publish == 'true')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: apt-repo
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.REF }}
+
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: deb-*
+          path: ${{ runner.temp }}/repo
+          # One folder per system, named after its suite: repo/debian13/*.deb
+          merge-multiple: false
+
+      - name: Tools
+        run: sudo apt-get install -y --no-install-recommends apt-utils
+
+      - name: Import signing key
+        env:
+          KEY: ${{ secrets.PACKAGER_GPG_KEY }}
+        run: |
+          echo "$KEY" | gpg --batch --import
+          echo "FPR=$(cat packaging/arch/signing-key.fpr)" >> "$GITHUB_ENV"
+
+      - name: Build the repositories
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/repo"
+          for d in deb-*; do mv "$d" "${d#deb-}"; done
+          for suite in */; do
+            suite=${suite%/}
+            # Filenames in Packages are relative to the URI, above the suite.
+            apt-ftparchive packages "$suite" > "$suite/Packages"
+            gzip -9kn "$suite/Packages"
+            apt-ftparchive \
+              -o APT::FTPArchive::Release::Origin="Fishsticks & Custard" \
+              -o APT::FTPArchive::Release::Label="Fishsticks & Custard" \
+              -o APT::FTPArchive::Release::Description="Fishsticks & Custard for $suite" \
+              release "$suite" > "$suite/Release.tmp"
+            mv "$suite/Release.tmp" "$suite/Release"
+            gpg --batch --yes --local-user "$FPR" --digest-algo SHA512 --clearsign -o "$suite/InRelease" "$suite/Release"
+            gpg --batch --yes --local-user "$FPR" --digest-algo SHA512 -abs -o "$suite/Release.gpg" "$suite/Release"
+            cp "$GITHUB_WORKSPACE/packaging/arch/fishsticks-and-custard.asc" "$suite/"
+            ls -l "$suite"
+            cat "$suite/Packages"
+          done
+
+      - name: Publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/repo"
+          # The tag's own release, for downloading a .deb directly.
+          gh release view -R "$GITHUB_REPOSITORY" "$REF" >/dev/null 2>&1 || \
+            gh release create -R "$GITHUB_REPOSITORY" "$REF" --verify-tag --latest=false --title "$REF" --notes ""
+          gh release upload -R "$GITHUB_REPOSITORY" "$REF" ./*/*.deb --clobber
+
+          for suite in */; do
+            suite=${suite%/}
+            gh release view -R "$GITHUB_REPOSITORY" "$suite" >/dev/null 2>&1 || \
+              gh release create -R "$GITHUB_REPOSITORY" "$suite" --latest=false --title "apt repository: $suite" \
+                --notes "Signed apt repository for $suite. See the README's install section. Assets here are replaced on every release."
+            # New packages first, then the index that names them, and only then
+            # drop old packages: the live index never names a missing file.
+            gh release upload -R "$GITHUB_REPOSITORY" "$suite" "$suite"/*.deb --clobber
+            gh release upload -R "$GITHUB_REPOSITORY" "$suite" "$suite/Packages" "$suite/Packages.gz" "$suite/fishsticks-and-custard.asc" --clobber
+            gh release upload -R "$GITHUB_REPOSITORY" "$suite" "$suite/Release" "$suite/Release.gpg" "$suite/InRelease" --clobber
+            for a in $(gh release view -R "$GITHUB_REPOSITORY" "$suite" --json assets --jq '.assets[].name'); do
+              case "$a" in
+                *.deb) [ -e "$suite/$a" ] || gh release delete-asset -R "$GITHUB_REPOSITORY" "$suite" "$a" --yes ;;
+              esac
+            done
+          done
