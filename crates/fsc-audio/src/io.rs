@@ -6,9 +6,12 @@
 
 use anyhow::{Context, Result, anyhow};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{BufferSize, Device, DeviceDirection, FromSample, Sample, SampleFormat, SizedSample, Stream, StreamConfig, SupportedStreamConfig};
+use cpal::{
+    BufferSize, Device, DeviceDirection, ErrorKind, FromSample, Sample, SampleFormat, SizedSample, Stream, StreamConfig,
+    SupportedStreamConfig,
+};
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -276,51 +279,79 @@ where
 /// delivers (silent) audio anyway.
 const MIC_STALL: Duration = Duration::from_secs(10);
 
+/// What a stream's errors mean for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Trouble {
+    /// A glitch, or news the stream carries on through: keep it.
+    None,
+    /// It has to be built again (on Windows, a stream on the default mic
+    /// does when the default changes, as when a Bluetooth headset switches
+    /// to its headset profile).
+    Rebuild,
+    /// The device is gone, or the error is one nothing fixes.
+    Dead,
+}
+
+impl Trouble {
+    fn of(e: &cpal::Error) -> Self {
+        match e.kind() {
+            // cpal reports every buffer over- or underrun (Windows: each
+            // discontinuity a Bluetooth mic has), a route that followed the
+            // default device, and a refused real-time thread: the stream
+            // still works after each.
+            ErrorKind::Xrun | ErrorKind::DeviceChanged | ErrorKind::RealtimeDenied => Trouble::None,
+            ErrorKind::StreamInvalidated => Trouble::Rebuild,
+            _ => Trouble::Dead,
+        }
+    }
+}
+
+/// A stream's error callback: records the worst `Trouble` so far in
+/// `trouble` and logs it (a glitch only the first time: they can come by
+/// the hundred).
+fn error_handler(what: &'static str, trouble: Arc<AtomicU8>) -> impl FnMut(cpal::Error) + Send + Clone + 'static {
+    let glitched = Arc::new(AtomicBool::new(false));
+    move |e: cpal::Error| {
+        let t = Trouble::of(&e);
+        if t != Trouble::None || !glitched.swap(true, Ordering::Relaxed) {
+            let more = if t == Trouble::None { " (carrying on; more of these aren't logged)" } else { "" };
+            eprintln!("fsc: {what} error: {e}{more}");
+        }
+        trouble.fetch_max(t as u8, Ordering::Relaxed);
+    }
+}
+
+/// A mic stream that has to be built again is, in place, at most this many
+/// times in `REBUILD_WINDOW`; past that it counts as failed (and its owner
+/// waits before opening it again).
+const MAX_REBUILDS: usize = 5;
+const REBUILD_WINDOW: Duration = Duration::from_secs(60);
+
 /// An open microphone. Captured 16 kHz mono samples accumulate in `buf`.
 pub struct Mic {
     /// `voice.input_device` when it was opened.
     pub device: String,
-    _stream: Stream,
+    stream: Stream,
     buf: Arc<Mutex<Vec<f32>>>,
-    /// The stream reported an error (e.g. the device was unplugged).
-    dead: Arc<AtomicBool>,
+    /// The stream's errors (`Trouble as u8`), e.g. the device was unplugged.
+    trouble: Arc<AtomicU8>,
     last_data: std::cell::Cell<Instant>,
+    rebuilt: Vec<Instant>,
 }
 
 impl Mic {
     pub fn open(device_name: &str) -> Result<Self> {
-        let host = cpal::default_host();
-        let dev = find_input(&host, device_name)?;
         let buf: Arc<Mutex<Vec<f32>>> = Arc::default();
-
-        let dead = Arc::new(AtomicBool::new(false));
-        let on_err = {
-            let dead = dead.clone();
-            move |e: cpal::Error| {
-                eprintln!("fsc: mic error: {e}");
-                dead.store(true, Ordering::Relaxed);
-            }
-        };
-
-        let wanted = StreamConfig { channels: 1, sample_rate: MIC_RATE, buffer_size: BufferSize::Default };
-        let sink = buf.clone();
-        let direct = dev.build_input_stream::<f32, _, _>(
-            wanted,
-            move |data: &[f32], _| sink.lock().unwrap().extend_from_slice(data),
-            on_err.clone(),
-            None,
-        );
-
-        let stream = match direct {
-            Ok(s) => s,
-            Err(e) => {
-                eprintln!("fsc: mic refused 16 kHz mono ({e}); converting locally");
-                let def = dev.default_input_config().context("mic default config")?;
-                with_sample_type!(def.sample_format(), mic_fallback(&dev, &def, buf.clone(), on_err))?
-            }
-        };
-        stream.play()?;
-        Ok(Self { device: device_name.to_string(), _stream: stream, buf, dead, last_data: std::cell::Cell::new(Instant::now()) })
+        let trouble = Arc::new(AtomicU8::new(Trouble::None as u8));
+        let stream = mic_stream(device_name, &buf, &trouble)?;
+        Ok(Self {
+            device: device_name.to_string(),
+            stream,
+            buf,
+            trouble,
+            last_data: std::cell::Cell::new(Instant::now()),
+            rebuilt: Vec::new(),
+        })
     }
 
     /// Take everything captured since the last call.
@@ -332,10 +363,77 @@ impl Mic {
         data
     }
 
-    /// The device went away or stopped delivering audio: reopen it.
-    pub fn failed(&self) -> bool {
-        self.dead.load(Ordering::Relaxed) || self.last_data.get().elapsed() > MIC_STALL
+    /// The device went away or stopped delivering audio: reopen it. A stream
+    /// that only has to be built again is, here, without letting go of the
+    /// mic: a Bluetooth headset let go of even for a moment leaves its
+    /// headset profile, and opening it again switches it back.
+    pub fn failed(&mut self) -> bool {
+        if self.trouble() == Trouble::Rebuild {
+            self.rebuild();
+        }
+        self.trouble() == Trouble::Dead || self.last_data.get().elapsed() > MIC_STALL
     }
+
+    fn trouble(&self) -> Trouble {
+        match self.trouble.load(Ordering::Relaxed) {
+            0 => Trouble::None,
+            1 => Trouble::Rebuild,
+            _ => Trouble::Dead,
+        }
+    }
+
+    fn rebuild(&mut self) {
+        self.rebuilt.retain(|t| t.elapsed() < REBUILD_WINDOW);
+        if self.rebuilt.len() >= MAX_REBUILDS {
+            eprintln!("fsc: mic stream rebuilt {MAX_REBUILDS} times in {}s; giving up on it", REBUILD_WINDOW.as_secs());
+            self.trouble.store(Trouble::Dead as u8, Ordering::Relaxed);
+            return;
+        }
+        self.rebuilt.push(Instant::now());
+        // A fresh flag: the old stream may still report errors until it's dropped.
+        let trouble = Arc::new(AtomicU8::new(Trouble::None as u8));
+        match mic_stream(&self.device, &self.buf, &trouble) {
+            Ok(stream) => {
+                // The old stream goes only now, so the device is never let go.
+                self.stream = stream;
+                self.trouble = trouble;
+                self.last_data.set(Instant::now());
+                eprintln!("fsc: mic stream rebuilt");
+            }
+            Err(e) => {
+                eprintln!("fsc: could not rebuild the mic stream: {e:#}");
+                self.trouble.store(Trouble::Dead as u8, Ordering::Relaxed);
+            }
+        }
+    }
+}
+
+/// A playing stream from the mic `device_name` names, adding 16 kHz mono
+/// samples to `buf` and its errors to `trouble`.
+fn mic_stream(device_name: &str, buf: &Arc<Mutex<Vec<f32>>>, trouble: &Arc<AtomicU8>) -> Result<Stream> {
+    let host = cpal::default_host();
+    let dev = find_input(&host, device_name)?;
+    let on_err = error_handler("mic", trouble.clone());
+
+    let wanted = StreamConfig { channels: 1, sample_rate: MIC_RATE, buffer_size: BufferSize::Default };
+    let sink = buf.clone();
+    let direct = dev.build_input_stream::<f32, _, _>(
+        wanted,
+        move |data: &[f32], _| sink.lock().unwrap().extend_from_slice(data),
+        on_err.clone(),
+        None,
+    );
+
+    let stream = match direct {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("fsc: mic refused 16 kHz mono ({e}); converting locally");
+            let def = dev.default_input_config().context("mic default config")?;
+            with_sample_type!(def.sample_format(), mic_fallback(&dev, &def, buf.clone(), on_err))?
+        }
+    };
+    stream.play()?;
+    Ok(stream)
 }
 
 #[derive(Default)]
@@ -465,7 +563,16 @@ fn build_output(
     let dev = host.default_output_device().ok_or_else(|| anyhow!("no audio output found"))?;
     let on_err = {
         let dead = dead.clone();
+        let glitched = Arc::new(AtomicBool::new(false));
         move |e: cpal::Error| {
+            // A glitch: the stream carries on (see `Trouble`). Anything else
+            // reopens it on the current default (`revive_if_dead`).
+            if Trouble::of(&e) == Trouble::None {
+                if !glitched.swap(true, Ordering::Relaxed) {
+                    eprintln!("fsc: output error: {e} (carrying on; more of these aren't logged)");
+                }
+                return;
+            }
             eprintln!("fsc: output error: {e}");
             dead.store(true, Ordering::Relaxed);
         }
@@ -561,6 +668,21 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stream_errors() {
+        let of = |k| Trouble::of(&cpal::Error::new(k));
+        // Glitches and a followed route keep the stream: a Bluetooth mic on
+        // Windows reports discontinuities often.
+        assert_eq!(of(ErrorKind::Xrun), Trouble::None);
+        assert_eq!(of(ErrorKind::DeviceChanged), Trouble::None);
+        assert_eq!(of(ErrorKind::RealtimeDenied), Trouble::None);
+        assert_eq!(of(ErrorKind::StreamInvalidated), Trouble::Rebuild);
+        assert_eq!(of(ErrorKind::DeviceNotAvailable), Trouble::Dead);
+        assert_eq!(of(ErrorKind::BackendError), Trouble::Dead);
+        // The worst so far is kept (`fetch_max`).
+        assert!(Trouble::None < Trouble::Rebuild && Trouble::Rebuild < Trouble::Dead);
+    }
 
     #[test]
     fn resampler_rates() {

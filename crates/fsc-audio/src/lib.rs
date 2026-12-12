@@ -943,7 +943,9 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     fn step_listen(&mut self) {
         let Some(l) = self.listening.as_mut() else { return };
         let fresh = l.mic.drain();
-        if l.live.is_some() && l.mic.failed() {
+        // Asked even before it's live: a stream to rebuild is rebuilt then too.
+        let failed = l.mic.failed();
+        if l.live.is_some() && failed {
             // Transcribe what was said before it went.
             (self.emit)(AudioEvent::Error("microphone stopped".into()));
             if let Some(mut l) = self.listening.take() {

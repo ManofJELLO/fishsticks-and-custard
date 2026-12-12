@@ -305,6 +305,9 @@ fn run() -> Result<()> {
         eprintln!("fsc: OpenGL isn't working here (check the graphics driver), so the popup is drawn in software");
         qt::bridge::qobject::draw_in_software();
     }
+    // The popup's panel is see-through with rounded corners: on Windows the
+    // window has to ask for an alpha channel to show them.
+    qt::bridge::qobject::alpha_windows();
     // After the app exists, before its event loop runs (macOS sends the
     // keys through it). Kept until fscd exits.
     #[cfg(not(target_os = "linux"))]

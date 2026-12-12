@@ -62,6 +62,11 @@ pub mod qobject {
         #[namespace = "fsc"]
         fn draw_in_software();
 
+        /// Windows: Qt Quick windows have an alpha channel (it has to be
+        /// asked for there). Nothing elsewhere. Before the first window.
+        #[namespace = "fsc"]
+        fn alpha_windows();
+
         /// macOS: the popup floats on every Space and over full-screen apps;
         /// with `activate`, fscd becomes the active app; with `glass`, the
         /// system's glass is behind it. Nothing elsewhere.

@@ -105,6 +105,17 @@ inline void draw_in_software()
     QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
 }
 
+// Windows: Qt Quick windows get an alpha channel, without which the popup's
+// see-through panel and rounded corners come out opaque and square. (Qt
+// then draws through DirectComposition.) Before the first window is made.
+// Nothing elsewhere: Wayland and macOS windows have one already.
+inline void alpha_windows()
+{
+#ifdef _WIN32
+    QQuickWindow::setDefaultAlphaBuffer(true);
+#endif
+}
+
 // Whether the Wayland compositor offers wlr-layer-shell, which the layer
 // popup needs (GNOME's doesn't). Asked over a short connection of its own.
 // Elsewhere: false.
