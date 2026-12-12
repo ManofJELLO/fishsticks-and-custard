@@ -49,7 +49,8 @@ a small popup and, if you spoke, reads the reply aloud.
   [Homebrew](https://brew.sh). Speech recognition runs on the Mac's GPU.
 - **Or Linux on a Wayland desktop:** GNOME, KDE Plasma, COSMIC, Hyprland, Sway or niri
   (see [Desktops](#desktops)). It doesn't run on X11. Packages are for Arch Linux and
-  Arch-based distributions, and for Nix (NixOS, or Nix on any distribution), so far.
+  Arch-based distributions, Debian 13, Ubuntu 26.04, and Nix (NixOS, or Nix on any
+  distribution), so far.
   The tray icon needs a tray: KDE, COSMIC and Sway have one, Hyprland and niri need a
   bar with one (such as Waybar's `tray` module), and GNOME needs the AppIndicator
   extension. It works without one too.
@@ -61,7 +62,8 @@ a small popup and, if you spoke, reads the reply aloud.
 - **About 900 MB of disk** for the speech models.
 - **On Linux, a graphics card with Vulkan drivers** makes speech recognition fast: AMD
   (`vulkan-radeon`), Intel (`vulkan-intel`) or NVIDIA (`nvidia-utils`, or `vulkan-nouveau`
-  with the open driver). Without one it runs on the CPU with a smaller, less accurate
+  with the open driver). On Debian and Ubuntu, AMD and Intel's come in
+  `mesa-vulkan-drivers`, and NVIDIA's driver packages include theirs. Without one it runs on the CPU with a smaller, less accurate
   model (`cpu_model`), about two seconds per question. The log says which it's using.
 
 ## Install
@@ -201,6 +203,45 @@ updates**.
 
 7. **Start it.** Run `fscd`, or open **Fishsticks & Custard** from your app launcher. The
    police box appears in your tray.
+
+### Debian and Ubuntu
+
+Packages for Debian 13 (trixie) and Ubuntu 26.04 LTS, on x86_64. (Ubuntu 24.04's Qt is
+too old for the popup.)
+
+1. **Add the repository and its signing key.** On Ubuntu, write `ubuntu26.04` in place
+   of `debian13`, both times:
+
+   ```sh
+   sudo curl -fsSLo /etc/apt/keyrings/fishsticks-and-custard.asc \
+     https://github.com/ManofJELLO/fishsticks-and-custard/releases/download/debian13/fishsticks-and-custard.asc
+   sudo tee /etc/apt/sources.list.d/fishsticks-and-custard.sources > /dev/null <<'EOF'
+   Types: deb
+   URIs: https://github.com/ManofJELLO/fishsticks-and-custard/releases/download/
+   Suites: debian13/
+   Signed-By: /etc/apt/keyrings/fishsticks-and-custard.asc
+   EOF
+   ```
+
+   The key is the same one as the Arch repository's, with the fingerprint
+   `3286286EB33C3D8E9B47D6EF0A83688698B6FA30`.
+
+2. **Install it:**
+
+   ```sh
+   sudo apt update
+   sudo apt install fishsticks-and-custard
+   ```
+
+   To install a single version without the repository, download its `.deb` for your
+   system from the [releases](https://github.com/ManofJELLO/fishsticks-and-custard/releases)
+   and run `sudo apt install ./fishsticks-and-custard_*.deb`. It won't update itself
+   then.
+
+3. **From here it's the same as Arch, steps 4 to 7:** install an agent and sign in,
+   then `fsc fetch-models`, `fscd --self-test`, `fsc setup-keys`, `fsc autostart on`
+   and `fscd`. On Hyprland, Sway and niri, showing it your screen needs
+   `sudo apt install grim slurp`.
 
 ### NixOS and Nix
 
@@ -738,6 +779,14 @@ and open `fscd.exe` again.) With Scoop, quit it from the tray icon and run
 one, then `%APPDATA%\fsc` and `%LOCALAPPDATA%\fsc` to remove your settings, memory, models
 and log as well.
 
+**Debian and Ubuntu:** updates arrive with your normal `sudo apt update && sudo apt upgrade`.
+Afterwards, restart it with `fsc quit`, then `fscd`. To uninstall, first run
+`fsc setup-keys --remove` and `fsc autostart off`, then
+`sudo apt remove fishsticks-and-custard`, and delete
+`/etc/apt/sources.list.d/fishsticks-and-custard.sources` and
+`/etc/apt/keyrings/fishsticks-and-custard.asc` to drop the repository. Your settings and
+data stay in `~/.config/fsc` and `~/.local/share/fsc`, as on Arch.
+
 **Nix:** update with `nix profile upgrade fishsticks-and-custard` (or update your flake
 input), then restart it the same way. To uninstall, run `fsc setup-keys --remove` and
 `fsc autostart off`, then `nix profile remove fishsticks-and-custard` (or turn the
@@ -753,7 +802,7 @@ instead, take those lines out of your config first: both commands stop if they f
 
 Version 0.12.0 adds **Alt+S** to show it part of your screen. If you set up your keys
 with `fsc setup-keys`, run it again to add the new key. On Hyprland, Sway and niri it
-needs `grim` and `slurp` (`sudo pacman -S grim slurp`).
+needs `grim` and `slurp` (`sudo pacman -S grim slurp`, or `sudo apt install grim slurp`).
 
 ---
 
