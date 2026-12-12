@@ -54,7 +54,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates curl git file build-essential dpkg-dev \
-            pkg-config clang libclang-dev cmake \
+            pkg-config clang libclang-dev cmake libssl-dev \
             qt6-base-dev qt6-base-dev-tools qt6-declarative-dev qt6-declarative-dev-tools libwayland-dev \
             libvulkan-dev glslc libpipewire-0.3-dev libspa-0.2-dev libasound2-dev libpcaudio-dev libsonic-dev
 
