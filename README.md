@@ -116,7 +116,7 @@ Showing it your screen (Alt+S) is Linux-only for now.
 
    ```powershell
    .\fsc.exe fetch-models
-   .\fscd.exe --self-test 2>&1 | Out-Host
+   .\fscd.exe --self-test 2>&1 | % ToString
    ```
 
    The self-test speaks a sentence out loud and transcribes it back, so turn your
