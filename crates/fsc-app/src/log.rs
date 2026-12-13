@@ -17,8 +17,7 @@
 use std::fs::File;
 use std::io::{BufRead, BufReader, Seek, Write};
 use std::path::PathBuf;
-use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 const MAX_BYTES: u64 = 8 << 20;
 
@@ -32,26 +31,34 @@ pub fn now(fmt: &str) -> String {
     chrono::Local::now().format(fmt).to_string()
 }
 
-/// A copy of the pipe's read end, for `drain` to see what's still in it.
-static READER: OnceLock<File> = OnceLock::new();
-/// The copying thread holds text it hasn't written yet.
-static PENDING: AtomicBool = AtomicBool::new(false);
+/// The copying thread is running.
+static STARTED: AtomicBool = AtomicBool::new(false);
+/// How many `MARK` lines the copying thread has reached.
+static MARKS: AtomicU64 = AtomicU64::new(0);
+/// A line `drain` sends through the pipe; it never reaches the log.
+const MARK: &[u8] = b"\x1bfsc-drain\x1b";
 
 /// Wait (a second at most) until everything written to stderr is in the
 /// log: before exiting, and after a panic's message, which would otherwise
-/// die in the pipe with the process.
+/// die in the pipe with the process. A mark is sent down the pipe and waited
+/// for: lines are copied in order, so all before it are written by then.
+/// (Not asking the pipe what's left: on Windows that waits behind the
+/// copying thread's read, which only ends when something more is written,
+/// so fscd hung at quit until its watchdog wrote a line.)
 pub fn drain() {
-    let Some(reader) = READER.get() else { return };
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(1);
-    while std::time::Instant::now() < until {
-        match sys::queued(reader) {
-            Some(n) if n > 0 || PENDING.load(Ordering::Acquire) => {}
-            _ => break,
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
+    if !STARTED.load(Ordering::Acquire) {
+        return;
     }
-    // The thread may have just taken the last bytes off the pipe.
-    std::thread::sleep(std::time::Duration::from_millis(20));
+    let seen = MARKS.load(Ordering::Acquire);
+    let mut line = MARK.to_vec();
+    line.push(b'\n');
+    if std::io::stderr().write_all(&line).is_err() {
+        return;
+    }
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    while MARKS.load(Ordering::Acquire) == seen && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
 }
 
 /// Send stderr to the log from now on. Call it once, early, from the
@@ -89,8 +96,8 @@ fn open() -> std::io::Result<PathBuf> {
     let (read, write) = std::io::pipe()?;
     let terminal = sys::redirect(write)?;
     let read = sys::into_file(read);
-    let _ = READER.set(read.try_clone()?);
     std::thread::Builder::new().name("fsc-log".into()).spawn(move || copy(read, file, terminal))?;
+    STARTED.store(true, Ordering::Release);
     let report = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         report(info);
@@ -110,7 +117,11 @@ fn copy(read: File, mut file: File, mut terminal: Option<File>) {
         line.clear();
         match reader.read_until(b'\n', &mut line) {
             Ok(0) | Err(_) => return,
-            Ok(_) => PENDING.store(true, Ordering::Release),
+            Ok(_) => {}
+        }
+        if line.trim_ascii_end() == MARK {
+            MARKS.fetch_add(1, Ordering::AcqRel);
+            continue;
         }
         if let Some(t) = terminal.as_mut() {
             let _ = t.write_all(&line);
@@ -132,7 +143,6 @@ fn copy(read: File, mut file: File, mut terminal: Option<File>) {
         if reader.buffer().is_empty() {
             let _ = file.sync_data();
         }
-        PENDING.store(!reader.buffer().is_empty(), Ordering::Release);
     }
 }
 
@@ -164,14 +174,6 @@ mod sys {
             Ok(terminal)
         }
     }
-
-    /// Bytes waiting in the pipe, if that can be told.
-    pub fn queued(reader: &File) -> Option<usize> {
-        let mut queued: libc::c_int = 0;
-        // SAFETY: FIONREAD writes one int; the descriptor is open.
-        let ok = unsafe { libc::ioctl(reader.as_raw_fd(), libc::FIONREAD, &mut queued) } == 0;
-        ok.then_some(queued.max(0) as usize)
-    }
 }
 
 #[cfg(windows)]
@@ -181,7 +183,6 @@ mod sys {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandle};
     use windows_sys::Win32::Foundation::{DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Console::{GetConsoleMode, GetStdHandle, STD_ERROR_HANDLE, SetStdHandle};
-    use windows_sys::Win32::System::Pipes::PeekNamedPipe;
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
     // The C runtime's descriptors (the UCRT, which Rust, Qt and the C
@@ -235,15 +236,5 @@ mod sys {
             let me = GetCurrentProcess();
             (DuplicateHandle(me, handle, me, &mut out, 0, 0, DUPLICATE_SAME_ACCESS) != 0).then(|| OwnedHandle::from_raw_handle(out))
         }
-    }
-
-    /// Bytes waiting in the pipe, if that can be told.
-    pub fn queued(reader: &File) -> Option<usize> {
-        let mut avail = 0u32;
-        // SAFETY: only the count is asked for; the handle is open.
-        let ok = unsafe {
-            PeekNamedPipe(reader.as_raw_handle(), std::ptr::null_mut(), 0, std::ptr::null_mut(), &mut avail, std::ptr::null_mut())
-        } != 0;
-        ok.then_some(avail as usize)
     }
 }
