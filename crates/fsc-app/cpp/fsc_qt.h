@@ -128,8 +128,9 @@ inline void alpha_windows()
 #endif
 }
 
-// Windows: whether the system can blur what's behind a window (a system
-// backdrop: Windows 11 22H2, build 22621, and later). Elsewhere: false.
+// Windows: whether the popup gets a blur behind it and the system's round
+// corners (win::backdrop): Windows 11 22H2, build 22621, and later.
+// Elsewhere: false.
 inline bool window_backdrop()
 {
 #ifdef _WIN32
@@ -145,30 +146,61 @@ namespace win {
 // From dwmapi.h, by number: older SDKs lack the names.
 constexpr DWORD USE_IMMERSIVE_DARK_MODE = 20;   // DWMWA_USE_IMMERSIVE_DARK_MODE
 constexpr DWORD WINDOW_CORNER_PREFERENCE = 33;  // DWMWA_WINDOW_CORNER_PREFERENCE
-constexpr DWORD SYSTEMBACKDROP_TYPE = 38;       // DWMWA_SYSTEMBACKDROP_TYPE
 constexpr int CORNER_DONOTROUND = 1;            // DWMWCP_DONOTROUND
 constexpr int CORNER_ROUND = 2;                 // DWMWCP_ROUND: 8 px, scaled
-constexpr int BACKDROP_NONE = 1;                // DWMSBT_NONE
-constexpr int BACKDROP_ACRYLIC = 3;             // DWMSBT_TRANSIENTWINDOW
 
-// The system's acrylic behind the whole window (`blur`), or none. The
-// window is then rounded by the system, at its own radius, which the
-// panel is drawn to (panel::WINDOWS_RADIUS); the blur covers the window's
-// whole shape, so the window has to be that shape. Without the blur the
-// window stays square, and its corners are see-through where the panel's
-// round ones leave them.
+// user32's SetWindowCompositionAttribute, which has no header: the blur
+// behind a window as the taskbar and Start have it (TranslucentTB uses it).
+struct AccentPolicy {
+    int state;
+    int flags;
+    DWORD gradient;  // 0xAABBGGRR, a tint the system draws under the window
+    int animation;
+};
+struct CompositionData {
+    int attribute;
+    void* data;
+    SIZE_T size;
+};
+constexpr int ACCENT_DISABLED = 0;
+constexpr int ACCENT_ACRYLIC = 4;               // ACCENT_ENABLE_ACRYLICBLURBEHIND
+constexpr int WCA_ACCENT_POLICY = 19;
+
+inline void accent(HWND hwnd, int state)
+{
+    using Set = BOOL(WINAPI*)(HWND, CompositionData*);
+    static const Set set = [] {
+        HMODULE user32 = GetModuleHandleW(L"user32.dll");
+        return user32 ? reinterpret_cast<Set>(GetProcAddress(user32, "SetWindowCompositionAttribute")) : nullptr;
+    }();
+    if (!set) {
+        return;
+    }
+    // Next to no tint of its own: the panel draws acrylic's. Not none, as
+    // some builds draw a zero-alpha gradient as solid.
+    AccentPolicy policy{state, 0, 0x01000000, 0};
+    CompositionData data{WCA_ACCENT_POLICY, &policy, sizeof policy};
+    set(hwnd, &data);
+}
+
+// A blur behind the whole window (`blur`), or none. The window is then
+// rounded by the system, at its own radius, which the panel is drawn to
+// (panel::WINDOWS_RADIUS), as the blur covers the window's whole shape.
+// Without the blur the window stays square, and its corners are
+// see-through where the panel's round ones leave them.
+//
+// The blur is the composition attribute's, not the documented system
+// backdrop (DWMWA_SYSTEMBACKDROP_TYPE): that drew solid grey instead
+// (2026-12-13, Windows 11 26300), as it does for an inactive window or with
+// transparency effects off. Where the accent's blur isn't drawn, the
+// desktop shows through unblurred, as under the other styles.
 inline void backdrop(HWND hwnd, bool blur, bool dark)
 {
     BOOL dark_mode = dark ? TRUE : FALSE;
     DwmSetWindowAttribute(hwnd, USE_IMMERSIVE_DARK_MODE, &dark_mode, sizeof dark_mode);
     int corner = blur ? CORNER_ROUND : CORNER_DONOTROUND;
     DwmSetWindowAttribute(hwnd, WINDOW_CORNER_PREFERENCE, &corner, sizeof corner);
-    // The backdrop shows through the frame, which is extended over all of
-    // the window for it.
-    MARGINS margins = blur ? MARGINS{-1, -1, -1, -1} : MARGINS{0, 0, 0, 0};
-    DwmExtendFrameIntoClientArea(hwnd, &margins);
-    int kind = blur ? BACKDROP_ACRYLIC : BACKDROP_NONE;
-    DwmSetWindowAttribute(hwnd, SYSTEMBACKDROP_TYPE, &kind, sizeof kind);
+    accent(hwnd, blur ? ACCENT_ACRYLIC : ACCENT_DISABLED);
 }
 } // namespace win
 #endif
