@@ -300,6 +300,9 @@ FocusScope {
             part: "viz"
             Layout.fillWidth: true
             Layout.preferredHeight: Backend.vizHeight
+            // Neubrutalism's well casts its hard shadow below the box: room
+            // for it, so the text field's focus ring doesn't touch it.
+            Layout.bottomMargin: Look.brutal ? Look.depth + 1 : 0
             onYChanged: root.paintPanelSoon()
 
             // In another style the visualiser sits in a well, or in acrylic

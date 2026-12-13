@@ -2331,7 +2331,17 @@ impl Controller {
     pub fn panel_look(&self) -> panel::Look {
         let ui = &self.cfg.ui;
         let (style, frost) = (ui.style, ui.opacity.clamp(0.3, 0.95));
-        let look = |framed, opacity, gradient, edge| panel::Look { framed, opacity, gradient, edge, style, frost, corner: panel::RADIUS };
+        // Neubrutalism's flat faces are solid, whatever the opacity.
+        let solid = style == Style::Neubrutalism;
+        let look = |framed, opacity: f64, gradient: bool, edge| panel::Look {
+            framed,
+            opacity: if solid { 1.0 } else { opacity },
+            gradient: gradient && !solid,
+            edge,
+            style,
+            frost,
+            corner: panel::RADIUS,
+        };
         match ui.surface {
             Surface::Layer => look(true, ui.opacity, ui.gradient, true),
             // macOS: rounded, over the system's glass, tinted by `opacity`

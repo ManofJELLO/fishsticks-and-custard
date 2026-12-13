@@ -14,8 +14,9 @@
 //!
 //! - neumorphic: the background, solid at `opacity`; its shapes' shadows
 //!   are worked out from it, so it has no gradient and no edge.
-//! - neubrutalism: square, the face lifted off the background (so the ink
-//!   shows on a dark one), a thick black outline, and a hard black shadow
+//! - neubrutalism: square and solid (`opacity` doesn't apply), the face
+//!   lifted off the background (so the ink shows on a dark one), a thick
+//!   black outline, and a hard black shadow
 //!   `BRUTAL_SHADOW` to the bottom right (layer and macOS only: Hyprland
 //!   frames a window).
 //! - acrylic: a frosted tint, `opacity` (as the sheets' frost) times the
