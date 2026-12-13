@@ -310,6 +310,7 @@ fn run() -> Result<()> {
     // The popup's panel is see-through with rounded corners: on Windows the
     // window has to ask for an alpha channel to show them.
     qt::bridge::qobject::alpha_windows();
+    platform::set_window_backdrop(qt::bridge::qobject::window_backdrop());
     // After the app exists, before its event loop runs (macOS sends the
     // keys through it). Kept until fscd exits.
     #[cfg(not(target_os = "linux"))]

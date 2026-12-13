@@ -303,11 +303,12 @@ FocusScope {
             onYChanged: root.paintPanelSoon()
 
             // In another style the visualiser sits in a well, or in acrylic
-            // on a raised sheet.
+            // on a raised sheet. Neubrutalism's well casts a hard shadow.
             Raised {
                 z: -1
                 visible: !Look.original
                 sunk: !Look.wellsRaised
+                shadowed: !sunk || Look.brutal
                 anchors.fill: parent
                 anchors.leftMargin: -10
                 anchors.rightMargin: -10

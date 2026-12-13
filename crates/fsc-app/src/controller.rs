@@ -2331,7 +2331,7 @@ impl Controller {
     pub fn panel_look(&self) -> panel::Look {
         let ui = &self.cfg.ui;
         let (style, frost) = (ui.style, ui.opacity.clamp(0.3, 0.95));
-        let look = |framed, opacity, gradient, edge| panel::Look { framed, opacity, gradient, edge, style, frost };
+        let look = |framed, opacity, gradient, edge| panel::Look { framed, opacity, gradient, edge, style, frost, corner: panel::RADIUS };
         match ui.surface {
             Surface::Layer => look(true, ui.opacity, ui.gradient, true),
             // macOS: rounded, over the system's glass, tinted by `opacity`
@@ -2344,8 +2344,12 @@ impl Controller {
             },
             // Windows: nothing rounds or fades the window for us, so it's
             // drawn as the layer is, on a window with an alpha channel
-            // (`alpha_windows`).
-            Surface::Window if cfg!(windows) => look(true, ui.opacity, ui.gradient, true),
+            // (`alpha_windows`). Over the system's blur, the window is the
+            // system's shape, so the panel takes its corners.
+            Surface::Window if cfg!(windows) => panel::Look {
+                corner: if self.glass() { panel::WINDOWS_RADIUS } else { panel::RADIUS },
+                ..look(true, ui.opacity, ui.gradient, true)
+            },
             // Opaque: Hyprland's `opacity` window rule makes it see-through.
             Surface::Window | Surface::Headless => look(false, 1.0, false, false),
         }
@@ -2361,8 +2365,15 @@ impl Controller {
 
     /// macOS: the system's glass behind the panel. Not under neumorphic
     /// and neubrutalism, whose shapes are drawn on a solid ground.
+    /// Windows 11 (22H2 and later): the system's acrylic, under acrylic
+    /// only. Elsewhere the compositor blurs, or not, by its own rules.
     pub fn glass(&self) -> bool {
-        self.cfg.ui.glass && matches!(self.cfg.ui.style, Style::Original | Style::Acrylic)
+        let ui = &self.cfg.ui;
+        if cfg!(windows) {
+            ui.glass && ui.style == Style::Acrylic && crate::platform::window_backdrop()
+        } else {
+            ui.glass && matches!(ui.style, Style::Original | Style::Acrylic)
+        }
     }
 
     // --- state helpers --------------------------------------------------------

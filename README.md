@@ -674,7 +674,7 @@ Some settings you might want to change:
 |---|---|
 | `[ui] surface` | `"window"` (default) is a normal floating window. `"layer"` pins the popup to a screen edge or corner (`anchor`, `margin`, `margin_x`; also **Position** in the tray menu, or `fsc position`); not on GNOME, where it stays a window. On macOS the popup always sits where `anchor` and the margins say (by default centred at the top, 120 px below the menu bar). `"headless"` shows no popup: you talk to it, and questions and typed replies arrive as notifications. |
 | `[ui] tray_icon` | `"police-box"` (default), `"fishbone"` or `"fez"` (the default on macOS, where the menu bar shows icons in one colour). |
-| `[ui] glass`, `opacity` | macOS: the popup sits on the system's glass (Liquid Glass on macOS 26 and later), like the system's own launcher. `opacity` adds a tint over it (0, none, by default; higher is darker in dark mode, lighter in light mode). `glass = false` gives a solid panel. |
+| `[ui] glass`, `opacity` | macOS: the popup sits on the system's glass (Liquid Glass on macOS 26 and later), like the system's own launcher. `opacity` adds a tint over it (0, none, by default; higher is darker in dark mode, lighter in light mode). `glass = false` gives a solid panel. On Windows 11, the acrylic style sits on the system's blur, with Windows' own smaller corners; `glass = false` turns that off there. |
 | `[ui] visualiser` | `"spectrum"` (default) shows bars, `"loudness"` shows a level over time. |
 | `[ui] accent` | The highlight colour. By default it follows your desktop. |
 | `[ui] palette` | Linux: where the popup's colours come from. `"qt"` (default) is your Qt theme, `"gtk"` your GTK theme with your own gtk.css on top, `"app"` the app's own black and white. Also under **Colours** in the tray menu, or `fsc palette`. |
@@ -737,7 +737,8 @@ list to be asked again, or add one to `deny` to refuse it every time.
   word** isn't ticked. Run `fscd --self-test` to check the speech models.
 - **It cuts you off mid-sentence:** raise `end_silence_ms` in the `[voice]` settings.
 - **It wakes up by accident:** choose a longer or more unusual phrase with `fsc wake`.
-- **The acrylic popup isn't blurred:** your compositor's blur rule skips it. Lower the
+- **The acrylic popup isn't blurred:** on Windows, the blur needs Windows 11 (version 22H2
+  or later). On Linux, your compositor's blur rule skips it. Lower the
   rule's `ignore_alpha` below the panel's opacity (see
   [Colours and style](#settings)), or use the rule in `fsc.lua`.
 - **Nothing happens when you press Alt+A:** check that the assistant is running

@@ -24,6 +24,18 @@
 #endif
 #endif
 
+#ifdef _WIN32
+#include <QtCore/QOperatingSystemVersion>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <dwmapi.h>
+#endif
+
 #ifdef __APPLE__
 #include <CoreGraphics/CGGeometry.h>
 #include <objc/message.h>
@@ -115,6 +127,51 @@ inline void alpha_windows()
     QQuickWindow::setDefaultAlphaBuffer(true);
 #endif
 }
+
+// Windows: whether the system can blur what's behind a window (a system
+// backdrop: Windows 11 22H2, build 22621, and later). Elsewhere: false.
+inline bool window_backdrop()
+{
+#ifdef _WIN32
+    return QOperatingSystemVersion::currentType() == QOperatingSystemVersion::Windows
+        && QOperatingSystemVersion::current().microVersion() >= 22621;
+#else
+    return false;
+#endif
+}
+
+#ifdef _WIN32
+namespace win {
+// From dwmapi.h, by number: older SDKs lack the names.
+constexpr DWORD USE_IMMERSIVE_DARK_MODE = 20;   // DWMWA_USE_IMMERSIVE_DARK_MODE
+constexpr DWORD WINDOW_CORNER_PREFERENCE = 33;  // DWMWA_WINDOW_CORNER_PREFERENCE
+constexpr DWORD SYSTEMBACKDROP_TYPE = 38;       // DWMWA_SYSTEMBACKDROP_TYPE
+constexpr int CORNER_DONOTROUND = 1;            // DWMWCP_DONOTROUND
+constexpr int CORNER_ROUND = 2;                 // DWMWCP_ROUND: 8 px, scaled
+constexpr int BACKDROP_NONE = 1;                // DWMSBT_NONE
+constexpr int BACKDROP_ACRYLIC = 3;             // DWMSBT_TRANSIENTWINDOW
+
+// The system's acrylic behind the whole window (`blur`), or none. The
+// window is then rounded by the system, at its own radius, which the
+// panel is drawn to (panel::WINDOWS_RADIUS); the blur covers the window's
+// whole shape, so the window has to be that shape. Without the blur the
+// window stays square, and its corners are see-through where the panel's
+// round ones leave them.
+inline void backdrop(HWND hwnd, bool blur, bool dark)
+{
+    BOOL dark_mode = dark ? TRUE : FALSE;
+    DwmSetWindowAttribute(hwnd, USE_IMMERSIVE_DARK_MODE, &dark_mode, sizeof dark_mode);
+    int corner = blur ? CORNER_ROUND : CORNER_DONOTROUND;
+    DwmSetWindowAttribute(hwnd, WINDOW_CORNER_PREFERENCE, &corner, sizeof corner);
+    // The backdrop shows through the frame, which is extended over all of
+    // the window for it.
+    MARGINS margins = blur ? MARGINS{-1, -1, -1, -1} : MARGINS{0, 0, 0, 0};
+    DwmExtendFrameIntoClientArea(hwnd, &margins);
+    int kind = blur ? BACKDROP_ACRYLIC : BACKDROP_NONE;
+    DwmSetWindowAttribute(hwnd, SYSTEMBACKDROP_TYPE, &kind, sizeof kind);
+}
+} // namespace win
+#endif
 
 // Whether the Wayland compositor offers wlr-layer-shell, which the layer
 // popup needs (GNOME's doesn't). Asked over a short connection of its own.
@@ -283,11 +340,21 @@ inline void glass(id nswindow, double w, double h, bool on, bool dark, double ra
 // hidden by macOS when another app becomes active (fscd keeps track of
 // whether it's shown). With `activate`, fscd also becomes the active app,
 // so typing goes to the popup. `glass` puts macOS's glass behind it (see
-// mac::glass), light or dark, its corners `radius` round. Nothing elsewhere.
-// Called again as the popup changes size or theme; it's cheap.
+// mac::glass), light or dark, its corners `radius` round.
+// Windows: `glass` puts the system's acrylic behind it (win::backdrop),
+// light or dark; the rest is the window's own (WindowPopup.qml).
+// Nothing elsewhere. Called again as the popup changes size or theme; it's
+// cheap.
 inline void float_window(QObject* window, bool activate, bool glass, bool dark, double radius)
 {
-#ifdef __APPLE__
+#if defined(_WIN32)
+    (void)activate;
+    (void)radius;
+    auto* w = qobject_cast<QWindow*>(window);
+    if (w) {
+        win::backdrop(reinterpret_cast<HWND>(w->winId()), glass, dark);
+    }
+#elif defined(__APPLE__)
     auto* w = qobject_cast<QWindow*>(window);
     if (!w) {
         return;

@@ -6,7 +6,8 @@
 // - acrylic: a frosted sheet with one soft shadow straight down and a lit
 //   rim; pressed in, a darker sheet shaded along its top.
 // - neubrutalism: a flat face, a thick black outline, a hard shadow to the
-//   bottom right; pressed in, the outline and no shadow. A button under the
+//   bottom right; pressed in, the outline and no shadow, unless `shadowed`
+//   (the visualiser's box: a well that still casts one). A button under the
 //   pointer lifts toward the top left and, held, sits down into its shadow;
 //   `shift` says how far, for what is on it to follow.
 //
@@ -21,6 +22,10 @@ Item {
     property bool sunk: false
     property real radius: Look.radius
     property real depth: neu.sunk ? Look.depthInset : Look.depth
+    // Neubrutalism: the hard shadow, which a pressed-in shape has only when
+    // asked, as deep as a raised one's.
+    property bool shadowed: !neu.sunk
+    readonly property real _drop: neu.sunk ? Look.depth : neu.depth
     property color fill: neu.sunk ? Look.well : Look.face
     // Has the keyboard: deeper, or in neubrutalism ringed in `ringColor`.
     property bool ring: false
@@ -89,9 +94,9 @@ Item {
     // Neubrutalism: the hard shadow, then the outlined face. A faded shape
     // (a greyed-out button) lies flat: its shadow would show through.
     Rectangle {
-        visible: Look.brutal && !neu.sunk && !neu.pressed && neu.depth > 0 && neu.opacity >= 1
-        x: Math.round(neu.depth)
-        y: Math.round(neu.depth)
+        visible: Look.brutal && neu.shadowed && !neu.pressed && neu._drop > 0 && neu.opacity >= 1
+        x: Math.round(neu._drop)
+        y: Math.round(neu._drop)
         width: neu.width
         height: neu.height
         radius: neu.radius

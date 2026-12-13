@@ -5,6 +5,10 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
         println!("cargo:rustc-link-lib=wayland-client");
     }
+    // fsc_qt.h blurs the popup's window on Windows 11 (float_window).
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        println!("cargo:rustc-link-lib=dwmapi");
+    }
     let module = QmlModule::new("dev.fsc.app")
         // The style's numbers, for every shape (a QML singleton).
         .qml_file(QmlFile::from("qml/Look.qml").singleton(true))

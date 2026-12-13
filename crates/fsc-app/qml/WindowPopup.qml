@@ -5,7 +5,8 @@
 // On macOS and Windows it places itself where [ui] anchor and the margins
 // say (the tray's Position menu). On macOS it floats like a launcher: on
 // every Space and over full-screen apps. On Windows it stays on top, with
-// no taskbar button (the tray icon is its button).
+// no taskbar button (the tray icon is its button), and on Windows 11 the
+// acrylic style has the system's blur behind it.
 import QtQuick
 import QtQuick.Window
 import dev.fsc.app
@@ -62,6 +63,12 @@ Window {
     }
     onActiveChanged: win.restyleSoon()
 
+    // Windows 11: the system's blur behind acrylic, light or dark with the
+    // theme, set again as those change. A hidden popup gets it as it opens.
+    function reblur() {
+        if (win.windows && win.visible) Backend.floatWindow(win, false)
+    }
+
     // Closing it (e.g. Hyprland's killactive) hides it; the assistant keeps
     // running in the tray.
     onClosing: (close) => {
@@ -78,6 +85,7 @@ Window {
                 Backend.floatWindow(win, focus)
                 win.restyleSoon()
             }
+            if (win.windows) Backend.floatWindow(win, false)
             win.visible = true
             win.raise()
             if (focus) {
@@ -90,8 +98,8 @@ Window {
         function onPlacementChanged() {
             if (win.placesItself && win.visible) Backend.placeWindow(win, true)
         }
-        function onBgChanged() { win.restyleSoon() }
-        function onStyleChanged() { win.restyleSoon() }
+        function onBgChanged() { win.restyleSoon(); win.reblur() }
+        function onStyleChanged() { win.restyleSoon(); win.reblur() }
     }
 
     Shot { target: popup }

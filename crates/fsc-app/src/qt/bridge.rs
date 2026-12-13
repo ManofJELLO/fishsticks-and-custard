@@ -67,9 +67,15 @@ pub mod qobject {
         #[namespace = "fsc"]
         fn alpha_windows();
 
+        /// Windows: whether the system can blur behind a window (Windows 11
+        /// 22H2 and later). Elsewhere false.
+        #[namespace = "fsc"]
+        fn window_backdrop() -> bool;
+
         /// macOS: the popup floats on every Space and over full-screen apps;
         /// with `activate`, fscd becomes the active app; with `glass`, the
-        /// system's glass is behind it. Nothing elsewhere.
+        /// system's glass is behind it. Windows: with `glass`, the system's
+        /// acrylic is behind it. Nothing elsewhere.
         #[namespace = "fsc"]
         unsafe fn float_window(window: *mut QObject, activate: bool, glass: bool, dark: bool, radius: f64);
 
@@ -272,7 +278,8 @@ pub mod qobject {
         #[cxx_name = "setSystemColors"]
         fn set_system_colors(self: Pin<&mut Backend>, bg: &QColor, fg: &QColor, accent: &QColor);
 
-        /// macOS: float the popup's window (see `fsc::float_window`).
+        /// macOS: float the popup's window; Windows: its blur (see
+        /// `fsc::float_window`).
         #[qinvokable]
         #[cxx_name = "floatWindow"]
         unsafe fn float_window_from_qml(self: Pin<&mut Backend>, window: *mut QObject, activate: bool);

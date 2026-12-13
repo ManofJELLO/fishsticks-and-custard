@@ -712,8 +712,9 @@ pub struct UiConfig {
     /// Layer, macOS and Windows: fade the panel, most see-through behind the
     /// visualiser and most solid behind text, scaled by `opacity`.
     pub gradient: bool,
-    /// macOS only: the system's glass behind the panel (Liquid Glass on
-    /// macOS 26 and later, else the frosted blur). Off, the panel is solid.
+    /// macOS: the system's glass behind the panel (Liquid Glass on macOS 26
+    /// and later, else the frosted blur). Off, the panel is solid. Windows
+    /// 11: the system's blur behind acrylic; off, none.
     pub glass: bool,
     pub width: i32,
     /// Max height of the conversation area before it scrolls.

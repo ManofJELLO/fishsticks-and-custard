@@ -37,6 +37,19 @@ pub fn notify(text: &str) {
 
 /// Start `prog` with `args`, detached: its own process group, so it
 /// outlives fscd and isn't sent fscd's signals. Reaped in the background.
+/// Windows: whether the system can blur behind the popup (Windows 11 22H2
+/// and later), as Qt found at startup (`set_window_backdrop`). Elsewhere
+/// false.
+pub fn window_backdrop() -> bool {
+    WINDOW_BACKDROP.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn set_window_backdrop(on: bool) {
+    WINDOW_BACKDROP.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+static WINDOW_BACKDROP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn spawn_detached(prog: &str, args: &[String]) -> std::io::Result<()> {
     let mut cmd = std::process::Command::new(prog);
     // Without fscd's own Qt settings: HyprCustard, for one, is a Qt app.

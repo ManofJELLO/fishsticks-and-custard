@@ -3,7 +3,8 @@
 //! - window: a plain, full rectangle. Hyprland adds rounding, border,
 //!   shadow and opacity through its window rules. On macOS it's drawn like
 //!   layer, a tint over the system's glass, which rounds to `RADIUS` too;
-//!   on Windows, like layer.
+//!   on Windows, like layer, with the system's corners (`WINDOWS_RADIUS`)
+//!   over its blur.
 //! - layer: rounded with a hairline edge, at `ui.opacity`. With
 //!   `ui.gradient` the opacity follows the content: most see-through behind
 //!   the visualiser, most solid behind text, with smooth fades between.
@@ -29,6 +30,9 @@ use super::{Canvas, color, rounded_rect};
 use crate::style::{Palette, Rgb};
 
 pub const RADIUS: f64 = 26.0;
+/// Windows 11's own window corners (DWMWCP_ROUND), which the panel takes
+/// over the system's blur: the blur fills the window's shape.
+pub const WINDOWS_RADIUS: f64 = 8.0;
 /// Neubrutalism's panel: the hard shadow's offset (`brutal.shadow_large`),
 /// and the outline's width (`brutal.ink_width`).
 pub const BRUTAL_SHADOW: f64 = 8.0;
@@ -61,12 +65,15 @@ pub struct Look {
     pub style: Style,
     /// Acrylic: how opaque a sheet is (`opacity`, 0.3 to 0.95).
     pub frost: f64,
+    /// The corners' radius, where the style rounds them: `RADIUS`, or
+    /// `WINDOWS_RADIUS` over Windows' blur.
+    pub corner: f64,
 }
 
 impl Look {
     /// The panel's corner radius: square in neubrutalism.
     pub fn radius(&self) -> f64 {
-        if self.style == Style::Neubrutalism { 0.0 } else { RADIUS }
+        if self.style == Style::Neubrutalism { 0.0 } else { self.corner }
     }
 
     /// Room kept at the right and bottom for neubrutalism's hard shadow.
@@ -106,7 +113,7 @@ pub fn draw(cr: &mut Canvas, w: f64, h: f64, p: &Palette, r: Regions, look: Look
         cr.paint(bg, o);
         return;
     }
-    let Some(shape) = rounded_rect(0.5, 0.5, w - 1.0, h - 1.0, RADIUS) else { return };
+    let Some(shape) = rounded_rect(0.5, 0.5, w - 1.0, h - 1.0, look.radius()) else { return };
     if !look.gradient {
         cr.fill(&shape, bg, o);
         if look.edge {
@@ -151,7 +158,7 @@ fn neumorphic(cr: &mut Canvas, w: f64, h: f64, p: &Palette, look: Look) {
     let o = look.opacity.clamp(0.0, 1.0);
     if !look.framed {
         cr.paint(p.bg, o);
-    } else if let Some(shape) = rounded_rect(0.0, 0.0, w, h, RADIUS) {
+    } else if let Some(shape) = rounded_rect(0.0, 0.0, w, h, look.radius()) {
         cr.fill(&shape, p.bg, o);
     }
 }
@@ -190,11 +197,12 @@ fn acrylic(cr: &mut Canvas, w: f64, h: f64, p: &Palette, look: Look) {
         cr.paint(p.bg, tint);
         return;
     }
-    let Some(shape) = rounded_rect(0.0, 0.0, w, h, RADIUS) else { return };
+    let radius = look.radius();
+    let Some(shape) = rounded_rect(0.0, 0.0, w, h, radius) else { return };
     cr.fill(&shape, p.bg, tint);
     // The rim: a pixel and a half just inside the edge, brightest along
     // the top (as the shader lights a sheet).
-    let Some(edge) = rounded_rect(0.75, 0.75, w - 1.5, h - 1.5, RADIUS - 0.75) else { return };
+    let Some(edge) = rounded_rect(0.75, 0.75, w - 1.5, h - 1.5, radius - 0.75) else { return };
     let white = Rgb(1.0, 1.0, 1.0);
     let stops = vec![GradientStop::new(0.0, color(white, rim)), GradientStop::new(1.0, color(white, rim * 0.3))];
     match LinearGradient::new(Point::from_xy(0.0, 0.0), Point::from_xy(0.0, h as f32), stops, SpreadMode::Pad, Transform::identity()) {
@@ -219,7 +227,7 @@ mod preview {
         for (mode, name) in [(ThemeMode::Dark, "dark"), (ThemeMode::Light, "light")] {
             for style in Style::ALL {
                 let mut c = Canvas::new(w, h, 2.0).unwrap();
-                let look = Look { framed: true, opacity: 0.85, gradient: true, edge: true, style, frost: 0.85 };
+                let look = Look { framed: true, opacity: 0.85, gradient: true, edge: true, style, frost: 0.85, corner: RADIUS };
                 draw(&mut c, w, h, &Palette::new(mode, NOTHING_RED), regions, look);
                 c.pixmap().save_png(format!("{dir}/panel-{}-{name}.png", style.key())).unwrap();
             }
