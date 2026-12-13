@@ -106,6 +106,46 @@ pub async fn quit_signal() -> bool {
     }
 }
 
+/// End the process now, running no destructors and no exit handlers: what's
+/// left of the log is written first. Windows' own exit tears down every
+/// loaded library, and one of them (the graphics or audio driver, with its
+/// threads already killed) can wait there forever: fscd 0.16.7/0.16.8 said
+/// it was quitting and stayed in Task Manager, so updates never installed.
+pub fn exit_now(code: i32) -> ! {
+    crate::log::drain();
+    #[cfg(windows)]
+    // SAFETY: ends this process; the pseudo-handle needs no closing.
+    unsafe {
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+        TerminateProcess(GetCurrentProcess(), code as u32);
+    }
+    #[cfg(unix)]
+    // SAFETY: _exit only ends the process.
+    unsafe {
+        libc::_exit(code)
+    }
+    #[allow(unreachable_code)]
+    std::process::exit(code)
+}
+
+/// Once fscd has been told to quit, give it a while to do so, then end it
+/// anyway, so nothing stuck in its shutdown leaves it running unseen (and an
+/// update waiting for it). Exit code 0: it was asked to quit, so a service
+/// manager shouldn't start it again.
+pub fn quit_watchdog() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if STARTED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(10));
+        eprintln!("fsc: still running 10s after quitting; ending it now");
+        crate::server::cleanup();
+        exit_now(0);
+    });
+}
+
 /// macOS: an app started from Finder, the Dock or at login gets launchd's
 /// bare PATH (/usr/bin:/bin:/usr/sbin:/sbin): no Homebrew, no ~/.local/bin,
 /// nothing the shell's profile adds. Then `claude` and `codex`, and the

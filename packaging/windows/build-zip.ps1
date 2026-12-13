@@ -95,7 +95,10 @@ try {
     Write-Output "popup drawn: $((Get-Item $shot).Length) bytes"
 } finally {
     & $fsc quit *> $null
-    if (-not $fscd.WaitForExit(10000)) { Stop-Process -Force $fscd }
+    # fscd 0.16.7/0.16.8 said they quit and stayed running, so updates
+    # never installed: a stuck fscd fails the build now.
+    $stuck = -not $fscd.WaitForExit(20000)
+    if ($stuck) { Stop-Process -Force $fscd }
     Remove-Item Env:\FSC_SHOT
     $log = "$env:LOCALAPPDATA\fsc\state\fscd.log"
     if (Test-Path $log) {
@@ -106,6 +109,10 @@ try {
     }
 }
 if (-not (Test-Path "$env:LOCALAPPDATA\fsc\state\fscd.log")) { throw "fscd wrote no log" }
+if ($stuck) { throw "fscd was still running 20 s after fsc quit" }
+if (Select-String -Quiet -SimpleMatch "ending it now" "$env:LOCALAPPDATA\fsc\state\fscd.log") {
+    throw "fscd only stopped because its quit watchdog ended it"
+}
 
 $zip = "$Out\FishsticksAndCustard-$Version-windows-x64.zip"
 Remove-Item -ErrorAction SilentlyContinue $zip

@@ -342,34 +342,61 @@ pub fn cleanup(app_dir: &Path) {
     }
 }
 
-/// Wait up to `timeout` for process `pid` to exit. True if it has.
-pub fn wait_for_exit(pid: u32, timeout: Duration) -> bool {
+/// How the old fscd went, for `fsc apply-update`.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Gone {
+    /// It quit by itself.
+    Quit,
+    /// It was still running after the wait, so it was ended (Windows).
+    Ended,
+    /// It's still running.
+    Stuck,
+}
+
+/// Wait up to `grace` for process `pid` to exit; on Windows, end it if it
+/// hasn't by then. fscd 0.16.7 and 0.16.8 said they were quitting and then
+/// hung in Windows' own exit, so an update never installed; the new
+/// version's fsc does this wait, so it helps them too.
+pub fn wait_or_end(pid: u32, grace: Duration) -> Gone {
     #[cfg(windows)]
     {
         use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
-        use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
+        };
+        let ms = |d: Duration| d.as_millis().min(u32::MAX as u128 - 1) as u32;
         // SAFETY: plain Win32 calls; the handle is closed before returning.
+        // One handle throughout, so the pid can't be another process's by
+        // the time it's ended.
         unsafe {
-            let h = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+            let mut h = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, 0, pid);
             if h.is_null() {
-                return true; // gone already
+                h = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
             }
-            let ms = timeout.as_millis().min(u32::MAX as u128 - 1) as u32;
-            let done = WaitForSingleObject(h, ms) == WAIT_OBJECT_0;
+            if h.is_null() {
+                return Gone::Quit; // gone already
+            }
+            let gone = if WaitForSingleObject(h, ms(grace)) == WAIT_OBJECT_0 {
+                Gone::Quit
+            } else if TerminateProcess(h, 0) != 0 && WaitForSingleObject(h, ms(Duration::from_secs(10))) == WAIT_OBJECT_0 {
+                Gone::Ended
+            } else {
+                Gone::Stuck
+            };
             CloseHandle(h);
-            done
+            gone
         }
     }
     #[cfg(not(windows))]
     {
         let start = Instant::now();
         while Path::new(&format!("/proc/{pid}")).exists() {
-            if start.elapsed() > timeout {
-                return false;
+            if start.elapsed() > grace {
+                return Gone::Stuck;
             }
             std::thread::sleep(Duration::from_millis(100));
         }
-        true
+        Gone::Quit
     }
 }
 

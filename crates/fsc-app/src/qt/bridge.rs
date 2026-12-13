@@ -552,7 +552,11 @@ impl qobject::Backend {
                     self.as_mut().set_shown(false);
                     self.as_mut().hide_popup();
                 }
-                Effect::Quit => qobject::quit_app(),
+                Effect::Quit => {
+                    eprintln!("fsc: quitting");
+                    crate::platform::quit_watchdog();
+                    qobject::quit_app();
+                }
                 Effect::Meta(text) => self.as_mut().set_meta(QString::from(&text)),
                 Effect::Palette => self.as_mut().push_palette(),
                 Effect::Place => {

@@ -350,6 +350,16 @@ fn run() -> Result<()> {
         app.exec();
     }
     server::cleanup();
+    // Windows: the tray icon is taken away with the engine (else a dead one
+    // stays until the pointer passes over it), then the process ends at once:
+    // Windows' own exit can hang in a library's teardown (see exit_now).
+    #[cfg(windows)]
+    {
+        drop(engine);
+        eprintln!("fsc: stopped");
+        platform::exit_now(0);
+    }
+    #[allow(unreachable_code)]
     Ok(())
 }
 

@@ -392,9 +392,15 @@ fn apply_update(from: &std::path::Path, to: &std::path::Path, pid: u32) -> ExitC
         let _ = writeln!(std::io::stderr(), "fsc: {line}");
     };
     log(&format!("updating {} from {}", to.display(), from.display()));
-    if !fsc_core::update::wait_for_exit(pid, std::time::Duration::from_secs(120)) {
-        log("fscd didn't quit within 2 minutes; the update wasn't installed");
-        return ExitCode::FAILURE;
+    // A minute: fscd may first save memory (up to 30 s), then gets 10 s
+    // more to stop by itself.
+    match fsc_core::update::wait_or_end(pid, std::time::Duration::from_secs(60)) {
+        fsc_core::update::Gone::Quit => {}
+        fsc_core::update::Gone::Ended => log("fscd was still running a minute after it quit; ended it"),
+        fsc_core::update::Gone::Stuck => {
+            log("fscd didn't quit, and couldn't be ended; the update wasn't installed");
+            return ExitCode::FAILURE;
+        }
     }
     let result = fsc_core::update::apply(from, to, &mut log);
     if let Err(e) = &result {
