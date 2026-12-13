@@ -2342,6 +2342,10 @@ impl Controller {
                 true => look(true, ui.opacity, ui.gradient, false),
                 false => look(true, 1.0, false, true),
             },
+            // Windows: nothing rounds or fades the window for us, so it's
+            // drawn as the layer is, on a window with an alpha channel
+            // (`alpha_windows`).
+            Surface::Window if cfg!(windows) => look(true, ui.opacity, ui.gradient, true),
             // Opaque: Hyprland's `opacity` window rule makes it see-through.
             Surface::Window | Surface::Headless => look(false, 1.0, false, false),
         }

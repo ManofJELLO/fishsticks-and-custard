@@ -705,10 +705,11 @@ pub struct UiConfig {
     pub margin_x: i32,
     /// Layer only: output name ("DP-1"); empty = the focused one.
     pub monitor: String,
-    /// Layer: panel opacity, 0..1. (Windows on Linux take Hyprland's
-    /// `opacity` rule.) macOS: a tint over the glass, none by default.
+    /// Layer and Windows: panel opacity, 0..1. (Windows on Linux take
+    /// Hyprland's `opacity` rule.) macOS: a tint over the glass, none by
+    /// default.
     pub opacity: f64,
-    /// Layer and macOS: fade the panel, most see-through behind the
+    /// Layer, macOS and Windows: fade the panel, most see-through behind the
     /// visualiser and most solid behind text, scaled by `opacity`.
     pub gradient: bool,
     /// macOS only: the system's glass behind the panel (Liquid Glass on

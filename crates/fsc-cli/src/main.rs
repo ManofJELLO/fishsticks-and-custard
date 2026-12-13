@@ -97,7 +97,7 @@ enum Cmd {
         #[arg(value_enum)]
         name: Option<StyleArg>,
     },
-    /// Say where the popup sits, or move it (saved in config.toml; macOS, and surface = "layer" on Linux)
+    /// Say where the popup sits, or move it (saved in config.toml; macOS, Windows, and surface = "layer" on Linux)
     Position {
         #[arg(value_enum)]
         anchor: Option<PositionArg>,
@@ -151,6 +151,13 @@ enum Cmd {
         /// Show them in the popup instead (with a number: that one).
         #[arg(long)]
         open: bool,
+    },
+    /// Show the assistant's log, fscd.log, in the file manager (the run
+    /// before is fscd.log.old, beside it), and print where it is
+    Log {
+        /// Only print where it is
+        #[arg(long)]
+        path: bool,
     },
     /// Start fscd when you log in (on), or stop doing that (off), the way
     /// this desktop does it. Shows the changes and asks first.
@@ -257,6 +264,7 @@ fn main() -> ExitCode {
         }
         Cmd::History { number, open: true, .. } => Command::Past { number },
         Cmd::History { number, path, open: false } => return history(number, path),
+        Cmd::Log { path } => return log(path),
         Cmd::Look => Command::Look,
         Cmd::Mcp => return mcp::run(),
         Cmd::Update { check: true } => return check_update(),
@@ -402,6 +410,47 @@ fn apply_update(from: &std::path::Path, to: &std::path::Path, pid: u32) -> ExitC
 }
 
 /// `fsc history`: reads the saved files itself, so fscd needn't be running.
+/// `fsc log`: works without fscd, as a log is most wanted after it stopped.
+/// Windows hides %LOCALAPPDATA% in Explorer, so the folder is opened for you.
+fn log(path_only: bool) -> ExitCode {
+    let Some(dir) = fsc_core::paths::state_dir() else {
+        eprintln!("fsc: no home folder, so no log");
+        return ExitCode::FAILURE;
+    };
+    let file = dir.join("fscd.log");
+    println!("{}", file.display());
+    if path_only {
+        return ExitCode::SUCCESS;
+    }
+    if !dir.is_dir() {
+        eprintln!("fsc: there's no log yet: fscd hasn't run");
+        return ExitCode::FAILURE;
+    }
+    // The file picked out where the file manager can do that.
+    let (prog, args): (&str, Vec<std::ffi::OsString>) = if !file.exists() {
+        (if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" }, vec![dir.into()])
+    } else if cfg!(windows) {
+        let mut select = std::ffi::OsString::from("/select,");
+        select.push(&file);
+        ("explorer", vec![select])
+    } else if cfg!(target_os = "macos") {
+        ("open", vec!["-R".into(), file.into()])
+    } else {
+        ("xdg-open", vec![dir.into()])
+    };
+    let mut cmd = std::process::Command::new(prog);
+    cmd.args(&args).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    // Explorer exits with 1 even when it opened the window, so its exit
+    // code says nothing: only a failure to start counts.
+    match cmd.spawn() {
+        Ok(_) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("fsc: could not run {prog}: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn history(number: Option<usize>, path: bool) -> ExitCode {
     let cfg = match fsc_core::config::Config::load() {
         Ok(c) => c,

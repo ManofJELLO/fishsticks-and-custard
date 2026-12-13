@@ -449,10 +449,11 @@ full list.
 | `fsc language [code]` / `fsc voice [name]` | Lists the languages or voices, or switches. |
 | `fsc memory` / `fsc forget` | Shows what it remembers, or deletes it. |
 | `fsc style [name]` | Shows the popup's style, or switches to `original`, `neumorphic`, `neubrutalism` or `acrylic`. |
-| `fsc position [anchor]` | macOS, and `surface = "layer"` on Linux: shows where the popup sits, or moves it to `top`, `top-left`, `center`, `bottom-right`, and so on. |
+| `fsc position [anchor]` | macOS, Windows, and `surface = "layer"` on Linux: shows where the popup sits, or moves it to `top`, `top-left`, `center`, `bottom-right`, and so on. |
 | `fsc palette [qt\|gtk\|app]` | Linux: shows where the popup's colours come from, or switches. |
 | `fsc history [n] [--open]` | Lists saved conversations, or prints one; `--open` shows them in the popup. |
 | `fsc settings` | Opens your settings. |
+| `fsc log [--path]` | Shows the log in your file manager and prints where it is; `--path` only prints. Works when the assistant isn't running. |
 | `fsc setup-keys [--remove]` | Linux: puts the keys from `[keys]` in your desktop's shortcuts, or takes them out. |
 | `fsc autostart on\|off` | Linux: starts the assistant when you log in, or stops doing that. |
 | `fsc quit` | Closes the assistant. |
@@ -750,7 +751,9 @@ list to be asked again, or add one to `deny` to refuse it every time.
 - **On a Mac, it can't find your agent:** it looks where your shell does (your login
   shell's PATH). Check that `claude` (or your agent) runs in a new Terminal window.
 - **To see what it's doing:** read its log, `fscd.log` (see
-  [Where things are kept](#where-things-are-kept)). The log from the run before is kept as
+  [Where things are kept](#where-things-are-kept)). `fsc log` opens its folder for you;
+  on Windows, where File Explorer hides `AppData`, that's `.\fsc.exe log`, or press
+  Win+R and enter `%LOCALAPPDATA%\fsc\state`. The log from the run before is kept as
   `fscd.log.old`, which is the one to look at after a crash or freeze.
 - **Reporting a problem:** [open an issue](https://github.com/ManofJELLO/fishsticks-and-custard/issues/new/choose)
   and attach the log. It doesn't hold the conversation, but it does note what it heard
