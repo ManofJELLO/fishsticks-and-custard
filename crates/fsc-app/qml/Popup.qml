@@ -20,9 +20,6 @@ FocusScope {
     // Saved conversations shown in the conversation's place (Past.qml).
     // Only the PAST button, Ctrl+H and Esc change it.
     property bool pastOpen: false
-    // Pinned to the bottom edge, the popup grows upward: the size button
-    // goes by the text field there, so growing doesn't carry it away.
-    readonly property bool growsUp: Backend.placed && (Backend.anchors & 2) !== 0 && (Backend.anchors & 1) === 0
 
     implicitWidth: Backend.popupWidth
     implicitHeight: content.implicitHeight + content.anchors.topMargin + content.anchors.bottomMargin
@@ -285,14 +282,11 @@ FocusScope {
                 style: Text.Outline
                 styleColor: Qt.rgba(Backend.bg.r, Backend.bg.g, Backend.bg.b, 0.5)
             }
-            PastButton {
-                Layout.alignment: Qt.AlignVCenter
-                visible: !root.growsUp
-            }
-            SizeButton {
-                Layout.alignment: Qt.AlignVCenter
-                visible: !root.growsUp
-            }
+            // In the header wherever the popup is. Pinned to the bottom edge
+            // it grows upward, and EXPAND moves up with the header: only
+            // after it's clicked, which is fine.
+            PastButton { Layout.alignment: Qt.AlignVCenter }
+            SizeButton { Layout.alignment: Qt.AlignVCenter }
         }
 
         Raster {
@@ -528,15 +522,6 @@ FocusScope {
                     }
                 }
                 onTextChanged: Backend.setEntryEmpty(text.length === 0)
-            }
-
-            PastButton {
-                Layout.alignment: Qt.AlignVCenter
-                visible: root.growsUp
-            }
-            SizeButton {
-                Layout.alignment: Qt.AlignVCenter
-                visible: root.growsUp
             }
         }
     }
