@@ -101,7 +101,7 @@ microphone access again.
 
 ### Windows (preview)
 
-New, and tried on one PC so far. Each build is also started on a Windows test machine and
+New, and tried on two PCs so far. Each build is also installed on a Windows test machine and
 checked to draw its popup. Showing it your screen (Alt+S) is Linux-only for now.
 
 1. **Download and run** `FishsticksAndCustard-<version>-windows-setup.exe` from the
@@ -109,17 +109,20 @@ checked to draw its popup. Showing it your screen (Alt+S) is Linux-only for now.
    isn't signed, so Windows may say it protected your PC: choose **More info**, then
    **Run anyway**.
 
-2. **Choose what it sets up.** It installs for you only, without an administrator prompt,
-   and adds itself to the Start menu. It can also:
+2. **Choose which AI answers you:** Claude, Codex, Antigravity, OpenCode, or another agent
+   that supports ACP (see [Choosing an agent](#choosing-an-agent)). If it isn't installed,
+   Setup installs it and has you sign in. Codex and OpenCode run on Node.js, so they get a
+   copy of their own inside the app's folder. To add another agent later, run Setup again.
+
+3. **Choose what else it sets up.** It installs for you only, without an administrator
+   prompt, and adds itself to the Start menu. It can also:
    - start the assistant when you sign in, and add a desktop icon
    - download the speech models (about 900 MB)
-   - install [Claude Code](https://claude.com/claude-code) and sign you in, if it finds no
-     agent. For the others, see [Choosing an agent](#choosing-an-agent)
    - make the `claude` command work in terminals, if Claude is installed but isn't on
      your PATH
    - make the `fsc` command work in terminals
 
-3. **Use it.** A police box appears in the tray; Windows may tuck it under the **^** arrow,
+4. **Use it.** A police box appears in the tray; Windows may tuck it under the **^** arrow,
    so drag it onto the taskbar to keep it in sight. Press **Alt+A** to type, or hold
    **Alt+Shift+A** to talk. If it can't hear you, turn on **Let desktop apps access your
    microphone** in Settings › Privacy & security › Microphone.
@@ -498,6 +501,10 @@ memory of you.
 | **Codex** | ChatGPT | the Codex CLI and `codex-acp` (`npm i -g @openai/codex @agentclientprotocol/codex-acp`, or AUR `codex-acp`) | `codex login` |
 | **Antigravity** | Google | `agy` 1.5 or newer (AUR `antigravity-cli`) | `agy acp --login` |
 | **OpenCode** | none for its free models | [OpenCode](https://opencode.ai) (on Arch, `sudo pacman -S opencode`) | `opencode auth login`, only for your own providers |
+
+On Windows, Setup installs any of these for you. By hand, Antigravity's command there is
+`irm https://antigravity.google/cli/install.ps1 | iex`, and OpenCode's, with Node.js, is
+`npm install -g @opencode/cli`.
 
 If an agent isn't signed in, the popup tells you which command to run.
 

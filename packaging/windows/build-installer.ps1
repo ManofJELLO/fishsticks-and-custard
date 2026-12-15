@@ -1,6 +1,8 @@
 # Build the Windows installer from the app folder build-zip.ps1 made, with
 # Inno Setup. On GitHub's machines, then use it: install, start fscd, install
-# again over the running one, uninstall, and check each step.
+# again over the running one, uninstall, and check each step. With
+# FSC_TEST_AGENTS=1 (ci.yml's "agents" box), also have Setup install each
+# agent, from its maker's servers, and check that it answers.
 #
 #   packaging/windows/build-installer.ps1 <version> <out dir>
 #
@@ -42,9 +44,9 @@ function Check([string] $what, [bool] $ok) {
 }
 # PATH as written, %...% and all.
 function UserPath { (Get-Item HKCU:\Environment).GetValue("Path", "", "DoNotExpandEnvironmentNames") }
-function Install([string] $tasks, [string] $name) {
+function Install([string[]] $options, [string] $name) {
     $setupLog = "$Out\$name.log"
-    $p = Start-Process $setup -PassThru -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=`"$setupLog`"", $tasks
+    $p = Start-Process $setup -PassThru -ArgumentList (@("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=`"$setupLog`"") + $options)
     if (-not $p.WaitForExit(600000)) { Get-Content $setupLog -Tail 60; throw "installer: Setup never finished" }
     if ($p.ExitCode -ne 0) { Get-Content $setupLog -Tail 60; throw "installer: Setup ended with $($p.ExitCode)" }
 }
@@ -95,7 +97,45 @@ Check "no longer starts at sign-in" (-not (Test-Path $startup))
 Check "no desktop icon" (-not (Test-Path $desktop))
 Check "fsc is off the PATH" ((UserPath) -notlike "*FishsticksAndCustard*")
 
+if ($env:FSC_TEST_AGENTS) {
+    $agents = @(
+        @{ key = "claude"; program = "$env:USERPROFILE\.local\bin\claude.exe"; arguments = "--version"; expect = "Claude Code" }
+        @{ key = "codex"; program = "$dir\node\codex-acp.cmd"; arguments = "" }
+        @{ key = "antigravity"; program = "$env:LOCALAPPDATA\agy\bin\agy.exe"; arguments = "acp" }
+        @{ key = "opencode"; program = "$dir\node\opencode.cmd"; arguments = "acp" }
+    )
+    # The first thing fscd says to an ACP agent.
+    $hello = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{}}}'
+    foreach ($agent in $agents) {
+        $key = $agent.key
+        $began = Get-Date
+        Install "/AGENT=$key", '/MERGETASKS="!startup,!desktopicon,!models,!fscpath"' "agent-$key"
+        Write-Output "$key took $([int]((Get-Date) - $began).TotalSeconds) s"
+        Check "$key is installed" (Test-Path $agent.program)
+        Check "$key is the agent in the settings" ((Get-Content -Raw $config) -match "backend = `"$key`"")
+        # cmd, as a .cmd needs it.
+        $start = New-Object System.Diagnostics.ProcessStartInfo "cmd.exe", "/c `"`"$($agent.program)`" $($agent.arguments)`""
+        $start.UseShellExecute = $false
+        $start.RedirectStandardInput = $true
+        $start.RedirectStandardOutput = $true
+        $p = [System.Diagnostics.Process]::Start($start)
+        $p.StandardInput.WriteLine($hello)
+        $p.StandardInput.Flush()
+        $line = $p.StandardOutput.ReadLineAsync()
+        $answered = $line.Wait(90000)
+        $p.Kill($true)
+        Write-Output "$key says: $($line.Result)"
+        $expect = if ($agent.expect) { $agent.expect } else { '"protocolVersion"' }
+        Check "$key answers" ($answered -and "$($line.Result)".Contains($expect))
+    }
+    Check "the codex command works" ((& "$dir\bin\codex.cmd" --version) -match "codex")
+    Check "agents' commands are on the PATH" ((UserPath) -like "*$dir\bin*")
+    Check "Claude is on the PATH" ((UserPath) -like "*.local\bin*")
+    Check "no Node.js on the PATH" ((UserPath) -notlike "*$dir\node*")
+}
+
 # The uninstaller goes on in a copy of itself: wait for the folder.
+$node = Test-Path "$dir\node"
 Set-Content "$dir\added-by-an-update.txt" "x"
 Start-Process "$dir\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
 foreach ($i in 1..60) {
@@ -106,3 +146,5 @@ Check "uninstalled" (-not (Test-Path $dir))
 Check "no Start menu shortcut" (-not (Test-Path $menu))
 Check "not in the list of apps" (-not (Test-Path $entry))
 Check "settings kept" (Test-Path $config)
+Check "PATH is clean" ((UserPath) -notlike "*FishsticksAndCustard*")
+if ($node) { Write-Output "(with the agents' Node.js folder)" }

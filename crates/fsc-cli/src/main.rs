@@ -191,6 +191,14 @@ enum Cmd {
         #[arg(long)]
         pid: u32,
     },
+    /// For the Windows installer, with fscd not running: use this agent from
+    /// now on. After `--`, the command of an agent of your own (acp).
+    #[command(hide = true)]
+    SetAgent {
+        agent: String,
+        #[arg(last = true)]
+        command: Vec<String>,
+    },
     /// Download any missing speech models (whisper, silero VAD, piper voice)
     FetchModels {
         /// Print the default models' URLs instead (for the release check)
@@ -274,6 +282,7 @@ fn main() -> ExitCode {
         Cmd::Update { check: true } => return check_update(),
         Cmd::Update { check: false } => Command::Update { install: true },
         Cmd::ApplyUpdate { from, to, pid } => return apply_update(&from, &to, pid),
+        Cmd::SetAgent { agent, command } => return set_agent(&agent, &command),
         Cmd::Autostart { state, desktop, yes } => {
             let remove = state == OnOff::Off;
             return setup_keys::run(setup_keys::Args { what: setup_keys::What::Autostart, desktop, remove, yes, force: false });
@@ -369,6 +378,30 @@ fn check_update() -> ExitCode {
             println!("{current} is the newest version.");
             ExitCode::SUCCESS
         }
+        Err(e) => {
+            eprintln!("fsc: {e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `fsc set-agent`: see `Cmd::SetAgent`.
+fn set_agent(agent: &str, command: &[String]) -> ExitCode {
+    use fsc_core::config::{AgentKind, Config};
+    let Some(kind) = AgentKind::from_key(agent) else {
+        eprintln!("fsc: no agent {agent}: {}", AgentKind::all_keys());
+        return ExitCode::FAILURE;
+    };
+    let save = || -> anyhow::Result<()> {
+        // With every setting and its note in it, if it's new.
+        Config::ensure_file()?;
+        if let [program, args @ ..] = command {
+            Config::save_command(kind, program, args)?;
+        }
+        Config::save_backend(kind)
+    };
+    match save() {
+        Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("fsc: {e:#}");
             ExitCode::FAILURE

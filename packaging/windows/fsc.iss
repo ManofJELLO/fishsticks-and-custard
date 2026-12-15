@@ -60,7 +60,6 @@ FinishedLabel=Fishsticks & Custard is installed.%n%nIts icon, a police box, sits
 Name: startup; Description: "Start it when I sign in (the wake phrase only works while it's running)"
 Name: desktopicon; Description: "Add a desktop icon"; Flags: unchecked
 Name: models; Description: "Download the speech models if they're missing (about 900 MB)"
-Name: installclaude; Description: "Install Claude Code and sign in (it needs an agent, and none was found)"; Check: NoAgent
 Name: claudepath; Description: "Make the claude command work in terminals (it's installed, but not on the PATH)"; Check: ClaudeOffPath
 Name: fscpath; Description: "Make the fsc command work in terminals"
 
@@ -74,6 +73,7 @@ Type: files; Name: "{userdesktop}\Fishsticks & Custard.lnk"; Tasks: not desktopi
 ; anything is installed.
 Source: "{#AppDir}\fsc.exe"; Flags: dontcopy
 Source: "{#AppDir}\vcruntime140*.dll"; Flags: dontcopy
+Source: "agent.ps1"; Flags: dontcopy
 Source: "{#AppDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "fsc.ico"; DestDir: "{app}"; Flags: ignoreversion
 ; What goes on the PATH: only this folder, as the app's own has Qt's DLLs,
@@ -93,7 +93,16 @@ const
   EnvKey = 'Environment';
   ClaudeDir = '%USERPROFILE%\.local\bin';
 
+  { The agents, as fsc names them, in the order of the page. }
+  Claude = 0;
+  Codex = 1;
+  Antigravity = 2;
+  OpenCode = 3;
+  Acp = 4;
+
 var
+  AgentPage: TInputOptionWizardPage;
+  CommandPage: TInputQueryWizardPage;
   BusyPage: TOutputMarqueeProgressWizardPage;
   ModelsPage: TOutputProgressWizardPage;
   SkipButton: TNewButton;
@@ -183,45 +192,121 @@ begin
   Result := FileExists(ClaudeExe) and not OnPath(ClaudeDir);
 end;
 
-{ None of the programs fscd can talk to, where it looks for them
-  (missing_dirs in fsc-app's platform.rs). }
-function NoAgent: Boolean;
-var
-  Home, Dirs: String;
+function AgentKey(Agent: Integer): String;
 begin
-  Home := GetEnv('USERPROFILE');
-  Dirs := GetEnv('PATH') + ';' + Home + '\.local\bin;' + Home + '\.bun\bin;' + Home + '\.opencode\bin;' +
-    Home + '\.cargo\bin;' + GetEnv('APPDATA') + '\npm';
-  Result := (FileSearch('claude.exe', Dirs) = '') and (FileSearch('claude.cmd', Dirs) = '') and
-    (FileSearch('codex-acp.exe', Dirs) = '') and (FileSearch('codex-acp.cmd', Dirs) = '') and
-    (FileSearch('agy.exe', Dirs) = '') and (FileSearch('agy.cmd', Dirs) = '') and
-    (FileSearch('opencode.exe', Dirs) = '') and (FileSearch('opencode.cmd', Dirs) = '');
+  case Agent of
+    Claude: Result := 'claude';
+    Codex: Result := 'codex';
+    Antigravity: Result := 'antigravity';
+    OpenCode: Result := 'opencode';
+  else
+    Result := 'acp';
+  end;
 end;
 
-{ Anthropic's own installer, in a window that shows how it's going, then
-  signing in, which opens the browser. }
-procedure InstallClaude;
+{ Whether the program fscd runs for this agent is where fscd looks for it
+  (missing_dirs in fsc-app's platform.rs). }
+function HasAgent(Agent: Integer): Boolean;
 var
-  Code: Integer;
+  Home, Dirs, Name: String;
 begin
-  BusyPage.SetText('Installing Claude Code', 'This takes a minute or two, in a window of its own.');
-  BusyPage.Show;
-  try
-    Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-      '-NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol = ' +
-      '[Net.ServicePointManager]::SecurityProtocol -bor 3072; irm https://claude.ai/install.ps1 | iex"',
-      '', SW_SHOWNORMAL, ewWaitUntilTerminated, Code);
-    if FileExists(ClaudeExe) then begin
-      AddToPath(ClaudeDir);
-      if WizardSilent then exit;
-      BusyPage.SetText('Signing in to Claude', 'Sign in with the browser window that opens. To do it later, close the black window and run: claude');
-      Exec(ClaudeExe, 'auth login', '', SW_SHOWNORMAL, ewWaitUntilTerminated, Code);
-    end else
-      SuppressibleMsgBox('Claude Code was not installed. Everything else is fine; you can install it later from' + #13#10 +
-        'https://claude.com/claude-code', mbError, MB_OK, IDOK);
-  finally
-    BusyPage.Hide;
+  case Agent of
+    Claude: Name := 'claude';
+    Codex: Name := 'codex-acp';
+    Antigravity: Name := 'agy';
+    OpenCode: Name := 'opencode';
   end;
+  Result := False;
+  if Name = '' then exit;
+  Home := GetEnv('USERPROFILE');
+  Dirs := GetEnv('PATH') + ';' + Home + '\.local\bin;' + Home + '\.bun\bin;' + Home + '\.opencode\bin;' +
+    Home + '\.cargo\bin;' + GetEnv('APPDATA') + '\npm;' + GetEnv('LOCALAPPDATA') + '\agy\bin;' +
+    ExpandConstant('{localappdata}\Programs\FishsticksAndCustard\node');
+  Result := (FileSearch(Name + '.exe', Dirs) <> '') or (FileSearch(Name + '.cmd', Dirs) <> '');
+end;
+
+{ `backend` in the settings file, or -1 if it doesn't say. }
+function SavedAgent: Integer;
+var
+  Lines: TArrayOfString;
+  Line: String;
+  I, Agent: Integer;
+begin
+  Result := -1;
+  if not LoadStringsFromFile(ExpandConstant('{userappdata}\fsc\config.toml'), Lines) then exit;
+  for I := 0 to GetArrayLength(Lines) - 1 do begin
+    Line := Lines[I];
+    StringChangeEx(Line, ' ', '', True);
+    for Agent := Claude to Acp do
+      if Pos('backend="' + AgentKey(Agent) + '"', Lowercase(Line)) = 1 then Result := Agent;
+  end;
+end;
+
+{ The agent chosen: on the page, or with /AGENT= when there are no pages. -1
+  leaves it all as it is. }
+function ChosenAgent: Integer;
+var
+  Param: String;
+  Agent: Integer;
+begin
+  Result := -1;
+  if not WizardSilent then
+    Result := AgentPage.SelectedValueIndex
+  else begin
+    Param := Lowercase(ExpandConstant('{param:AGENT|}'));
+    for Agent := Claude to OpenCode do
+      if Param = AgentKey(Agent) then Result := Agent;
+  end;
+end;
+
+{ npm's commands, beside fsc's, so `codex login` and the like work in
+  terminals without putting Node.js on the PATH. }
+procedure AddShim(Name: String);
+begin
+  if FileExists(ExpandConstant('{app}\node\') + Name + '.cmd') then
+    SaveStringToFile(ExpandConstant('{app}\bin\') + Name + '.cmd', '@"%~dp0..\node\' + Name + '.cmd" %*' + #13#10, False);
+end;
+
+{ Install the agent if it's missing, sign in, and have fscd use it. }
+procedure SetUpAgent(Agent: Integer);
+var
+  Name, Options, Command: String;
+  Code: Integer;
+  There: Boolean;
+begin
+  There := HasAgent(Agent);
+  if Agent = Acp then
+    Command := Trim(CommandPage.Values[0])
+  else if not (There and WizardSilent) then begin
+    Name := AgentPage.CheckListBox.ItemCaption[Agent];
+    BusyPage.SetText('Setting up ' + Copy(Name, 1, Pos(' (', Name) - 1), 'This can take a few minutes, in a window of its own.');
+    BusyPage.Show;
+    try
+      Options := '';
+      if There then Options := ' -Installed';
+      if WizardSilent then Options := Options + ' -NoSignIn';
+      Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+        '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\agent.ps1') + '" -Agent ' + AgentKey(Agent) +
+        ' -Node "' + ExpandConstant('{app}\node') + '"' + Options, '', SW_SHOWNORMAL, ewWaitUntilTerminated, Code);
+    finally
+      BusyPage.Hide;
+    end;
+    if not HasAgent(Agent) then begin
+      SuppressibleMsgBox('The agent was not installed. The rest of Setup goes on.' + #13#10#13#10 +
+        'To try again, run this Setup again. The README says how to install each one yourself:' + #13#10 +
+        'https://github.com/ManofJELLO/fishsticks-and-custard#choosing-an-agent', mbError, MB_OK, IDOK);
+      exit;
+    end;
+    if not There and (Agent = Claude) then AddToPath(ClaudeDir);
+    AddShim('codex');
+    AddShim('opencode');
+  end;
+  if (Agent = SavedAgent) and (Command = '') then exit;
+  { fsc splits the command into its words, as Windows does. }
+  if Command <> '' then Command := ' -- ' + Command;
+  if not Exec(ExpandConstant('{app}\fsc.exe'), 'set-agent ' + AgentKey(Agent) + Command, ExpandConstant('{app}'), SW_HIDE,
+    ewWaitUntilTerminated, Code) or (Code <> 0) then
+    SuppressibleMsgBox('Could not save the agent in the settings. Choose it from the tray''s Agent menu instead.', mbError, MB_OK, IDOK);
 end;
 
 { ---- The speech models ---- }
@@ -309,8 +394,38 @@ end;
 { ---- Setup ---- }
 
 procedure InitializeWizard;
+var
+  Agent: Integer;
+  Note: String;
 begin
-  BusyPage := CreateOutputMarqueeProgressPage('Claude', 'Setting up the agent it talks to.');
+  AgentPage := CreateInputOptionPage(wpWelcome, 'Fishsticks & Custard', 'A voice assistant in the tray, for you on this computer.',
+    'Which AI should answer you? If it isn''t installed, Setup installs it. You can add others by running Setup again, ' +
+    'and switch from the tray''s Agent menu.', True, False);
+  for Agent := Claude to OpenCode do begin
+    Note := 'will be installed';
+    if HasAgent(Agent) then Note := 'installed';
+    case Agent of
+      Claude: AgentPage.Add('Claude (needs a Claude Pro or Max account; ' + Note + ')');
+      Codex: AgentPage.Add('Codex (needs a ChatGPT account; ' + Note + ')');
+      Antigravity: AgentPage.Add('Antigravity (needs a Google account; ' + Note + ')');
+      OpenCode: AgentPage.Add('OpenCode (has free models, with no account; ' + Note + ')');
+    end;
+  end;
+  AgentPage.Add('Another agent that supports ACP, the Agent Client Protocol');
+  { The one in use; the first time, one that's there already, or Claude. }
+  if SavedAgent >= 0 then
+    AgentPage.SelectedValueIndex := SavedAgent
+  else begin
+    AgentPage.SelectedValueIndex := Claude;
+    for Agent := OpenCode downto Claude do
+      if HasAgent(Agent) then AgentPage.SelectedValueIndex := Agent;
+  end;
+
+  CommandPage := CreateInputQueryPage(AgentPage.ID, 'Another ACP agent', 'Any program that speaks the Agent Client Protocol.',
+    'Type the command that starts it, with its options. You can change it later in the settings file, under [acp].');
+  CommandPage.Add('Command:', False);
+
+  BusyPage := CreateOutputMarqueeProgressPage('Agent', 'Setting up the AI that answers you.');
   ModelsPage := CreateOutputProgressPage('Speech models', 'Downloading what it needs to hear you and to speak.');
   SkipButton := TNewButton.Create(ModelsPage);
   SkipButton.Parent := ModelsPage.Surface;
@@ -324,6 +439,21 @@ begin
 end;
 
 { No "ready to install" page follows, so this one's button says Install. }
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := (PageID = CommandPage.ID) and (AgentPage.SelectedValueIndex <> Acp);
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := True;
+  if (CurPageID <> CommandPage.ID) or WizardSilent or (Trim(CommandPage.Values[0]) <> '') then exit;
+  { Empty is fine when it has one already. }
+  if SavedAgent = Acp then exit;
+  MsgBox('Type the command that starts the agent, or go back and choose another.', mbError, MB_OK);
+  Result := False;
+end;
+
 procedure CurPageChanged(CurPageID: Integer);
 begin
   if CurPageID = wpSelectTasks then WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
@@ -362,7 +492,7 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
-  { fsc.exe and the C++ runtime it needs: the two "dontcopy" lines. }
+  { The "dontcopy" lines: fsc.exe, the C++ runtime it needs, agent.ps1. }
   ExtractTemporaryFiles('{tmp}\*');
   QuitFscd(ExpandConstant('{tmp}\fsc.exe'));
 end;
@@ -399,12 +529,15 @@ procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep <> ssPostInstall then exit;
   if WizardIsTaskSelected('startup') then RemoveOldStartup;
-  if WizardIsTaskSelected('fscpath') then
+  if WizardIsTaskSelected('claudepath') then AddToPath(ClaudeDir);
+  if ChosenAgent >= 0 then SetUpAgent(ChosenAgent);
+  { Also for the agents' own commands: when one isn't signed in, fscd says
+    to run, say, codex login. }
+  if WizardIsTaskSelected('fscpath') or FileExists(ExpandConstant('{app}\bin\codex.cmd')) or
+    FileExists(ExpandConstant('{app}\bin\opencode.cmd')) then
     AddToPath(ExpandConstant('{app}\bin'))
   else
     RemoveFromPath(ExpandConstant('{app}\bin'));
-  if WizardIsTaskSelected('claudepath') then AddToPath(ClaudeDir);
-  if WizardIsTaskSelected('installclaude') then InstallClaude;
   if WizardIsTaskSelected('models') then FetchModels;
 end;
 
@@ -420,7 +553,7 @@ begin
     RemoveFromPath(App + '\bin');
   end;
   if CurUninstallStep = usPostUninstall then begin
-    { What tray updates added since. Only in the usual place: a folder given
+    { What tray updates added since, and the node folder of npm's agents. Only in the usual place: a folder given
       with /DIR= may hold other things. }
     if CompareText(App, ExpandConstant('{localappdata}\Programs\FishsticksAndCustard')) = 0 then DelTree(App, True, True, True);
     if SuppressibleMsgBox('Also remove your settings, its memory, past conversations and the speech models?' + #13#10#13#10 +

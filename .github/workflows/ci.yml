@@ -10,6 +10,11 @@ on:
     branches: [main, macos]
   pull_request:
   workflow_dispatch:
+    inputs:
+      agents:
+        description: "Windows: also have Setup install each agent, and check that it answers"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -155,6 +160,8 @@ jobs:
       # the installer, after it has installed and uninstalled it.
       - name: App
         shell: pwsh
+        env:
+          FSC_TEST_AGENTS: ${{ inputs.agents && '1' || '' }}
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"' | Select-Object -First 1).Matches.Groups[1].Value
           packaging/windows/build-zip.ps1 "$version-ci" "$env:RUNNER_TEMP\app"

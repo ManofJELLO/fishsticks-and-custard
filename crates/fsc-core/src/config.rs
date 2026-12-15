@@ -878,6 +878,12 @@ impl Config {
         Self::save_value("agent", "backend", kind.key())
     }
 
+    /// Run `kind` as `program` with `args` from now on, saved the same way.
+    pub fn save_command(kind: AgentKind, program: &str, args: &[String]) -> Result<()> {
+        Self::save_value(kind.key(), "command", program)?;
+        Self::save_value(kind.key(), "args", args.iter().map(String::as_str).collect::<toml_edit::Array>())
+    }
+
     /// Where `kind`'s model or mode is kept: (table, key).
     pub fn setting_key(kind: AgentKind, mode: bool) -> (&'static str, &'static str) {
         match (kind, mode) {

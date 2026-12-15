@@ -250,7 +250,9 @@ fn merge_path(login: Option<&str>, current: &str, home: &Path, is_dir: impl Fn(&
 pub fn adopt_usual_path() -> String {
     let current = std::env::var_os("PATH").unwrap_or_default();
     let dir = |name: &str| std::env::var(name).ok().filter(|d| !d.is_empty());
-    let more = missing_dirs(&current.to_string_lossy(), dir("USERPROFILE").as_deref(), dir("APPDATA").as_deref());
+    let app = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.to_string_lossy().into_owned()));
+    let homes = AgentHomes { profile: dir("USERPROFILE"), roaming: dir("APPDATA"), local: dir("LOCALAPPDATA"), app };
+    let more = missing_dirs(&current.to_string_lossy(), &homes);
     if more.is_empty() {
         return "PATH has the usual folders for agents".into();
     }
@@ -266,18 +268,40 @@ pub fn adopt_usual_path() -> String {
     format!("also looking for agents in {more}")
 }
 
+/// The folders agents are installed under on Windows.
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Default)]
+struct AgentHomes {
+    /// `%USERPROFILE%`, `%APPDATA%` and `%LOCALAPPDATA%`.
+    profile: Option<String>,
+    roaming: Option<String>,
+    local: Option<String>,
+    /// fscd's own folder.
+    app: Option<String>,
+}
+
 /// The usual homes of user-installed CLIs on Windows that `path` doesn't
 /// have. Not only those that exist: an agent installed while fscd runs is
-/// then found without starting it again.
+/// then found without starting it again. (The installer looks in the same
+/// places: HasAgent in packaging/windows/fsc.iss.)
 #[cfg_attr(not(windows), allow(dead_code))]
-fn missing_dirs(path: &str, profile: Option<&str>, appdata: Option<&str>) -> Vec<String> {
+fn missing_dirs(path: &str, homes: &AgentHomes) -> Vec<String> {
     // Windows ignores case, quotes and a last backslash here.
     let plain = |d: &str| d.trim().trim_matches('"').trim_end_matches('\\').to_lowercase();
     let has: Vec<String> = path.split(';').map(plain).collect();
-    let in_profile = [r".local\bin", r".bun\bin", r".opencode\bin", r".cargo\bin"];
-    let usual = profile.into_iter().flat_map(|p| in_profile.map(|d| format!(r"{}\{d}", p.trim_end_matches('\\'))));
-    let npm = appdata.map(|a| format!(r"{}\npm", a.trim_end_matches('\\')));
-    usual.chain(npm).filter(|d| !has.contains(&plain(d))).collect()
+    [
+        (&homes.profile, r".local\bin"), // Claude's installer
+        (&homes.profile, r".bun\bin"),
+        (&homes.profile, r".opencode\bin"),
+        (&homes.profile, r".cargo\bin"),
+        (&homes.roaming, "npm"),
+        (&homes.local, r"agy\bin"), // Antigravity's
+        (&homes.app, "node"),       // ours, for agents from npm
+    ]
+    .into_iter()
+    .filter_map(|(home, dir)| Some(format!(r"{}\{dir}", home.as_deref()?.trim_end_matches('\\'))))
+    .filter(|d| !has.contains(&plain(d)))
+    .collect()
 }
 
 #[cfg(test)]
@@ -286,14 +310,20 @@ mod tests {
 
     #[test]
     fn windows_path_gets_the_folders_it_lacks() {
-        let (home, roaming) = (Some(r"C:\Users\u"), Some(r"C:\Users\u\AppData\Roaming"));
+        let homes = AgentHomes {
+            profile: Some(r"C:\Users\u".into()),
+            roaming: Some(r"C:\Users\u\AppData\Roaming".into()),
+            local: Some(r"C:\Users\u\AppData\Local".into()),
+            app: None,
+        };
         // Already there, in another case, quoted, or with a last backslash: not twice.
         let path = r#"C:\Windows;c:\users\U\.LOCAL\bin\;"C:\Users\u\.cargo\bin";C:\Users\u\AppData\Roaming\npm"#;
-        assert_eq!(missing_dirs(path, home, roaming), [r"C:\Users\u\.bun\bin", r"C:\Users\u\.opencode\bin"]);
-        let all = missing_dirs(r"C:\Windows", home, roaming);
+        let more = [r"C:\Users\u\.bun\bin", r"C:\Users\u\.opencode\bin", r"C:\Users\u\AppData\Local\agy\bin"];
+        assert_eq!(missing_dirs(path, &homes), more);
+        let all = missing_dirs(r"C:\Windows", &AgentHomes { app: Some(r"D:\fsc\".into()), ..homes });
         assert_eq!(all.first().map(String::as_str), Some(r"C:\Users\u\.local\bin"));
-        assert_eq!(all.last().map(String::as_str), Some(r"C:\Users\u\AppData\Roaming\npm"));
-        assert!(missing_dirs("", None, None).is_empty());
+        assert_eq!(all.last().map(String::as_str), Some(r"D:\fsc\node"));
+        assert!(missing_dirs("", &AgentHomes::default()).is_empty());
     }
 
     /// PATH as macOS has it: Unix paths, ':' between them.
