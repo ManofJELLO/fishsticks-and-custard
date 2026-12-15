@@ -116,7 +116,8 @@ fn offscreen() -> bool {
 fn run() -> Result<()> {
     // Before any threads exist (these set environment variables).
     // SAFETY: no other threads exist yet.
-    let autostarted = std::env::var_os("FSC_AUTOSTART").is_some();
+    // (A shortcut can't set a variable, so the Windows installer's passes an option.)
+    let autostarted = std::env::var_os("FSC_AUTOSTART").is_some() || std::env::args().any(|a| a == "--autostart");
     unsafe { std::env::remove_var("FSC_AUTOSTART") };
     // What the Nix package's wrapper changed, for the programs fscd starts.
     unsafe { fsc_core::own_env::adopt_launcher_notes() };
@@ -148,7 +149,7 @@ fn run() -> Result<()> {
 
     // Already running? Launching again (e.g. from a launcher) toggles the popup,
     // unless this copy was started at login (FSC_AUTOSTART, set by the Home
-    // Manager service) while something else starts fscd too: nobody asked for
+    // Manager service, or --autostart, from the Windows installer) while something else starts fscd too: nobody asked for
     // the popup then.
     if fsc_core::ipc::send(&Command::Status).is_ok() {
         if autostarted {
@@ -166,6 +167,8 @@ fn run() -> Result<()> {
     // Still before any threads: this sets PATH, for fscd and all it starts.
     #[cfg(target_os = "macos")]
     let path_note = platform::adopt_login_path();
+    #[cfg(windows)]
+    let path_note = platform::adopt_usual_path();
     // Asked again: reading the login shell's PATH can take seconds, and
     // another launch may have started meanwhile.
     #[cfg(target_os = "macos")]
@@ -176,7 +179,7 @@ fn run() -> Result<()> {
     }
     // Only the instance that stays: a second launch mustn't rotate its log.
     log::start();
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     eprintln!("fsc: {path_note}");
 
     let mut cfg = Config::load()?;

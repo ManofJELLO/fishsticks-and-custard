@@ -342,6 +342,39 @@ pub fn cleanup(app_dir: &Path) {
     }
 }
 
+/// Windows: an update from the tray replaces the files the installer put
+/// there, but Settings' list of apps has the version the installer wrote.
+/// Put `version` there, if the app in `app_dir` is the installed one. (A copy
+/// from the zip has no entry.) Whether it changed anything.
+#[cfg(windows)]
+pub fn note_version(app_dir: &Path, version: &str) -> bool {
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegGetValueW, RegSetKeyValueW};
+    // Inno Setup's key: AppId in fsc.iss, then _is1.
+    const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\FishsticksAndCustard_is1";
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let key = wide(KEY);
+    let read = |name: &str| -> Option<String> {
+        let mut buf = [0u16; 1024];
+        let mut bytes = std::mem::size_of_val(&buf) as u32;
+        // SAFETY: both strings end in NUL, and `bytes` is the buffer's size.
+        let r = unsafe {
+            let out = buf.as_mut_ptr().cast();
+            RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), wide(name).as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), out, &mut bytes)
+        };
+        let end = buf.iter().position(|&c| c == 0)?;
+        (r == 0).then(|| String::from_utf16_lossy(&buf[..end]))
+    };
+    let plain = |p: &str| p.trim_end_matches('\\').to_lowercase();
+    let ours = read("InstallLocation").is_some_and(|at| plain(&at) == plain(&app_dir.to_string_lossy()));
+    if !ours || read("DisplayVersion").as_deref() == Some(version) {
+        return false;
+    }
+    let value = wide(version);
+    let bytes = std::mem::size_of_val(value.as_slice()) as u32;
+    // SAFETY: as above.
+    unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), wide("DisplayVersion").as_ptr(), REG_SZ, value.as_ptr().cast(), bytes) == 0 }
+}
+
 /// How the old fscd went, for `fsc apply-update`.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Gone {

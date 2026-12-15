@@ -60,6 +60,10 @@ impl Controller {
         }
         if let Ok(Install::Folder(dir)) = update::install() {
             update::cleanup(&dir);
+            #[cfg(windows)]
+            if update::note_version(&dir, env!("CARGO_PKG_VERSION")) {
+                eprintln!("fsc: Windows' list of apps now says {}", env!("CARGO_PKG_VERSION"));
+            }
         }
         if self.cfg.updates.check {
             self.timer(FIRST_CHECK, Timer::UpdateCheck);

@@ -196,6 +196,10 @@ enum Cmd {
         /// Print the default models' URLs instead (for the release check)
         #[arg(long, hide = true)]
         urls: bool,
+        /// Write how far it is to this file, for the Windows installer (see
+        /// fetch.rs)
+        #[arg(long, hide = true)]
+        progress: Option<std::path::PathBuf>,
     },
 }
 
@@ -257,8 +261,8 @@ enum MuteMode {
 
 fn main() -> ExitCode {
     let cmd = match Cli::parse().cmd {
-        Cmd::FetchModels { urls: true } => return fetch::print_default_urls(),
-        Cmd::FetchModels { urls: false } => return fetch::run(),
+        Cmd::FetchModels { urls: true, .. } => return fetch::print_default_urls(),
+        Cmd::FetchModels { urls: false, progress } => return fetch::run(progress),
         Cmd::SetupKeys { desktop, remove, yes, force } => {
             return setup_keys::run(setup_keys::Args { what: setup_keys::What::Keys, desktop, remove, yes, force });
         }

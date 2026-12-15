@@ -241,9 +241,60 @@ fn merge_path(login: Option<&str>, current: &str, home: &Path, is_dir: impl Fn(&
     out.join(":")
 }
 
+/// Windows: Claude's own installer puts `claude.exe` in
+/// `%USERPROFILE%\.local\bin` and leaves PATH alone, so add the usual homes
+/// of user-installed CLIs that PATH lacks. Says what it added, for the log.
+///
+/// Must be called before any other thread exists: it sets PATH.
+#[cfg(windows)]
+pub fn adopt_usual_path() -> String {
+    let current = std::env::var_os("PATH").unwrap_or_default();
+    let dir = |name: &str| std::env::var(name).ok().filter(|d| !d.is_empty());
+    let more = missing_dirs(&current.to_string_lossy(), dir("USERPROFILE").as_deref(), dir("APPDATA").as_deref());
+    if more.is_empty() {
+        return "PATH has the usual folders for agents".into();
+    }
+    let more = more.join(";");
+    // Appended to what's there, untouched: what PATH finds still comes first.
+    let mut merged = current;
+    if !merged.is_empty() {
+        merged.push(";");
+    }
+    merged.push(&more);
+    // SAFETY: the caller guarantees no other threads exist yet.
+    unsafe { std::env::set_var("PATH", &merged) };
+    format!("also looking for agents in {more}")
+}
+
+/// The usual homes of user-installed CLIs on Windows that `path` doesn't
+/// have. Not only those that exist: an agent installed while fscd runs is
+/// then found without starting it again.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn missing_dirs(path: &str, profile: Option<&str>, appdata: Option<&str>) -> Vec<String> {
+    // Windows ignores case, quotes and a last backslash here.
+    let plain = |d: &str| d.trim().trim_matches('"').trim_end_matches('\\').to_lowercase();
+    let has: Vec<String> = path.split(';').map(plain).collect();
+    let in_profile = [r".local\bin", r".bun\bin", r".opencode\bin", r".cargo\bin"];
+    let usual = profile.into_iter().flat_map(|p| in_profile.map(|d| format!(r"{}\{d}", p.trim_end_matches('\\'))));
+    let npm = appdata.map(|a| format!(r"{}\npm", a.trim_end_matches('\\')));
+    usual.chain(npm).filter(|d| !has.contains(&plain(d))).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_path_gets_the_folders_it_lacks() {
+        let (home, roaming) = (Some(r"C:\Users\u"), Some(r"C:\Users\u\AppData\Roaming"));
+        // Already there, in another case, quoted, or with a last backslash: not twice.
+        let path = r#"C:\Windows;c:\users\U\.LOCAL\bin\;"C:\Users\u\.cargo\bin";C:\Users\u\AppData\Roaming\npm"#;
+        assert_eq!(missing_dirs(path, home, roaming), [r"C:\Users\u\.bun\bin", r"C:\Users\u\.opencode\bin"]);
+        let all = missing_dirs(r"C:\Windows", home, roaming);
+        assert_eq!(all.first().map(String::as_str), Some(r"C:\Users\u\.local\bin"));
+        assert_eq!(all.last().map(String::as_str), Some(r"C:\Users\u\AppData\Roaming\npm"));
+        assert!(missing_dirs("", None, None).is_empty());
+    }
 
     /// PATH as macOS has it: Unix paths, ':' between them.
     #[cfg(unix)]
