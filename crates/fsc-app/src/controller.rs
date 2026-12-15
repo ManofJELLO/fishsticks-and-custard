@@ -2330,7 +2330,7 @@ impl Controller {
 
     pub fn panel_look(&self) -> panel::Look {
         let ui = &self.cfg.ui;
-        let (style, frost) = (ui.style, ui.opacity.clamp(0.3, 0.95));
+        let (style, frost) = (ui.style, acrylic_tint(ui.opacity));
         // Neubrutalism's flat faces are solid, whatever the opacity.
         let solid = style == Style::Neubrutalism;
         let look = |framed, opacity: f64, gradient: bool, edge| panel::Look {
@@ -2565,4 +2565,15 @@ fn sentence(s: &str) -> String {
 /// offered by voice: see `spoken_answer`.
 fn choices(lang: &Language) -> (&'static str, &'static str) {
     (lang.phrases.yes_no, "SAY YES OR NO")
+}
+
+/// How opaque acrylic's panel is, from `[ui] opacity`: that, as in
+/// HyprCustard, so one value looks the same in both. Left at its default,
+/// which suits the solid styles, the panel is frosted all the same.
+fn acrylic_tint(opacity: f64) -> f64 {
+    let default = fsc_core::config::UiConfig::default().opacity;
+    if (opacity - default).abs() < 1e-6 {
+        return if cfg!(target_os = "macos") { 0.22 } else { 0.66 };
+    }
+    opacity.clamp(0.3, 0.95)
 }

@@ -7,8 +7,9 @@ import dev.fsc.app
 // (original), or one of HyprCustard's three styles, worked out from the
 // popup's colours as HyprCustard works them out from its own (its
 // crates/custard-gui/qml/Theme.qml). The numbers are HyprCustard's
-// style/spec.toml; HyprCustard's `make upstream-check` holds the block
-// below to the one its own window uses.
+// style/spec.toml, written into the block below and draw/spec.rs by its
+// `make style-spec FSC=<this repo>`; they are committed here, so building
+// and running need nothing of HyprCustard's.
 QtObject {
     id: look
 
@@ -36,6 +37,7 @@ QtObject {
 
     // BEGIN style-spec: written from style/spec.toml by `make style-spec`. Do not edit
     // here: change the spec, which the window, the bar and Qt share.
+    readonly property real specAcrylicCardCoat: dark ? 0.4 : 0.2
     readonly property int specAcrylicChosenRaised: 1
     readonly property real specAcrylicDropAlpha: dark ? 0.55 : 0.22
     readonly property real specAcrylicDropBlur: 1.6
@@ -45,7 +47,6 @@ QtObject {
     readonly property real specAcrylicRimAlpha: dark ? 0.11 : 0.6
     readonly property real specAcrylicWellExtra: 0.05
     readonly property real specAcrylicWellShade: dark ? -0.45 : -0.12
-    readonly property real specAcrylicWindowTint: dark ? 0.72 : 0.9
     readonly property real specBrutalFaceShade: dark ? 0.2 : 0.75
     readonly property real specBrutalInkShade: -1.0
     readonly property int specBrutalInkWidth: 3
@@ -81,10 +82,11 @@ QtObject {
 
     // --- colours ---------------------------------------------------------
 
-    // Acrylic: how opaque a sheet is, window tint included (`[ui] opacity`,
-    // 0.3 to 0.95), and the panel's own tint, short of a sheet's.
-    readonly property real frost: Math.max(0.3, Math.min(0.95, Backend.frost))
-    readonly property real _tint: frost * specAcrylicWindowTint
+    // Acrylic: how opaque the panel's own tint is (`[ui] opacity`, 0.3 to
+    // 0.95), and a sheet in all: its coat over that tint, so it stands
+    // apart. `_coat` is the alpha that takes a coat over the tint to `a`.
+    readonly property real _tint: Math.max(0.2, Math.min(0.95, Backend.frost))
+    readonly property real frost: _tint + (1 - _tint) * specAcrylicCardCoat
     function _coat(a) {
         return Math.max(0, (a - _tint) / (1 - _tint))
     }

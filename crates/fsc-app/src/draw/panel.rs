@@ -10,7 +10,7 @@
 //!   the visualiser, most solid behind text, with smooth fades between.
 //!
 //! That's the original style. HyprCustard's three (`ui.style`), with the
-//! numbers from its style/spec.toml, as qml/Look.qml has them:
+//! numbers from its style/spec.toml (`spec.rs`), as qml/Look.qml has them:
 //!
 //! - neumorphic: the background, solid at `opacity`; its shapes' shadows
 //!   are worked out from it, so it has no gradient and no edge.
@@ -19,15 +19,15 @@
 //!   black outline, and a hard black shadow
 //!   `BRUTAL_SHADOW` to the bottom right (layer and macOS only: Hyprland
 //!   frames a window).
-//! - acrylic: a frosted tint, `opacity` (as the sheets' frost) times the
-//!   window tint, with a lit rim brightest at the top; the desktop shows
-//!   through, blurred where the compositor blurs it.
+//! - acrylic: a frosted tint, at `opacity`, with a lit rim brightest at
+//!   the top; the desktop shows through, blurred where the compositor
+//!   blurs it.
 
 use tiny_skia::{GradientStop, LinearGradient, Point, SpreadMode, Transform};
 
 use fsc_core::config::Style;
 
-use super::{Canvas, color, rounded_rect};
+use super::{Canvas, color, rounded_rect, spec};
 use crate::style::{Palette, Rgb};
 
 pub const RADIUS: f64 = 26.0;
@@ -36,8 +36,8 @@ pub const RADIUS: f64 = 26.0;
 pub const WINDOWS_RADIUS: f64 = 8.0;
 /// Neubrutalism's panel: the hard shadow's offset (`brutal.shadow_large`),
 /// and the outline's width (`brutal.ink_width`).
-pub const BRUTAL_SHADOW: f64 = 8.0;
-const BRUTAL_INK: f64 = 3.0;
+pub const BRUTAL_SHADOW: f64 = spec::BRUTAL_SHADOW_LARGE;
+const BRUTAL_INK: f64 = spec::BRUTAL_INK_WIDTH;
 /// Fade length between regions.
 const FADE: f64 = 14.0;
 
@@ -64,7 +64,7 @@ pub struct Look {
     /// glass, which has a rim of its own.
     pub edge: bool,
     pub style: Style,
-    /// Acrylic: how opaque a sheet is (`opacity`, 0.3 to 0.95).
+    /// Acrylic: how opaque the panel's tint is.
     pub frost: f64,
     /// The corners' radius, where the style rounds them: `RADIUS`, or
     /// `WINDOWS_RADIUS` over Windows' blur.
@@ -89,7 +89,7 @@ fn dark(bg: Rgb) -> bool {
 }
 
 /// A spec value: on a dark background, on a light one.
-fn pick(bg: Rgb, on_dark: f64, on_light: f64) -> f64 {
+fn pick(bg: Rgb, (on_dark, on_light): (f64, f64)) -> f64 {
     if dark(bg) { on_dark } else { on_light }
 }
 
@@ -165,9 +165,8 @@ fn neumorphic(cr: &mut Canvas, w: f64, h: f64, p: &Palette, look: Look) {
 }
 
 fn neubrutalism(cr: &mut Canvas, w: f64, h: f64, p: &Palette, look: Look) {
-    // `brutal.face_shade` and `ink_shade`.
-    let face = p.bg.shade(pick(p.bg, 0.2, 0.75));
-    let ink = p.bg.shade(-1.0);
+    let face = p.bg.shade(pick(p.bg, spec::BRUTAL_FACE_SHADE));
+    let ink = p.bg.shade(spec::BRUTAL_INK_SHADE);
     let o = look.opacity.clamp(0.0, 1.0);
     if !look.framed {
         cr.paint(face, o);
@@ -191,9 +190,8 @@ fn neubrutalism(cr: &mut Canvas, w: f64, h: f64, p: &Palette, look: Look) {
 }
 
 fn acrylic(cr: &mut Canvas, w: f64, h: f64, p: &Palette, look: Look) {
-    // `acrylic.window_tint` and `rim_alpha`.
-    let tint = look.frost.clamp(0.3, 0.95) * pick(p.bg, 0.72, 0.9);
-    let rim = pick(p.bg, 0.11, 0.6);
+    let tint = look.frost.clamp(0.0, 0.95);
+    let rim = pick(p.bg, spec::ACRYLIC_RIM_ALPHA);
     if !look.framed {
         cr.paint(p.bg, tint);
         return;
@@ -228,7 +226,7 @@ mod preview {
         for (mode, name) in [(ThemeMode::Dark, "dark"), (ThemeMode::Light, "light")] {
             for style in Style::ALL {
                 let mut c = Canvas::new(w, h, 2.0).unwrap();
-                let look = Look { framed: true, opacity: 0.85, gradient: true, edge: true, style, frost: 0.85, corner: RADIUS };
+                let look = Look { framed: true, opacity: 0.85, gradient: true, edge: true, style, frost: 0.6, corner: RADIUS };
                 draw(&mut c, w, h, &Palette::new(mode, NOTHING_RED), regions, look);
                 c.pixmap().save_png(format!("{dir}/panel-{}-{name}.png", style.key())).unwrap();
             }

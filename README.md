@@ -717,9 +717,8 @@ light or dark mode. **Style** in the tray menu draws it in one of
 Acrylic shows the desktop through the popup, blurred where your compositor blurs it. On
 Hyprland, the layer rule in `fsc.lua` turns blur on for the layer popup. If you write your
 own rule, keep its `ignore_alpha` below the panel's real opacity: acrylic draws the panel
-at `opacity` × 0.72 on a dark theme (× 0.9 on a light one), so about 0.66 with the default
-0.92, and 0.43 with 0.6. Above that, the compositor skips the blur. HyprCustard's FSC page
-warns about this and can lower it for you.
+at `opacity` (from 0.3 to 0.95), or at 0.66 if you haven't set one. Above that, the
+compositor skips the blur. HyprCustard's FSC page warns about this and can lower it for you.
 
 **Personality:** how the assistant talks is described in `persona.md` in the assistant's
 home (or the [`memory_path`](#sharing-memory-between-computers) folder). Edit it and press **Ctrl+N** to start a conversation with the change. Leave out

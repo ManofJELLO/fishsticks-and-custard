@@ -5,6 +5,7 @@
 
 pub mod dotfont;
 pub mod panel;
+mod spec;
 pub mod viz;
 
 use std::sync::Mutex;
