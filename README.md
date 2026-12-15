@@ -104,44 +104,48 @@ microphone access again.
 New, and tried on one PC so far. Each build is also started on a Windows test machine and
 checked to draw its popup. Showing it your screen (Alt+S) is Linux-only for now.
 
-1. **Download** `FishsticksAndCustard-<version>-windows-x64.zip` from the
-   [latest release](https://github.com/ManofJELLO/fishsticks-and-custard/releases) and
-   unzip it to a folder you'll keep, such as one in your user folder (not Program Files:
-   it updates itself, so it needs to write there).
+1. **Download and run** `FishsticksAndCustard-<version>-windows-setup.exe` from the
+   [latest release](https://github.com/ManofJELLO/fishsticks-and-custard/releases). It
+   isn't signed, so Windows may say it protected your PC: choose **More info**, then
+   **Run anyway**.
 
-   Or, with [Scoop](https://scoop.sh):
+2. **Choose what it sets up.** It installs for you only, without an administrator prompt,
+   and adds itself to the Start menu. It can also:
+   - start the assistant when you sign in, and add a desktop icon
+   - download the speech models (about 900 MB)
+   - install [Claude Code](https://claude.com/claude-code) and sign you in, if it finds no
+     agent. For the others, see [Choosing an agent](#choosing-an-agent)
+   - make the `claude` command work in terminals, if Claude is installed but isn't on
+     your PATH
+   - make the `fsc` command work in terminals
 
-   ```powershell
-   scoop bucket add manofjello https://github.com/ManofJELLO/scoop-bucket
-   scoop install manofjello/fishsticks-and-custard
-   ```
+3. **Use it.** A police box appears in the tray; Windows may tuck it under the **^** arrow,
+   so drag it onto the taskbar to keep it in sight. Press **Alt+A** to type, or hold
+   **Alt+Shift+A** to talk. If it can't hear you, turn on **Let desktop apps access your
+   microphone** in Settings › Privacy & security › Microphone.
 
-   Scoop puts `fsc` on your PATH and **Fishsticks & Custard** in the Start menu. In the
-   steps below, run `fsc` and `fscd` without the `.\`.
+**Without the installer:** unzip `FishsticksAndCustard-<version>-windows-x64.zip` from the
+same page to a folder you'll keep, such as one in your user folder (not Program Files: it
+updates itself, so it needs to write there). Or use [Scoop](https://scoop.sh), which puts
+`fsc` on your PATH and **Fishsticks & Custard** in the Start menu:
 
-2. **Install an agent and sign in.** For Claude, install the
-   [Claude Code](https://claude.com/claude-code) CLI and run `claude` once to sign in. For
-   the others, see [Choosing an agent](#choosing-an-agent).
+```powershell
+scoop bucket add manofjello https://github.com/ManofJELLO/scoop-bucket
+scoop install manofjello/fishsticks-and-custard
+```
 
-3. **Download the speech models** (about 900 MB), then check them. In PowerShell, in the
-   unzipped folder:
+Then install an agent and sign in (for Claude, run `claude` once), download the speech
+models and check them. In PowerShell, in the unzipped folder (with Scoop, leave out each
+`.\`):
 
-   ```powershell
-   .\fsc.exe fetch-models
-   .\fscd.exe --self-test 2>&1 | % ToString
-   ```
+```powershell
+.\fsc.exe fetch-models
+.\fscd.exe --self-test 2>&1 | % ToString
+```
 
-   The self-test speaks a sentence out loud and transcribes it back, so turn your
-   volume up.
-
-4. **Start it** by opening `fscd.exe`. A police box appears in the tray; Windows may tuck
-   it under the **^** arrow, so drag it onto the taskbar to keep it in sight. Press
-   **Alt+A** to type, or hold **Alt+Shift+A** to talk. If it can't hear you, turn on
-   **Let desktop apps access your microphone** in Settings › Privacy & security ›
-   Microphone.
-
-5. **To start it when you sign in,** press Win+R, type `shell:startup`, and put a
-   shortcut to `fscd.exe` in the folder that opens.
+The self-test speaks a sentence out loud and transcribes it back, so turn your volume up.
+Open `fscd.exe` to start it. To start it when you sign in, press Win+R, type
+`shell:startup`, and put a shortcut to `fscd.exe` in the folder that opens.
 
 It looks for a newer version when it starts and once a day, by asking GitHub for the latest
 release. When there is one, the tray menu says **Update to …**: choose it to download the
@@ -778,10 +782,11 @@ the assistant with `fsc quit`, then `fscd`. To uninstall, first run
 starts again; `%LOCALAPPDATA%\fsc\state\update.log` says how that went. (Versions before
 0.16.5 can't do this: quit it from the tray icon, replace the folder with the new zip's,
 and open `fscd.exe` again.) With Scoop, quit it from the tray icon and run
-`scoop update fishsticks-and-custard`. To uninstall, quit it, delete the folder (or
-`scoop uninstall fishsticks-and-custard`) and its shortcut in `shell:startup`, if you made
-one, then `%APPDATA%\fsc` and `%LOCALAPPDATA%\fsc` to remove your settings, memory, models
-and log as well.
+`scoop update fishsticks-and-custard`. To uninstall, remove it in Settings › Apps ›
+Installed apps, which also offers to remove your settings, memory and models. Without the
+installer, quit it, delete the folder (or `scoop uninstall fishsticks-and-custard`) and its
+shortcut in `shell:startup`, if you made one, then `%APPDATA%\fsc` and `%LOCALAPPDATA%\fsc`
+to remove your settings, memory, models and log as well.
 
 **Debian and Ubuntu:** updates arrive with your normal `sudo apt update && sudo apt upgrade`.
 Afterwards, restart it with `fsc quit`, then `fscd`. To uninstall, first run

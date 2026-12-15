@@ -151,17 +151,21 @@ jobs:
           CMAKE_GENERATOR: Ninja
         run: cargo test --release --workspace --locked
 
-      # The app folder, zipped, after it has started and drawn its popup.
+      # The app folder, zipped, after it has started and drawn its popup; and
+      # the installer, after it has installed and uninstalled it.
       - name: App
         shell: pwsh
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"' | Select-Object -First 1).Matches.Groups[1].Value
           packaging/windows/build-zip.ps1 "$version-ci" "$env:RUNNER_TEMP\app"
+          packaging/windows/build-installer.ps1 "$version-ci" "$env:RUNNER_TEMP\app"
 
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: FishsticksAndCustard-windows
-          path: ${{ runner.temp }}/app/FishsticksAndCustard-*.zip*
+          path: |
+            ${{ runner.temp }}/app/FishsticksAndCustard-*.zip*
+            ${{ runner.temp }}/app/FishsticksAndCustard-*-setup.exe*
           retention-days: 14
 
       # A test program that can't start (STATUS_DLL_NOT_FOUND): name its DLLs.

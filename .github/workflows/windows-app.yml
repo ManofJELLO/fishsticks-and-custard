@@ -1,6 +1,6 @@
 # The Windows app: for each tag, build the app folder (fscd.exe, fsc.exe and
 # everything they need), check it starts and draws its popup, and attach the
-# zip to the tag's GitHub release. Setup as in ci.yml's windows job.
+# zip and the installer to the tag's GitHub release. Setup as in ci.yml's windows job.
 name: windows-app
 
 on:
@@ -94,6 +94,10 @@ jobs:
         shell: pwsh
         run: packaging/windows/build-zip.ps1 "${{ steps.version.outputs.version }}" "$env:RUNNER_TEMP\app"
 
+      - name: Installer
+        shell: pwsh
+        run: packaging/windows/build-installer.ps1 "${{ steps.version.outputs.version }}" "$env:RUNNER_TEMP\app"
+
       - name: Publish to the tag's release
         shell: pwsh
         env:
@@ -103,7 +107,7 @@ jobs:
           gh release view -R $env:GITHUB_REPOSITORY $env:TAG *> $null
           if ($LASTEXITCODE -ne 0) {
             $pre = if ($env:TAG -match '-') { "--prerelease" } else { $null }
-            gh release create -R $env:GITHUB_REPOSITORY $env:TAG $pre --verify-tag --latest=false --title $env:TAG --notes "macOS: brew install --cask ManofJELLO/tap/fishsticks-and-custard. Windows (preview): unzip FishsticksAndCustard-*-windows-x64.zip anywhere and run fscd.exe."
+            gh release create -R $env:GITHUB_REPOSITORY $env:TAG $pre --verify-tag --latest=false --title $env:TAG --notes "macOS: brew install --cask ManofJELLO/tap/fishsticks-and-custard. Windows (preview): run FishsticksAndCustard-*-windows-setup.exe, or unzip FishsticksAndCustard-*-windows-x64.zip anywhere and run fscd.exe."
           }
-          $files = Get-ChildItem "$env:RUNNER_TEMP\app" -Filter "FishsticksAndCustard-*-windows-x64.zip*" | ForEach-Object { $_.FullName }
+          $files = Get-ChildItem "$env:RUNNER_TEMP\app" -Filter "FishsticksAndCustard-*-windows-*" | ForEach-Object { $_.FullName }
           gh release upload -R $env:GITHUB_REPOSITORY $env:TAG @files --clobber
