@@ -55,9 +55,15 @@ packaging/        Hyprland snippet, example config, Arch PKGBUILD + signing key,
   quieter than the user's. Its numbers were set on three meetings of the AMI corpus (real
   talk, each person on a mic of their own and all on one on the table). At the default 9 dB
   everyone was heard at their usual level on the table mic, 94% of the time 6 dB quieter
-  (about twice as far away), and no remark was cut short. Of 30 s of constant talk 12 dB quieter, 0.2
-  recordings were sent on; 15 dB quieter, none. On mics worn by each person the figures are
-  less good (93% heard, 0.4 and 0.2 sent on). A TV about as loud as the user gets through.
+  (about twice as far away), and no remark was cut short. Of 30 s of constant talk 12 dB
+  quieter, 0.2 recordings were sent on; 15 dB quieter, none. On mics worn by each person the
+  figures are less good (93% heard, 0.4 and 0.2 sent on). A TV about as loud as the user
+  gets through.
+- **Talking over a reply:** `fsc-audio/src/echo.rs` takes the reply out of what the mic
+  hears (WebRTC's AEC3, from the `sonora` crate) before the wake phrase is looked for, and
+  the reply is paused once it's spotted. Without the pause, what's left of the echo hides
+  the end of what the user says. The canceller is set to leave more echo than a call could:
+  its usual settings also remove the user while both talk.
 
 ## Build
 

@@ -479,6 +479,11 @@ struct PlayState {
     holes: Holes,
     /// Queued samples the device has taken.
     taken: u64,
+    /// What the device was given, silence too, for the echo canceller
+    /// (`Player::take_given`): the last `GIVEN`.
+    given: VecDeque<f32>,
+    /// Plays silence, and keeps what's queued.
+    paused: bool,
 }
 
 /// Silences in the middle of speech because the device ran out before it
@@ -509,6 +514,20 @@ impl Holes {
 }
 
 impl PlayState {
+    /// The next sample of the speech.
+    fn next(&mut self) -> Option<f32> {
+        if self.paused { None } else { self.queue.pop_front() }
+    }
+
+    /// It goes to the device.
+    fn give(&mut self, v: f32) {
+        self.recent.push_back(v);
+        if self.given.len() == GIVEN {
+            self.given.pop_front();
+        }
+        self.given.push_back(v);
+    }
+
     /// Bookkeeping after a callback that filled `frames` at `device_rate`
     /// and consumed `real` queued samples.
     fn played(&mut self, info: &cpal::OutputCallbackInfo, real: usize, rate: u32, frames: usize, device_rate: u32) {
@@ -526,6 +545,7 @@ impl PlayState {
 }
 
 const RECENT: usize = 2048;
+const GIVEN: usize = 1 << 16;
 
 /// An open output stream playing mono audio at `rate`.
 ///
@@ -563,7 +583,7 @@ impl Player {
             while let Some(st) = weak.upgrade() {
                 let due = (t.elapsed().as_secs_f64() * rate as f64) as usize;
                 let mut s = st.lock().unwrap();
-                let real = (due - played).min(s.queue.len());
+                let real = if s.paused { 0 } else { (due - played).min(s.queue.len()) };
                 s.queue.drain(..real);
                 s.taken += real as u64;
                 if real > 0 {
@@ -619,6 +639,17 @@ impl Player {
         s.recent.clear();
         s.audible_until = None;
         s.holes.lasts_until = None;
+        s.paused = false;
+    }
+
+    /// Stop where it is, or carry on from there.
+    pub fn pause(&self, on: bool) {
+        self.st.lock().unwrap().paused = on;
+    }
+
+    /// What the device was given since last asked, silence too.
+    pub fn take_given(&self) -> Vec<f32> {
+        self.st.lock().unwrap().given.drain(..).collect()
     }
 
     /// Audio is still queued or still on its way to the listener's ears.
@@ -701,7 +732,7 @@ fn build_output(
             let keep = alive.load(Ordering::Relaxed);
             let mut real = 0;
             for frame in out.chunks_mut(2) {
-                let v = match s.queue.pop_front() {
+                let v = match s.next() {
                     Some(v) => {
                         real += 1;
                         v
@@ -710,7 +741,7 @@ fn build_output(
                     None => 0.0,
                 };
                 frame.iter_mut().for_each(|o| *o = v);
-                s.recent.push_back(v);
+                s.give(v);
             }
             s.played(info, real, rate, out.len() / 2, rate);
         },
@@ -756,7 +787,7 @@ where
             let mut real = 0;
             for frame in out.chunks_mut(ch) {
                 while ready.is_empty() {
-                    let v = match s.queue.pop_front() {
+                    let v = match s.next() {
                         Some(v) => {
                             real += 1;
                             v
@@ -764,7 +795,7 @@ where
                         None if keep => dither(&mut seed),
                         None => 0.0,
                     };
-                    s.recent.push_back(v);
+                    s.give(v);
                     rs.push(&[v], &mut ready);
                 }
                 frame.fill(T::from_sample(ready.pop_front().unwrap_or(0.0)));
@@ -795,6 +826,27 @@ mod tests {
         // After the last of the speech there's nothing to miss.
         h.asked(t + ms(900), ms(100), true);
         assert_eq!(h.count, 1);
+    }
+
+    #[test]
+    fn a_pause_keeps_the_rest() {
+        let p = Player::silent(16_000);
+        p.enqueue(&[0.1; 8_000]);
+        std::thread::sleep(Duration::from_millis(100));
+        p.pause(true);
+        let left = p.queued_secs();
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(p.queued_secs(), left);
+        assert!(left > 0.0 && left < 0.5 && p.busy(Duration::ZERO));
+        p.pause(false);
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(p.queued_secs() < left);
+        // Stopped while paused: what's said next is heard.
+        p.pause(true);
+        p.clear();
+        p.enqueue(&[0.1; 8_000]);
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(p.queued_secs() < 0.5);
     }
 
     #[test]

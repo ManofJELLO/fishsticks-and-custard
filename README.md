@@ -331,7 +331,10 @@ popup says **IGNORING A QUIET VOICE**: speak up, or press the talk key, which ma
 listen to anyone. Someone as loud as you, or right beside you, is still heard.
 
 **Interrupt it:** say the wake phrase while it's thinking or talking (*"Fishsticks and
-custard, actually…"*), or press the talk key. **Ctrl+C** in the popup stops a reply.
+custard, actually…"*), or press the talk key. It stops talking as soon as it hears the
+phrase, and carries on if it misheard. On speakers it takes its own voice out of what the
+mic hears, but a speaker much louder than you, right by the mic, can still drown you out:
+turn it down or move it away. **Ctrl+C** in the popup stops a reply.
 
 **Hear a reply:** click the speaker at the end of a reply to have just that reply read
 aloud, even one you typed for. Click it again (it shows a square while reading) to stop.
@@ -702,6 +705,7 @@ Some settings you might want to change:
 | `[ui] width`, `max_height` | The popup's width, and how tall the conversation gets before it scrolls (until you press EXPAND). |
 | `[voice] end_silence_ms` | How long a pause ends what you're saying. Raise it if it cuts you off mid-thought. |
 | `[voice] conversation` | Set it to `false` to stop listening again after each spoken reply. |
+| `[voice] cancel_echo` | Takes its own voice out of what the mic hears, so you can talk over a reply on speakers. On by default. |
 | `[voice] ignore_quieter_by` | In a conversation, how much quieter than you (in decibels, `9` by default) a voice must be to be ignored. Lower it if a TV still gets through, raise it if you're ignored, `0` turns it off. |
 | `[voice] hang_up_after_secs` | Seconds of silence before a voice conversation hangs up. |
 | `[voice] speech_rate` | How fast it talks. |
@@ -760,6 +764,9 @@ list to be asked again, or add one to `deny` to refuse it every time.
   went, such as `answered after 17.4s: Claude 5.1s, its tools 12.0s, fsc 0.3s`. "Its
   tools" is mostly waiting for websites.
 - **It cuts you off mid-sentence:** raise `end_silence_ms` in the `[voice]` settings.
+- **It doesn't hear the wake phrase while it's talking:** turn the speaker down or move it
+  away from the mic. In `fsc log`, the *finished speaking* lines say how loud its own voice
+  was in the mic, and how much was left once that was taken out.
 - **It answers the TV, or ignores you, in a conversation:** change `ignore_quieter_by` in
   the `[voice]` settings. The log says how much quieter than you each ignored voice was.
 - **It wakes up by accident:** choose a longer or more unusual phrase with `fsc wake`.

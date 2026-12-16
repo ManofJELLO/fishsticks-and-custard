@@ -86,6 +86,7 @@ end_silence_ms = 1500                    # pause that ends an utterance; raise i
 no_speech_timeout_ms = 6000
 max_utterance_secs = 30
 ignore_quieter_by = 9                    # in a conversation, ignore a voice this many dB quieter than yours (a TV, someone across the room): less ignores more, 0 nobody
+cancel_echo = true                       # take FSC's own voice out of what the mic hears, so you can talk over it on speakers
 hold_mic_while_speaking = true           # needed for Bluetooth headsets
 conversation = true                      # keep listening after spoken replies until the popup closes
 hang_up_after_secs = 60                  # end a conversation after this much silence (0 = never)

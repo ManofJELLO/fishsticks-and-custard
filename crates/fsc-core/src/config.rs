@@ -171,6 +171,9 @@ pub struct VoiceConfig {
     /// In a conversation, ignore a voice this many dB quieter than yours (a
     /// TV, someone across the room). Lower ignores more; 0 ignores nobody.
     pub ignore_quieter_by: f32,
+    /// Take FSC's own voice out of what the mic hears, so the wake phrase is
+    /// heard over a reply on speakers.
+    pub cancel_echo: bool,
     /// Keep the mic open until the spoken reply finishes. Needed for
     /// Bluetooth headsets, whose output device changes when the mic closes.
     pub hold_mic_while_speaking: bool,
@@ -213,6 +216,7 @@ impl Default for VoiceConfig {
             no_speech_timeout_ms: 6000,
             max_utterance_secs: 30,
             ignore_quieter_by: 9.0,
+            cancel_echo: true,
             hold_mic_while_speaking: true,
             conversation: true,
             hang_up_after_secs: 60,

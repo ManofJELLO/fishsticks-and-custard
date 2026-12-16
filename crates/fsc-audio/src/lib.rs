@@ -17,6 +17,7 @@
 //! `take_mic` and `park_mic` move it between them.
 
 mod cpu;
+mod echo;
 mod io;
 mod near;
 mod report;
@@ -34,6 +35,7 @@ use std::time::{Duration, Instant};
 use fsc_core::config::VoiceConfig;
 use fsc_core::models;
 
+use echo::Echo;
 use io::{MIC_RATE, Mic, Player};
 use near::{Gate, Level};
 use spectrum::Analyzer;
@@ -648,6 +650,11 @@ const HOLD_MAX_WAIT: Duration = Duration::from_secs(120);
 /// A wake phrase heard this soon after we said it ourselves is probably our
 /// own voice coming back through the mic (speakers, not headphones).
 const OWN_VOICE_WINDOW: Duration = Duration::from_secs(30);
+/// Paused for the wake phrase, our speech waits this long for the UI to stop it.
+const PAUSED_MAX: Duration = Duration::from_secs(2);
+/// The mic was in other hands this long: the echo canceller starts over
+/// matching what's played with what's heard.
+const ECHO_AWAY: Duration = Duration::from_millis(500);
 
 struct Speaking {
     player: Player,
@@ -665,6 +672,8 @@ struct Speaking {
     /// more: since when, how often, and for how long in all.
     dry_since: Option<Instant>,
     dry: (u32, Duration),
+    /// For the log: how loud the mic was meanwhile, and without our speech.
+    echo: (Level, Level),
 }
 
 impl Speaking {
@@ -679,6 +688,7 @@ impl Speaking {
             asked: None,
             dry_since: None,
             dry: (0, Duration::ZERO),
+            echo: Default::default(),
         }
     }
 
@@ -715,6 +725,10 @@ struct Engine<F> {
     /// The UI was told the phrase was spotted (`WakeSpotted`), and hasn't
     /// yet had the `Wake` or `WakeDropped` that settles it.
     spotted: bool,
+    /// Our speech is paused: the phrase was spotted over it, or just heard.
+    paused: Option<Instant>,
+    /// Takes our speech out of what the mic hears, and when it last did.
+    echo: Option<(Echo, Instant)>,
     analyzer: Analyzer,
     last_spectrum: Instant,
 }
@@ -774,6 +788,8 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             speaking: None,
             said_phrase: Vec::new(),
             spotted: false,
+            paused: None,
+            echo: None,
             analyzer: Analyzer::default(),
             last_spectrum: Instant::now(),
         }
@@ -992,6 +1008,10 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 eprintln!("fsc: wake word {}", if on { "on" } else { "muted" });
                 if !on {
                     self.watching = None;
+                    if std::mem::take(&mut self.spotted) {
+                        self.resume();
+                        (self.emit)(AudioEvent::WakeDropped);
+                    }
                 }
             }
             Cmd::WakePhrase(phrase) => {
@@ -1273,9 +1293,14 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     fn step_watch(&mut self) {
         // The watch ended (muted, another mic, a recording took the mic)
         // with a spot unsettled.
-        if self.spotted && self.watching.is_none() {
+        if self.spotted && self.watching.is_none() && self.held.is_none() {
             self.spotted = false;
             (self.emit)(AudioEvent::WakeDropped);
+        }
+        // The UI stops the speech once the phrase is heard. If it didn't
+        // (the popup was closed, say), it carries on.
+        if !self.spotted && self.paused.is_some_and(|t| t.elapsed() > PAUSED_MAX) {
+            self.resume();
         }
         if !self.wake_active() {
             self.watching = None;
@@ -1317,28 +1342,11 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             self.watch_failed_at = Some(Instant::now());
             return;
         }
-        let (Some(vad), Some(stt)) = (self.vad.as_mut(), self.stt.as_ref()) else { return };
-        let hit = detect_wake(&mut w.det, &fresh, vad, stt, &self.cfg, self.cfg.ignore_quieter_by);
-        let (said, _) = w.det.said;
-        let news = w.det.take_news();
-        let spot_heard = news.dropped.then(|| (std::mem::take(&mut w.det.spot_heard), std::mem::take(&mut w.det.drop_heard)));
-        if news.spotted && !self.own_voice() {
-            self.spotted = true;
-            (self.emit)(AudioEvent::WakeSpotted);
-        }
-        if news.finishing && self.spotted {
-            (self.emit)(AudioEvent::Transcribing);
-        }
-        if news.dropped {
-            // What it took for the phrase, and the start of what it was:
-            // enough to see why, without logging the conversation.
-            let (early, full) = spot_heard.unwrap_or_default();
-            if std::mem::take(&mut self.spotted) {
-                eprintln!("fsc: not the wake phrase after all: heard {early:?} at first, then {:?}", first_words(&full, 10));
-                (self.emit)(AudioEvent::WakeDropped);
-            } else {
-                eprintln!("fsc: not the wake phrase (popup kept shut): heard {early:?} at first, then {:?}", first_words(&full, 10));
-            }
+        let mut det = std::mem::take(&mut w.det);
+        let hit = self.hear_wake(&mut det, &fresh);
+        let (said, _) = det.said;
+        if let Some(w) = self.watching.as_mut() {
+            w.det = det;
         }
         let Some(hit) = hit else { return };
         if self.wake_heard(hit) {
@@ -1348,6 +1356,73 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 self.held = Some(Held::new(w.mic));
             }
             self.open_player();
+        }
+    }
+
+    /// Listen for the wake phrase in what the mic just heard, and tell the UI
+    /// how that goes. Over our own speech too: with that taken out (`Echo`),
+    /// and paused once the phrase is spotted. Otherwise, on speakers, there's
+    /// no telling when the user has finished.
+    fn hear_wake(&mut self, det: &mut WakeDetector, fresh: &[f32]) -> Option<(String, String)> {
+        let ours = self.speech_audible(ECHO_GUARD);
+        let mut clean = None;
+        if let Some(s) = self.speaking.as_mut() {
+            if self.cfg.cancel_echo {
+                let mut given = s.player.take_given();
+                let (echo, last) = self.echo.get_or_insert_with(|| (Echo::new(), Instant::now()));
+                if last.elapsed() > ECHO_AWAY {
+                    echo.restart();
+                    given.clear();
+                }
+                *last = Instant::now();
+                clean = Some(echo.cancel(fresh, &given, s.player.rate));
+            }
+            if s.active && self.paused.is_none() {
+                s.echo.0.add_all(fresh);
+                s.echo.1.add_all(clean.as_deref().unwrap_or(fresh));
+            }
+        }
+        let fresh = clean.as_deref().unwrap_or(fresh);
+        let (Some(vad), Some(stt)) = (self.vad.as_mut(), self.stt.as_ref()) else { return None };
+        // No margin over our own speech: what's left of it may be in there.
+        let margin = if ours { 0.0 } else { self.cfg.ignore_quieter_by };
+        let hit = detect_wake(det, fresh, vad, stt, &self.cfg, margin);
+        let news = det.take_news();
+        if news.spotted && !self.own_voice() {
+            self.spotted = true;
+            if ours && let Some(s) = &self.speaking {
+                s.player.pause(true);
+                self.paused = Some(Instant::now());
+            }
+            (self.emit)(AudioEvent::WakeSpotted);
+        }
+        if news.finishing && self.spotted {
+            (self.emit)(AudioEvent::Transcribing);
+        }
+        if news.dropped {
+            // What it took for the phrase, and the start of what it was:
+            // enough to see why, without logging the conversation.
+            let (early, full) = (std::mem::take(&mut det.spot_heard), std::mem::take(&mut det.drop_heard));
+            if std::mem::take(&mut self.spotted) {
+                eprintln!("fsc: not the wake phrase after all: heard {early:?} at first, then {:?}", first_words(&full, 10));
+                self.resume();
+                (self.emit)(AudioEvent::WakeDropped);
+            } else {
+                eprintln!("fsc: not the wake phrase (popup kept shut): heard {early:?} at first, then {:?}", first_words(&full, 10));
+            }
+        }
+        if hit.is_some() && self.paused.is_some() {
+            self.paused = Some(Instant::now());
+        }
+        hit
+    }
+
+    /// Our speech carries on from where it was paused.
+    fn resume(&mut self) {
+        if self.paused.take().is_some()
+            && let Some(s) = &self.speaking
+        {
+            s.player.pause(false);
         }
     }
 
@@ -1403,12 +1478,12 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             h.after_speech.drain(..excess);
         }
         // Talking over a reply: the UI stops it and takes the mic.
-        let hit = match (wake, self.vad.as_mut(), self.stt.as_ref()) {
-            // No margin: our own voice is in it, on speakers.
-            (true, Some(vad), Some(stt)) => detect_wake(&mut h.det, &fresh, vad, stt, &self.cfg, 0.0),
-            _ => None,
-        };
-        let (said, len) = h.det.said;
+        let mut det = std::mem::take(&mut h.det);
+        let hit = if wake { self.hear_wake(&mut det, &fresh) } else { None };
+        let (said, len) = det.said;
+        if let Some(h) = self.held.as_mut() {
+            h.det = det;
+        }
         if let Some(hit) = hit
             && self.wake_heard(hit)
         {
@@ -1533,7 +1608,13 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 (0, _) => String::new(),
                 (n, t) => format!("; waited for the voice {n} times, {:.1}s in all", t.as_secs_f32()),
             };
-            eprintln!("fsc: finished speaking (output latency {} ms{dry})", s.player.latency().as_millis());
+            let (heard, left) = std::mem::take(&mut s.echo);
+            let echo = match (heard.db(), left.db()) {
+                (Some(heard), Some(left)) if self.cfg.cancel_echo => format!("; echo {heard:.0} dB, {left:.0} dB left"),
+                (Some(heard), _) => format!("; echo {heard:.0} dB"),
+                _ => String::new(),
+            };
+            eprintln!("fsc: finished speaking (output latency {} ms{dry}{echo})", s.player.latency().as_millis());
             s.active = false;
             s.asked = None;
             s.dry = Default::default();
@@ -1567,6 +1648,8 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             }
             (s.making, s.asked, s.dry_since, s.dry) = (false, None, None, Default::default());
             s.player.clear();
+            self.paused = None;
+            s.echo = Default::default();
             // Cut off before it got to the wake phrase.
             self.said_phrase.retain(|t| *t <= Instant::now());
             if s.active {
@@ -2314,5 +2397,38 @@ mod tests {
         // One being said now, and that one after it.
         e.said_phrase.insert(0, now);
         assert!(e.own_voice());
+    }
+
+    #[test]
+    fn a_paused_reply_carries_on() {
+        let mut e = Engine::new(VoiceConfig::default(), |_| {});
+        let paused = |e: &mut Engine<_>, spotted: bool, ago: Duration| {
+            e.speaking = Some(Speaking::new(Player::silent(MIC_RATE)));
+            let player = &e.speaking.as_ref().unwrap().player;
+            player.enqueue(&vec![0.1; MIC_RATE as usize]);
+            player.pause(true);
+            (e.spotted, e.paused) = (spotted, Instant::now().checked_sub(ago));
+        };
+        let goes_on = |e: &Engine<_>| {
+            std::thread::sleep(Duration::from_millis(60));
+            e.speaking.as_ref().unwrap().player.queued_secs() < 1.0
+        };
+        // The wake word is muted before it's settled.
+        paused(&mut e, true, Duration::ZERO);
+        e.command(Cmd::WakeEnabled(false));
+        assert!(goes_on(&e) && e.paused.is_none());
+        // It was heard, and the UI is about to stop the reply.
+        paused(&mut e, false, Duration::ZERO);
+        e.step_watch();
+        assert!(!goes_on(&e));
+        // It never did.
+        paused(&mut e, false, PAUSED_MAX * 2);
+        e.step_watch();
+        assert!(goes_on(&e));
+        // Stopped: the next reply is heard.
+        paused(&mut e, false, Duration::ZERO);
+        e.stop_speaking();
+        e.speaking.as_ref().unwrap().player.enqueue(&vec![0.1; MIC_RATE as usize]);
+        assert!(goes_on(&e));
     }
 }

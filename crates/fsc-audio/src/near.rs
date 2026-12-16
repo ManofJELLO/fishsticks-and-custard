@@ -52,6 +52,11 @@ impl Level {
         self.chunks += 1;
     }
 
+    /// The chunks in `audio` (the last may be part of one).
+    pub fn add_all(&mut self, audio: &[f32]) {
+        audio.chunks(crate::CHUNK).for_each(|c| self.add(power(c)));
+    }
+
     /// In dB; none if there was too little to tell (under 0.2 s).
     pub fn db(&self) -> Option<f32> {
         (self.chunks >= 6).then(|| db(self.sum / self.chunks as f32))
