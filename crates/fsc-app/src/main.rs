@@ -142,6 +142,10 @@ fn run() -> Result<()> {
     if args.iter().any(|a| a == "--self-test") {
         return fsc_audio::self_test(&Config::load()?.voice);
     }
+    // For `fsc report`.
+    if args.iter().any(|a| a == "--report") {
+        return fsc_audio::report(&Config::load()?.voice);
+    }
     if let Some(i) = args.iter().position(|a| a == "--dump-icons") {
         let dir = args.get(i + 1).map(String::as_str).unwrap_or(".");
         return dump_icons(dir);

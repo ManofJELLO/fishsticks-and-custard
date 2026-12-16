@@ -55,6 +55,28 @@ pub fn computer_name() -> String {
     name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| "computer".into())
 }
 
+/// The processor's name for itself ("AMD Ryzen 7 5800XT 8-Core Processor",
+/// "Apple M4"), or its kind if it doesn't say.
+pub fn processor() -> String {
+    #[cfg(target_arch = "x86_64")]
+    let name = {
+        use std::arch::x86_64::__cpuid;
+        // Twelve words of text, when the processor has that many leaves.
+        (__cpuid(0x8000_0000).eax >= 0x8000_0004).then(|| {
+            let words = (0x8000_0002..=0x8000_0004).map(__cpuid).flat_map(|r| [r.eax, r.ebx, r.ecx, r.edx]);
+            String::from_utf8_lossy(&words.flat_map(u32::to_le_bytes).collect::<Vec<_>>()).replace('\0', "")
+        })
+    };
+    #[cfg(not(target_arch = "x86_64"))]
+    let name = if cfg!(target_os = "macos") {
+        let out = std::process::Command::new("/usr/sbin/sysctl").args(["-n", "machdep.cpu.brand_string"]).output().ok();
+        out.and_then(|o| String::from_utf8(o.stdout).ok())
+    } else {
+        None
+    };
+    name.map(|n| n.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|n| !n.is_empty()).unwrap_or_else(|| std::env::consts::ARCH.into())
+}
+
 fn os_release() -> Option<String> {
     ["/etc/os-release", "/usr/lib/os-release"].iter().find_map(|f| std::fs::read_to_string(f).ok())
 }
@@ -173,6 +195,12 @@ mod tests {
         assert_eq!(desktop_words(Some(":"), None), None);
         assert_eq!(desktop_words(Some("X-Cinnamon"), Some("x11")).as_deref(), Some("Cinnamon desktop on X11"));
         assert_eq!(desktop_words(None, None), None);
+    }
+
+    #[test]
+    fn processor_has_a_name() {
+        let name = processor();
+        assert!(!name.is_empty() && !name.contains('\0') && name.trim() == name, "{name:?}");
     }
 
     #[test]

@@ -11,7 +11,7 @@ use cpal::{
     SupportedStreamConfig,
 };
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -112,6 +112,35 @@ fn find_input(host: &cpal::Host, name: &str) -> Result<Device> {
             .ok_or_else(|| MicMissing(name.to_string()).into());
     }
     host.default_input_device().ok_or_else(|| anyhow!("no microphone found"))
+}
+
+/// The default speaker and microphone, with the format each runs at, for
+/// the report.
+pub fn default_devices() -> (String, String) {
+    let host = cpal::default_host();
+    let say = |dev: Option<Device>, which: &str, format: fn(&Device) -> Option<SupportedStreamConfig>| {
+        let Some(dev) = dev else { return "none".to_string() };
+        let name = pipewire_name(which).or_else(|| Some(dev.description().ok()?.name().to_string())).unwrap_or_else(|| "?".into());
+        match format(&dev) {
+            Some(f) => format!("{name} ({} Hz, {} channels, {:?})", f.sample_rate(), f.channels(), f.sample_format()),
+            None => name,
+        }
+    };
+    (
+        say(host.default_output_device(), "@DEFAULT_AUDIO_SINK@", |d| d.default_output_config().ok()),
+        say(host.default_input_device(), "@DEFAULT_AUDIO_SOURCE@", |d| d.default_input_config().ok()),
+    )
+}
+
+/// What PipeWire calls a default device (cpal only says "default_output").
+fn pipewire_name(which: &str) -> Option<String> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let out = std::process::Command::new("wpctl").args(["inspect", which]).stderr(std::process::Stdio::null()).output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let (_, rest) = text.split_once("node.description = \"")?;
+    Some(rest.split_once('"')?.0.to_string())
 }
 
 /// A microphone PipeWire knows.
@@ -447,13 +476,47 @@ struct PlayState {
     /// actually be heard. Bluetooth adds a lot here; releasing the mic (and
     /// so switching the headset profile) before this cuts the reply off.
     audible_until: Option<Instant>,
+    holes: Holes,
+    /// Queued samples the device has taken.
+    taken: u64,
+}
+
+/// Silences in the middle of speech because the device ran out before it
+/// asked for more: this program (or the whole PC) was held up. Worked out
+/// from the times, as Windows doesn't say.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct Holes {
+    pub count: u32,
+    pub longest: Duration,
+    /// When what the device had then runs out, and more speech was to follow.
+    lasts_until: Option<Instant>,
+}
+
+impl Holes {
+    /// Less than this is the clocks' own unsteadiness.
+    const LEAST: Duration = Duration::from_millis(5);
+
+    /// The device asked for more at `now`; what it has then lasts `lasts`.
+    /// `speaking`: that was speech, with more queued.
+    fn asked(&mut self, now: Instant, lasts: Duration, speaking: bool) {
+        let late = self.lasts_until.map_or(Duration::ZERO, |t| now.saturating_duration_since(t));
+        if late > Self::LEAST {
+            self.count += 1;
+            self.longest = self.longest.max(late);
+        }
+        self.lasts_until = speaking.then(|| now + lasts);
+    }
 }
 
 impl PlayState {
-    /// Bookkeeping after a callback that consumed `real` queued samples.
-    fn played(&mut self, info: &cpal::OutputCallbackInfo, real: usize, rate: u32) {
+    /// Bookkeeping after a callback that filled `frames` at `device_rate`
+    /// and consumed `real` queued samples.
+    fn played(&mut self, info: &cpal::OutputCallbackInfo, real: usize, rate: u32, frames: usize, device_rate: u32) {
+        self.taken += real as u64;
         let ts = info.timestamp();
         self.latency = ts.playback.duration_since(ts.callback);
+        let lasts = self.latency + Duration::from_secs_f64(frames as f64 / device_rate as f64);
+        self.holes.asked(Instant::now(), lasts, real > 0 && !self.queue.is_empty());
         if real > 0 {
             self.audible_until = Some(Instant::now() + self.latency + Duration::from_secs_f64(real as f64 / rate as f64));
         }
@@ -475,6 +538,8 @@ pub struct Player {
     st: Arc<Mutex<PlayState>>,
     dead: Arc<AtomicBool>,
     keep_alive: Arc<AtomicBool>,
+    /// How many times the device reported a glitch (not on Windows).
+    glitches: Arc<AtomicU32>,
     pub rate: u32,
 }
 
@@ -483,8 +548,9 @@ impl Player {
         let st: Arc<Mutex<PlayState>> = Arc::default();
         let dead = Arc::new(AtomicBool::new(false));
         let keep_alive = Arc::new(AtomicBool::new(false));
-        let stream = Some(build_output(rate, &st, &dead, &keep_alive)?);
-        Ok(Self { stream, st, dead, keep_alive, rate })
+        let glitches = Arc::default();
+        let stream = Some(build_output(rate, &st, &dead, &keep_alive, &glitches)?);
+        Ok(Self { stream, st, dead, keep_alive, glitches, rate })
     }
 
     /// Plays to nobody, in real time, without a device.
@@ -499,6 +565,7 @@ impl Player {
                 let mut s = st.lock().unwrap();
                 let real = (due - played).min(s.queue.len());
                 s.queue.drain(..real);
+                s.taken += real as u64;
                 if real > 0 {
                     s.audible_until = Some(Instant::now());
                 }
@@ -508,7 +575,7 @@ impl Player {
                 std::thread::sleep(Duration::from_millis(5));
             }
         });
-        Self { stream: None, st, dead: Arc::default(), keep_alive: Arc::default(), rate }
+        Self { stream: None, st, dead: Arc::default(), keep_alive: Arc::default(), glitches: Arc::default(), rate }
     }
 
     /// Reopen the output if the device went away. Returns true if it did.
@@ -517,7 +584,7 @@ impl Player {
             return false;
         }
         self.dead.store(false, Ordering::Relaxed);
-        match build_output(self.rate, &self.st, &self.dead, &self.keep_alive) {
+        match build_output(self.rate, &self.st, &self.dead, &self.keep_alive, &self.glitches) {
             Ok(s) => {
                 self.stream = Some(s);
                 eprintln!("fsc: audio output reopened");
@@ -551,12 +618,23 @@ impl Player {
         s.queue.clear();
         s.recent.clear();
         s.audible_until = None;
+        s.holes.lasts_until = None;
     }
 
     /// Audio is still queued or still on its way to the listener's ears.
     pub fn busy(&self, margin: Duration) -> bool {
         let s = self.st.lock().unwrap();
         !s.queue.is_empty() || s.audible_until.is_some_and(|t| Instant::now() < t + margin)
+    }
+
+    /// Holes in the speech so far, and glitches the device reported.
+    pub fn trouble(&self) -> (Holes, u32) {
+        (self.st.lock().unwrap().holes, self.glitches.load(Ordering::Relaxed))
+    }
+
+    /// How much the device has taken to play, in samples.
+    pub fn taken(&self) -> u64 {
+        self.st.lock().unwrap().taken
     }
 
     pub fn latency(&self) -> Duration {
@@ -583,16 +661,20 @@ fn build_output(
     st: &Arc<Mutex<PlayState>>,
     dead: &Arc<AtomicBool>,
     keep_alive: &Arc<AtomicBool>,
+    glitches: &Arc<AtomicU32>,
 ) -> Result<Stream> {
     let host = cpal::default_host();
     let dev = host.default_output_device().ok_or_else(|| anyhow!("no audio output found"))?;
     let on_err = {
-        let dead = dead.clone();
+        let (dead, glitches) = (dead.clone(), glitches.clone());
         let glitched = Arc::new(AtomicBool::new(false));
         move |e: cpal::Error| {
             // A glitch: the stream carries on (see `Trouble`). Anything else
             // reopens it on the current default (`revive_if_dead`).
             if Trouble::of(&e) == Trouble::None {
+                if e.kind() == ErrorKind::Xrun {
+                    glitches.fetch_add(1, Ordering::Relaxed);
+                }
                 if !glitched.swap(true, Ordering::Relaxed) {
                     eprintln!("fsc: output error: {e} (carrying on; more of these aren't logged)");
                 }
@@ -630,7 +712,7 @@ fn build_output(
                 frame.iter_mut().for_each(|o| *o = v);
                 s.recent.push_back(v);
             }
-            s.played(info, real, rate);
+            s.played(info, real, rate, out.len() / 2, rate);
         },
         on_err.clone(),
         None,
@@ -661,7 +743,8 @@ where
     T: SizedSample + FromSample<f32>,
 {
     let ch = def.channels() as usize;
-    let mut rs = Resampler::new(rate, def.sample_rate());
+    let device_rate = def.sample_rate();
+    let mut rs = Resampler::new(rate, device_rate);
     // Resampled samples not yet played (at most a few).
     let mut ready = VecDeque::new();
     let mut seed = 0x1234_5678u32;
@@ -686,7 +769,7 @@ where
                 }
                 frame.fill(T::from_sample(ready.pop_front().unwrap_or(0.0)));
             }
-            s.played(info, real, rate);
+            s.played(info, real, rate, out.len() / ch, device_rate);
         },
         on_err,
         None,
@@ -696,6 +779,23 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn holes_in_speech() {
+        let (t, ms) = (Instant::now(), Duration::from_millis);
+        let mut h = Holes::default();
+        h.asked(t, ms(100), true);
+        // In time, though long after the last.
+        h.asked(t + ms(90), ms(100), true);
+        // A little late: the clocks.
+        h.asked(t + ms(193), ms(100), true);
+        assert_eq!((h.count, h.longest), (0, ms(0)));
+        h.asked(t + ms(333), ms(100), false);
+        assert_eq!((h.count, h.longest), (1, ms(40)));
+        // After the last of the speech there's nothing to miss.
+        h.asked(t + ms(900), ms(100), true);
+        assert_eq!(h.count, 1);
+    }
 
     #[test]
     fn stream_errors() {

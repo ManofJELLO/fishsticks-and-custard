@@ -4,6 +4,7 @@ use std::process::ExitCode;
 
 mod fetch;
 mod mcp;
+mod report;
 mod setup_keys;
 
 /// Control the Fishsticks & Custard assistant daemon (fscd).
@@ -159,6 +160,9 @@ enum Cmd {
         #[arg(long)]
         path: bool,
     },
+    /// Time how well this computer hears and speaks (it speaks out loud for
+    /// half a minute), and save that in a file. Quit the assistant first
+    Report,
     /// Start fscd when you log in (on), or stop doing that (off), the way
     /// this desktop does it. Shows the changes and asks first.
     Autostart {
@@ -277,6 +281,7 @@ fn main() -> ExitCode {
         Cmd::History { number, open: true, .. } => Command::Past { number },
         Cmd::History { number, path, open: false } => return history(number, path),
         Cmd::Log { path } => return log(path),
+        Cmd::Report => return report::run(),
         Cmd::Look => Command::Look,
         Cmd::Mcp => return mcp::run(),
         Cmd::Update { check: true } => return check_update(),
@@ -469,12 +474,18 @@ fn log(path_only: bool) -> ExitCode {
         eprintln!("fsc: there's no log yet: fscd hasn't run");
         return ExitCode::FAILURE;
     }
-    // The file picked out where the file manager can do that.
+    show_file(&file)
+}
+
+/// Open the file's folder in the file manager, with the file picked out
+/// where that can be done (just the folder if there's no such file).
+fn show_file(file: &std::path::Path) -> ExitCode {
+    let dir = file.parent().unwrap_or(file);
     let (prog, args): (&str, Vec<std::ffi::OsString>) = if !file.exists() {
         (if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" }, vec![dir.into()])
     } else if cfg!(windows) {
         let mut select = std::ffi::OsString::from("/select,");
-        select.push(&file);
+        select.push(file);
         ("explorer", vec![select])
     } else if cfg!(target_os = "macos") {
         ("open", vec!["-R".into(), file.into()])

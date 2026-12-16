@@ -18,6 +18,7 @@
 
 mod cpu;
 mod io;
+mod report;
 mod spectrum;
 mod stt;
 mod tts;
@@ -38,6 +39,7 @@ use stt::Stt;
 use tts::{Made, Tts, Voice};
 use vad::{CHUNK, Vad};
 
+pub use report::report;
 pub use spectrum::BANDS;
 pub use io::{Microphone, device_setting, is_device_id, microphones, which_mic};
 pub use wake::check_phrase as check_wake_phrase;
@@ -2190,14 +2192,6 @@ mod tests {
         assert!(!o.step(0.9));
     }
 
-    const REPLY: [&str; 5] = [
-        "The weather in London today is mostly cloudy, with a light breeze from the west and a small chance of rain later this afternoon.",
-        "Temperatures should reach about fourteen degrees.",
-        "If you're heading out this evening, I'd take a jacket and perhaps an umbrella, because the rain is expected to get heavier after about seven o'clock.",
-        "Tomorrow looks better.",
-        "It should be dry and bright for most of the day, though it will still feel quite cool in the shade, so dress in layers if you plan to walk around.",
-    ];
-
     /// A reply is spoken without a pause while whisper listens for the wake
     /// phrase beside it, as on a PC with speakers. For a slow PC, run it with
     /// `FSC_TEST_MODEL=small-q8_0` on two processors (`taskset -c 12,13`)
@@ -2211,44 +2205,12 @@ mod tests {
         eprintln!("{:.1} times as fast as it's said", tts.speed());
         let stt = Arc::new(Stt::load(&models::speech_models(&cfg), &cfg.spoken().whisper, cfg.gpu, &cfg.wake_phrase).unwrap());
         for listening in [false, true] {
-            let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
-            let checks = listening.then(|| {
-                let (stt, done) = (stt.clone(), done.clone());
-                std::thread::spawn(move || {
-                    while !done.load(std::sync::atomic::Ordering::Relaxed) {
-                        stt.wait_for_speech();
-                        let _ = stt.transcribe_wake(&[0.01; 48_000]);
-                        std::thread::sleep(Duration::from_millis(500));
-                    }
-                })
-            });
-            let events = Arc::new(std::sync::Mutex::new(Vec::new()));
-            let sink = events.clone();
-            let t0 = Instant::now();
-            let mut e = Engine::new(cfg.clone(), move |ev| sink.lock().unwrap().push((t0.elapsed().as_secs_f32(), ev)));
             let tts = Tts::load(test_env(), &models::piper_path(&voice), &models::piper_config_path(&voice), 1.0).unwrap();
             let player = Player::silent(tts.sample_rate());
-            e.tts = Some(Voice::start(tts).unwrap());
-            e.stt = Some(stt.clone());
-            e.speaking = Some(Speaking::new(player));
-            let asked = t0.elapsed().as_secs_f32();
-            REPLY.iter().for_each(|s| e.queue_speech(s.to_string()));
-            let mut dry = (0, Duration::ZERO);
-            let finished = || events.lock().unwrap().iter().any(|(_, ev)| matches!(ev, AudioEvent::SpeakingDone));
-            while !finished() && t0.elapsed() < Duration::from_secs(120) {
-                e.step_speak();
-                dry = e.speaking.as_ref().map(|s| s.dry).filter(|d| d.0 > 0).unwrap_or(dry);
-                std::thread::sleep(Duration::from_millis(15));
-            }
-            done.store(true, std::sync::atomic::Ordering::Relaxed);
-            if let Some(c) = checks {
-                c.join().unwrap();
-            }
-            let events = events.lock().unwrap();
-            let (first, last) = (events.first().unwrap(), events.last().unwrap());
-            eprintln!("listening {listening}: first sound after {:.2}s, {} pauses ({:.2?}), {:.1}s in all", first.0 - asked, dry.0, dry.1, last.0);
-            assert!(matches!(first.1, AudioEvent::SpeakingStarted) && matches!(last.1, AudioEvent::SpeakingDone) && events.len() == 2);
-            assert_eq!(dry.0, 0);
+            let said = report::say_reply(&cfg, Voice::start(tts).unwrap(), stt.clone(), player, listening);
+            eprintln!("listening {listening}: {said:.2?}");
+            assert!(said.finished && said.started.is_some());
+            assert_eq!(said.waits.0, 0);
         }
     }
 

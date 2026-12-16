@@ -1,0 +1,178 @@
+//! `fsc report`: run `fscd --report` (it has the speech code), show what it
+//! finds, and keep it in a file with the timings from the last real use. For
+//! comparing PCs, and for finding what's slow on one.
+
+use std::io::{BufRead, BufReader, Read};
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
+
+use anyhow::{Context, Result, bail};
+use fsc_core::{ipc, paths};
+
+/// How many of the log's timings are kept, the newest.
+const FROM_LOG: usize = 40;
+
+pub fn run() -> ExitCode {
+    match make() {
+        Ok((file, true)) => {
+            println!("\nSaved in {}", file.display());
+            println!("It has nothing you said in it. It does name your microphone and speaker, so look it over before you post it.");
+            crate::show_file(&file)
+        }
+        Ok((file, false)) => {
+            eprintln!("\nfsc: the test didn't finish; what it found is in {}", file.display());
+            ExitCode::FAILURE
+        }
+        Err(e) => {
+            eprintln!("fsc: {e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The report's file, and whether the test got to its end.
+fn make() -> Result<(PathBuf, bool)> {
+    // Two would get in each other's way, and this measures how fast one is.
+    if ipc::send(&ipc::Command::Status).is_ok() {
+        bail!("quit the assistant first (its tray icon's Quit, or `fsc quit`), so the two don't slow each other down; start it again afterwards");
+    }
+    let dir = paths::state_dir().context("no home folder to save the report in")?;
+    println!("This takes a minute or two, and speaks out loud for half a minute.\n");
+
+    let fscd = fscd();
+    let mut cmd = Command::new(&fscd);
+    cmd.arg("--report").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = cmd.spawn().with_context(|| format!("running {}", fscd.display()))?;
+    let (out, err) = (child.stdout.take().context("no output")?, child.stderr.take().context("no messages")?);
+    // Read as it comes: a full pipe would hold fscd up.
+    let messages = std::thread::spawn(move || {
+        let mut all = Vec::new();
+        let _ = BufReader::new(err).read_to_end(&mut all);
+        String::from_utf8_lossy(&all).into_owned()
+    });
+    let mut found = String::new();
+    for line in BufReader::new(out).split(b'\n').map_while(Result::ok) {
+        let line = String::from_utf8_lossy(&line).trim_end().to_string();
+        println!("{line}");
+        found.push_str(&line);
+        found.push('\n');
+    }
+    let ok = child.wait()?.success();
+    let messages = messages.join().unwrap_or_default();
+    if !ok {
+        // Why: the last thing it said.
+        eprintln!("{}", messages.lines().rfind(|l| !l.trim().is_empty()).unwrap_or("fscd stopped without saying why"));
+    }
+
+    let now = chrono::Local::now();
+    let mut text = format!("Fishsticks & Custard report, {}\n\n{found}\nWhat fscd said meanwhile:\n", now.format("%Y-%m-%d %H:%M"));
+    messages.lines().filter(|l| ["fsc:", "fscd:", "whisper:"].iter().any(|p| l.starts_with(p))).for_each(|l| push_line(&mut text, l));
+    let log = std::fs::read(dir.join("fscd.log")).unwrap_or_default();
+    let timings = timings(&String::from_utf8_lossy(&log));
+    if !timings.is_empty() {
+        text.push_str("\nTimings from the last time it was used:\n");
+        timings.iter().for_each(|l| push_line(&mut text, l));
+    }
+    let text = without_home(&text, paths::home().as_deref());
+    std::fs::create_dir_all(&dir)?;
+    let file = dir.join(format!("report-{}.txt", now.format("%Y-%m-%d-%H%M%S")));
+    std::fs::write(&file, if cfg!(windows) { text.replace('\n', "\r\n") } else { text }).with_context(|| format!("writing {}", file.display()))?;
+    Ok((file, ok))
+}
+
+fn push_line(text: &mut String, line: &str) {
+    text.push_str("  ");
+    text.push_str(line);
+    text.push('\n');
+}
+
+/// The fscd that came with this fsc: beside it (a link to fsc followed, as
+/// Homebrew makes one), else the one on the PATH.
+fn fscd() -> PathBuf {
+    let name = format!("fscd{}", std::env::consts::EXE_SUFFIX);
+    let exe = std::env::current_exe().ok();
+    let real = exe.as_ref().and_then(|e| e.canonicalize().ok());
+    exe.into_iter().chain(real).filter_map(|e| Some(e.parent()?.join(&name))).find(|p| p.is_file()).unwrap_or_else(|| name.into())
+}
+
+/// The log's lines about speed, the newest `FROM_LOG`. Only those known to
+/// hold nothing that was said; one that does ("transcribed 3.1s of audio in
+/// 0.52s: …") is cut before it.
+fn timings(log: &str) -> Vec<String> {
+    const KNOWN: [&str; 11] = [
+        "speaking after ",
+        "speaking (",
+        "finished speaking",
+        "voice ",
+        "whisper ready",
+        "speech recognition runs on ",
+        "its CPU code ",
+        "speech is heard by ",
+        "audio output reopened",
+        "output error",
+        "mic live after ",
+    ];
+    let mut lines: Vec<String> = log
+        .lines()
+        .filter_map(|line| {
+            let (time, said) = line.split_once(" fsc: ")?;
+            let time = time.trim();
+            if time.contains(' ') {
+                return None;
+            }
+            if said.starts_with("transcribed ") {
+                let (took, _) = said.split_once(':')?;
+                return Some(format!("{time} {took}"));
+            }
+            KNOWN.iter().any(|k| said.starts_with(k)).then(|| format!("{time} {said}"))
+        })
+        .collect();
+    lines.drain(..lines.len().saturating_sub(FROM_LOG));
+    lines
+}
+
+/// The home folder, which has the user's name in it, as "~".
+fn without_home(text: &str, home: Option<&Path>) -> String {
+    match home.and_then(Path::to_str).filter(|h| h.len() > 1) {
+        Some(h) => text.replace(h, "~"),
+        None => text.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn timings_leave_out_what_was_said() {
+        let log = "\
+fscd 0.18.1 started 2026-12-16 09:00:00 -08:00
+09:00:01 system: Windows (x86_64)
+09:00:02 fsc: voice en_GB-alan-medium ready in 1.2s; it makes speech 9.1 times as fast as it's said
+09:00:09 fsc: wake phrase heard: \"Fishsticks and custard, secret\"
+09:00:10 fsc: transcribed 3.1s of audio in 0.52s: \"my secret: a question\"
+09:00:11 fsc: not the wake phrase after all: heard \"secret\" at first, then \"secret\"
+09:00:12 fsc: speaking after 0.31s (mic held: true, output latency 20 ms)
+09:00:13 a line with fsc: transcribed secret
+09:00:14 fsc: voice.wake_phrase: \"secret\" is short
+09:00:20 fsc: finished speaking (output latency 20 ms)
+";
+        let got = timings(log);
+        assert_eq!(
+            got,
+            [
+                "09:00:02 voice en_GB-alan-medium ready in 1.2s; it makes speech 9.1 times as fast as it's said",
+                "09:00:10 transcribed 3.1s of audio in 0.52s",
+                "09:00:12 speaking after 0.31s (mic held: true, output latency 20 ms)",
+                "09:00:20 finished speaking (output latency 20 ms)",
+            ]
+        );
+        assert_eq!(timings(&"1 fsc: finished speaking\n".repeat(100)).len(), FROM_LOG);
+    }
+
+    #[test]
+    fn home_folder_is_left_out() {
+        assert_eq!(without_home("loading /home/ann/models/x", Some(Path::new("/home/ann"))), "loading ~/models/x");
+        assert_eq!(without_home("a/b", Some(Path::new("/"))), "a/b");
+    }
+}

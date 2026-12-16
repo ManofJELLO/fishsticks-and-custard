@@ -73,6 +73,20 @@ Previews without running the app:
   size, use `QT_QPA_PLATFORM=offscreen:configfile=screen.json` with
   `{"screens":[{"name":"S1","x":0,"y":0,"width":2560,"height":1440,"logicalDpi":96,"logicalBaseDpi":96,"dpr":1}]}`.
 
+## Measuring on another computer
+
+`fsc report` times hearing and speaking on the computer it runs on, says a reply of half
+a minute through the speakers with the code a real one goes through, and counts the
+pauses: the speaker waiting for the voice, and holes where the sound device ran out. It
+saves that as `report-<date>.txt` beside the log, with the timings from the last real use,
+and opens the folder. Quit fscd first. Speed is only worth measuring with a release's own
+files (or CI's, kept 14 days with each run): a build from source is made for the PC it was
+built on, and is several times faster at whisper without a GPU.
+
+The report's code is `crates/fsc-audio/src/report.rs` (`fscd --report`) and
+`crates/fsc-cli/src/report.rs`. `cargo test -p fsc-audio --release -- --ignored reply_`
+checks the same reply against a pretend speaker.
+
 ## Releasing
 
 First run `packaging/release/check.py`. It checks whether anything the app depends on has
