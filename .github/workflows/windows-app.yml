@@ -27,7 +27,7 @@ jobs:
     env:
       # whisper.cpp's nested shader-tool build passes Windows' 260-character
       # path limit under the checkout's target/.
-      CARGO_TARGET_DIR: C:\t
+      CARGO_TARGET_DIR: D:\t
     steps:
       - uses: actions/checkout@v7
         with:
@@ -89,7 +89,9 @@ jobs:
       # couldn't be used by the next tag.
       - uses: Swatinem/rust-cache@v2.9.3
         with:
-          workspaces: ". -> C:\\t"
+          # D:\t, from the checkout: it must be on the same drive, as the cache
+          # joins the two paths, and silently saves nothing if that isn't there.
+          workspaces: ". -> ../../../t"
           shared-key: any-cpu-windows
           save-if: false
 

@@ -85,7 +85,7 @@ jobs:
     env:
       # whisper.cpp's nested shader-tool build nests deep enough to pass
       # Windows' 260-character path limit under the checkout's target/.
-      CARGO_TARGET_DIR: C:\t
+      CARGO_TARGET_DIR: D:\t
     steps:
       - uses: actions/checkout@v7
 
@@ -139,7 +139,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2.9.3
         with:
-          workspaces: ". -> C:\\t"
+          # D:\t, from the checkout: it must be on the same drive, as the cache
+          # joins the two paths, and silently saves nothing if that isn't there.
+          workspaces: ". -> ../../../t"
           key: any-cpu
 
       - name: Build
@@ -184,4 +186,4 @@ jobs:
         if: failure()
         shell: pwsh
         run: |
-          Get-ChildItem C:\t\release -Recurse -Filter "fsc_*.exe" | ForEach-Object { dumpbin /nologo /dependents $_.FullName }
+          Get-ChildItem D:\t\release -Recurse -Filter "fsc_*.exe" | ForEach-Object { dumpbin /nologo /dependents $_.FullName }
