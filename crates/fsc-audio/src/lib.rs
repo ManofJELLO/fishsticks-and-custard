@@ -3,7 +3,7 @@
 //! ```text
 //! watch:   mic ─► VAD segments ─► whisper ─► wake phrase? ─► Wake
 //! listen:  mic (16 kHz) ─► Silero VAD endpointing ─► whisper ─► Transcript
-//! speak:   sentence ─► espeak-ng + Piper ─► speaker
+//! speak:   sentence ─► espeak-ng + Piper (own thread, works ahead) ─► speaker
 //! both:    recent samples ─► FFT ─► Spectrum (for the visualiser)
 //! ```
 //!
@@ -35,7 +35,7 @@ use fsc_core::models;
 use io::{MIC_RATE, Mic, Player};
 use spectrum::Analyzer;
 use stt::Stt;
-use tts::Tts;
+use tts::{Made, Tts, Voice};
 use vad::{CHUNK, Vad};
 
 pub use spectrum::BANDS;
@@ -409,6 +409,7 @@ impl WakeDetector {
         let spawned = std::thread::Builder::new()
             .name("fsc-wake-stt".into())
             .spawn(move || {
+                stt.wait_for_speech();
                 let text = stt.transcribe_wake(&audio).unwrap_or_default();
                 let language = stt.language();
                 let found = wake::match_wake_after(&text, &phrase, lead, &language);
@@ -592,6 +593,12 @@ const WATCH_RETRY: Duration = Duration::from_secs(10);
 /// Extra time after the last sample is due at the speaker before we call
 /// speech finished.
 const SPEECH_TAIL: Duration = Duration::from_millis(400);
+/// Seconds of speech made ahead of the speaker. A lot, for a slow PC: one
+/// sentence can take it longer than the sentence before lasts.
+const SPEECH_AHEAD: f32 = 20.0;
+/// With less than this many seconds left to say, and more to be made, checks
+/// for the wake phrase leave the CPU to the voice.
+const SPEECH_LOW: f32 = 1.5;
 /// Mic audio this soon after our speech was due at the speaker isn't kept
 /// for a follow-up: on speakers it may still be our own voice. It covers the
 /// mic's own delay too (USB and Bluetooth mics deliver late) and a room's echo.
@@ -608,9 +615,41 @@ const OWN_VOICE_WINDOW: Duration = Duration::from_secs(30);
 
 struct Speaking {
     player: Player,
+    /// Sentences not yet given to the voice.
     queue: VecDeque<String>,
+    /// The voice is making one.
+    making: bool,
+    /// That one has the wake phrase in it.
+    mentions: bool,
     active: bool,
     idle_since: Option<Instant>,
+    /// For the log: when there was first something to say.
+    asked: Option<Instant>,
+    /// For the log: the speaker ran out while the voice was still making
+    /// more: since when, how often, and for how long in all.
+    dry_since: Option<Instant>,
+    dry: (u32, Duration),
+}
+
+impl Speaking {
+    fn new(player: Player) -> Self {
+        Self {
+            player,
+            queue: VecDeque::new(),
+            making: false,
+            mentions: false,
+            active: false,
+            idle_since: None,
+            asked: None,
+            dry_since: None,
+            dry: (0, Duration::ZERO),
+        }
+    }
+
+    /// There's more to say than the player has.
+    fn more(&self) -> bool {
+        self.making || !self.queue.is_empty()
+    }
 }
 
 struct Engine<F> {
@@ -618,7 +657,7 @@ struct Engine<F> {
     emit: F,
     vad: Option<Vad>,
     stt: Option<Arc<Stt>>,
-    tts: Option<Tts>,
+    tts: Option<Voice>,
     /// The Piper voice `tts` is (or was meant to be).
     voice: String,
     /// Kept to load another voice later.
@@ -632,8 +671,9 @@ struct Engine<F> {
     mic_missing: bool,
     conversation: bool,
     speaking: Option<Speaking>,
-    /// When a spoken sentence last contained the wake phrase.
-    said_phrase_at: Option<Instant>,
+    /// When each spoken sentence with the wake phrase in it began, or will
+    /// (they're made ahead).
+    said_phrase: Vec<Instant>,
     /// The UI was told the phrase was spotted (`WakeSpotted`), and hasn't
     /// yet had the `Wake` or `WakeDropped` that settles it.
     spotted: bool,
@@ -693,7 +733,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             mic_missing: false,
             conversation: false,
             speaking: None,
-            said_phrase_at: None,
+            said_phrase: Vec::new(),
             spotted: false,
             analyzer: Analyzer::default(),
             last_spectrum: Instant::now(),
@@ -766,10 +806,13 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             return;
         }
         let t0 = Instant::now();
-        match Tts::load(env, &models::piper_path(&self.voice), &models::piper_config_path(&self.voice), self.cfg.speech_rate) {
-            Ok(t) => {
-                eprintln!("fsc: voice {} ready in {:.1}s", self.voice, t0.elapsed().as_secs_f32());
-                self.tts = Some(t);
+        let loaded = Tts::load(env, &models::piper_path(&self.voice), &models::piper_config_path(&self.voice), self.cfg.speech_rate)
+            .and_then(|t| Ok((t.speed(), Voice::start(t)?)));
+        match loaded {
+            Ok((speed, v)) => {
+                let secs = t0.elapsed().as_secs_f32();
+                eprintln!("fsc: voice {} ready in {secs:.1}s; it makes speech {speed:.1} times as fast as it's said", self.voice);
+                self.tts = Some(v);
             }
             Err(e) => eprintln!("fsc: TTS unavailable: {e:#}"),
         }
@@ -781,7 +824,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             let busy = self.listening.is_some()
                 || self.watching.is_some()
                 || self.held.is_some()
-                || self.speaking.as_ref().is_some_and(|s| s.active);
+                || self.speaking.as_ref().is_some_and(|s| s.active || s.more());
             let wait = if busy { Duration::from_millis(15) } else { Duration::from_millis(250) };
             match rx.recv_timeout(wait) {
                 Ok(cmd) => self.command(cmd),
@@ -938,7 +981,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             Cmd::ReleaseMic => {
                 if !self.conversation
                     && self.held.is_some()
-                    && self.speaking.as_ref().is_none_or(|s| !s.active && s.queue.is_empty())
+                    && self.speaking.as_ref().is_none_or(|s| !s.active && !s.more())
                     && let Some(h) = self.held.take()
                 {
                     eprintln!("fsc: released held mic (reply not spoken)");
@@ -1130,7 +1173,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     /// Our own speech is (or is about to be, or was within `margin`) coming
     /// out of the speaker.
     fn speech_audible(&self, margin: Duration) -> bool {
-        self.speaking.as_ref().is_some_and(|s| !s.queue.is_empty() || s.player.busy(margin))
+        self.speaking.as_ref().is_some_and(|s| s.more() || s.player.busy(margin))
     }
 
     /// A mode is done with the mic: watch for the wake phrase with it, or close it.
@@ -1240,14 +1283,15 @@ impl<F: Fn(AudioEvent)> Engine<F> {
 
     /// A wake phrase heard now is probably our own voice coming back.
     fn own_voice(&self) -> bool {
-        self.said_phrase_at.is_some_and(|t| t.elapsed() < OWN_VOICE_WINDOW)
+        let now = Instant::now();
+        self.said_phrase.iter().any(|t| *t <= now && now - *t < OWN_VOICE_WINDOW)
     }
 
     /// Start the idle countdown on an open-but-silent player.
     fn idle_player(&mut self) {
         if let Some(s) = self.speaking.as_mut()
             && !s.active
-            && s.queue.is_empty()
+            && !s.more()
             && s.idle_since.is_none()
         {
             s.idle_since = Some(Instant::now());
@@ -1290,7 +1334,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         if self.conversation {
             return; // the line stays open until the conversation ends
         }
-        if self.speaking.as_ref().is_some_and(|s| s.active || !s.queue.is_empty()) {
+        if self.speaking.as_ref().is_some_and(|s| s.active || s.more()) {
             h.since = Instant::now();
         }
         if h.since.elapsed() > HOLD_MAX_WAIT {
@@ -1311,7 +1355,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         match Player::open(tts.sample_rate()) {
             Ok(player) => {
                 player.set_keep_alive(self.conversation);
-                self.speaking = Some(Speaking { player, queue: VecDeque::new(), active: false, idle_since: None })
+                self.speaking = Some(Speaking::new(player))
             }
             Err(e) => (self.emit)(AudioEvent::Error(format!("audio output: {e:#}"))),
         }
@@ -1322,13 +1366,14 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             self.open_player();
             if let Some(s) = self.speaking.as_mut() {
                 s.idle_since = None;
+                s.asked.get_or_insert_with(Instant::now);
                 s.queue.push_back(text);
                 return;
             }
         }
         // Couldn't take it (no voice, no output, nothing to say). Still
         // answer, so the UI isn't left waiting for speech that never comes.
-        if !self.speaking.as_ref().is_some_and(|s| s.active || !s.queue.is_empty()) {
+        if !self.speaking.as_ref().is_some_and(|s| s.active || s.more()) {
             (self.emit)(AudioEvent::SpeakingDone);
         }
     }
@@ -1336,49 +1381,78 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     fn step_speak(&mut self) {
         let Some(s) = self.speaking.as_mut() else { return };
         s.player.revive_if_dead();
-        // Keep ~half a second buffered ahead; synthesize the next sentence when low.
-        if s.player.queued_secs() < 0.5
-            && let Some(text) = s.queue.pop_front()
-            && let Some(tts) = self.tts.as_mut()
-        {
-            if wake::mentions(&text, &self.cfg.wake_phrase) {
-                self.said_phrase_at = Some(Instant::now());
+        if let Some(voice) = &self.tts {
+            while s.making && let Some(made) = voice.made() {
+                match made {
+                    Made::Part(pcm) => {
+                        if std::mem::take(&mut s.mentions) {
+                            self.said_phrase.retain(|t| t.elapsed() < OWN_VOICE_WINDOW);
+                            self.said_phrase.push(Instant::now() + Duration::from_secs_f32(s.player.queued_secs()));
+                        }
+                        s.player.enqueue(&pcm);
+                        s.idle_since = None;
+                        if let Some(t) = s.dry_since.take() {
+                            s.dry = (s.dry.0 + 1, s.dry.1 + t.elapsed());
+                        }
+                        if !s.active {
+                            s.active = true;
+                            eprintln!(
+                                "fsc: speaking after {:.2}s (mic held: {}, output latency {} ms)",
+                                s.asked.map_or(0.0, |t| t.elapsed().as_secs_f32()),
+                                self.held.is_some(),
+                                s.player.latency().as_millis()
+                            );
+                            self.analyzer.reset();
+                            (self.emit)(AudioEvent::SpeakingStarted);
+                        }
+                    }
+                    Made::End(end) => {
+                        s.making = false;
+                        s.dry_since = None;
+                        if let Err(e) = end {
+                            (self.emit)(AudioEvent::Error(format!("speech: {e:#}")));
+                        }
+                        // Nothing playing and nothing left: report done so the UI moves on.
+                        if !s.active && s.queue.is_empty() {
+                            s.idle_since = Some(Instant::now());
+                            s.asked = None;
+                            (self.emit)(AudioEvent::SpeakingDone);
+                        }
+                    }
+                }
             }
-            match tts.synth(&text) {
-                Ok(pcm) => {
-                    s.player.enqueue(&pcm);
-                    s.idle_since = None;
-                    if !s.active {
-                        s.active = true;
-                        eprintln!(
-                            "fsc: speaking (mic held: {}, output latency {} ms)",
-                            self.held.is_some(),
-                            s.player.latency().as_millis()
-                        );
-                        self.analyzer.reset();
-                        (self.emit)(AudioEvent::SpeakingStarted);
-                    }
-                }
-                Err(e) => {
-                    (self.emit)(AudioEvent::Error(format!("speech: {e:#}")));
-                    // Nothing playing and nothing left: report done so the UI moves on.
-                    if !s.active && s.queue.is_empty() {
-                        s.idle_since = Some(Instant::now());
-                        (self.emit)(AudioEvent::SpeakingDone);
-                    }
-                }
+            let left = s.player.queued_secs();
+            if !s.making
+                && left < SPEECH_AHEAD
+                && let Some(text) = s.queue.pop_front()
+            {
+                s.making = true;
+                s.mentions = wake::mentions(&text, &self.cfg.wake_phrase);
+                voice.make(text, left);
+            }
+            if s.active && s.making && left == 0.0 {
+                s.dry_since.get_or_insert_with(Instant::now);
+            }
+            if let Some(stt) = &self.stt {
+                stt.speech_first(s.making && left < SPEECH_LOW);
             }
         }
-        if s.active && s.queue.is_empty() && !s.player.busy(SPEECH_TAIL) {
-            eprintln!("fsc: finished speaking (output latency {} ms)", s.player.latency().as_millis());
+        if s.active && !s.more() && !s.player.busy(SPEECH_TAIL) {
+            let dry = match s.dry {
+                (0, _) => String::new(),
+                (n, t) => format!("; waited for the voice {n} times, {:.1}s in all", t.as_secs_f32()),
+            };
+            eprintln!("fsc: finished speaking (output latency {} ms{dry})", s.player.latency().as_millis());
             s.active = false;
+            s.asked = None;
+            s.dry = Default::default();
             s.idle_since = Some(Instant::now());
             (self.emit)(AudioEvent::SpeakingDone);
         }
         // Release the output device after a few idle seconds (never mid-conversation).
         if !self.conversation
             && s.idle_since.is_some_and(|t| t.elapsed() > Duration::from_secs(3))
-            && s.queue.is_empty()
+            && !s.more()
         {
             self.speaking = None;
         }
@@ -1388,13 +1462,22 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         // Only an actual interruption ends the hold. A precautionary stop
         // (e.g. when a new prompt is sent) must not release the mic while
         // the reply that needs it hasn't started yet.
-        let was_speaking = self.speaking.as_ref().is_some_and(|s| s.active || !s.queue.is_empty());
+        let was_speaking = self.speaking.as_ref().is_some_and(|s| s.active || s.more());
         if was_speaking && let Some(h) = self.held.as_mut() {
             h.since = Instant::now();
         }
         if let Some(s) = self.speaking.as_mut() {
             s.queue.clear();
+            if let Some(voice) = &self.tts {
+                voice.stop();
+            }
+            if let Some(stt) = &self.stt {
+                stt.speech_first(false);
+            }
+            (s.making, s.asked, s.dry_since, s.dry) = (false, None, None, Default::default());
             s.player.clear();
+            // Cut off before it got to the wake phrase.
+            self.said_phrase.retain(|t| *t <= Instant::now());
             if s.active {
                 s.active = false;
                 s.idle_since = Some(Instant::now());
@@ -2105,5 +2188,80 @@ mod tests {
         assert!(!o.step(0.9));
         o.reset();
         assert!(!o.step(0.9));
+    }
+
+    const REPLY: [&str; 5] = [
+        "The weather in London today is mostly cloudy, with a light breeze from the west and a small chance of rain later this afternoon.",
+        "Temperatures should reach about fourteen degrees.",
+        "If you're heading out this evening, I'd take a jacket and perhaps an umbrella, because the rain is expected to get heavier after about seven o'clock.",
+        "Tomorrow looks better.",
+        "It should be dry and bright for most of the day, though it will still feel quite cool in the shade, so dress in layers if you plan to walk around.",
+    ];
+
+    /// A reply is spoken without a pause while whisper listens for the wake
+    /// phrase beside it, as on a PC with speakers. For a slow PC, run it with
+    /// `FSC_TEST_MODEL=small-q8_0` on two processors (`taskset -c 12,13`)
+    /// with busy loops on both. Nothing is heard: the speaker is a pretend one.
+    #[test]
+    #[ignore]
+    fn reply_without_pauses() {
+        let cfg = test_cfg();
+        let voice = cfg.voice();
+        let tts = Tts::load(test_env(), &models::piper_path(&voice), &models::piper_config_path(&voice), 1.0).unwrap();
+        eprintln!("{:.1} times as fast as it's said", tts.speed());
+        let stt = Arc::new(Stt::load(&models::speech_models(&cfg), &cfg.spoken().whisper, cfg.gpu, &cfg.wake_phrase).unwrap());
+        for listening in [false, true] {
+            let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let checks = listening.then(|| {
+                let (stt, done) = (stt.clone(), done.clone());
+                std::thread::spawn(move || {
+                    while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                        stt.wait_for_speech();
+                        let _ = stt.transcribe_wake(&[0.01; 48_000]);
+                        std::thread::sleep(Duration::from_millis(500));
+                    }
+                })
+            });
+            let events = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let sink = events.clone();
+            let t0 = Instant::now();
+            let mut e = Engine::new(cfg.clone(), move |ev| sink.lock().unwrap().push((t0.elapsed().as_secs_f32(), ev)));
+            let tts = Tts::load(test_env(), &models::piper_path(&voice), &models::piper_config_path(&voice), 1.0).unwrap();
+            let player = Player::silent(tts.sample_rate());
+            e.tts = Some(Voice::start(tts).unwrap());
+            e.stt = Some(stt.clone());
+            e.speaking = Some(Speaking::new(player));
+            let asked = t0.elapsed().as_secs_f32();
+            REPLY.iter().for_each(|s| e.queue_speech(s.to_string()));
+            let mut dry = (0, Duration::ZERO);
+            let finished = || events.lock().unwrap().iter().any(|(_, ev)| matches!(ev, AudioEvent::SpeakingDone));
+            while !finished() && t0.elapsed() < Duration::from_secs(120) {
+                e.step_speak();
+                dry = e.speaking.as_ref().map(|s| s.dry).filter(|d| d.0 > 0).unwrap_or(dry);
+                std::thread::sleep(Duration::from_millis(15));
+            }
+            done.store(true, std::sync::atomic::Ordering::Relaxed);
+            if let Some(c) = checks {
+                c.join().unwrap();
+            }
+            let events = events.lock().unwrap();
+            let (first, last) = (events.first().unwrap(), events.last().unwrap());
+            eprintln!("listening {listening}: first sound after {:.2}s, {} pauses ({:.2?}), {:.1}s in all", first.0 - asked, dry.0, dry.1, last.0);
+            assert!(matches!(first.1, AudioEvent::SpeakingStarted) && matches!(last.1, AudioEvent::SpeakingDone) && events.len() == 2);
+            assert_eq!(dry.0, 0);
+        }
+    }
+
+    #[test]
+    fn own_voice_covers_every_mention() {
+        let mut e = Engine::new(VoiceConfig::default(), |_| {});
+        let now = Instant::now();
+        assert!(!e.own_voice());
+        // Made ahead, to be said in a while: not our voice yet.
+        e.said_phrase = vec![now + Duration::from_secs(10)];
+        assert!(!e.own_voice());
+        // One being said now, and that one after it.
+        e.said_phrase.insert(0, now);
+        assert!(e.own_voice());
     }
 }

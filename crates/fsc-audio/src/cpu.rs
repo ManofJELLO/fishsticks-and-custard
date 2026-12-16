@@ -125,6 +125,12 @@ fn threads_of(cpus: usize) -> i32 {
     cpus.saturating_sub(1).clamp(1, 8) as i32
 }
 
+/// How many threads the voice gets: more than 4 barely help, and more than
+/// there are processors slow it several times over while whisper is busy too.
+pub fn speech_threads() -> usize {
+    std::thread::available_parallelism().map_or(2, |n| n.get()).min(4)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

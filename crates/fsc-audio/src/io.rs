@@ -470,7 +470,8 @@ const RECENT: usize = 2048;
 /// profiles), `revive_if_dead` reopens on the current default device and
 /// carries on with whatever hadn't been played yet.
 pub struct Player {
-    stream: Stream,
+    /// `None` in tests (`silent`).
+    stream: Option<Stream>,
     st: Arc<Mutex<PlayState>>,
     dead: Arc<AtomicBool>,
     keep_alive: Arc<AtomicBool>,
@@ -482,8 +483,32 @@ impl Player {
         let st: Arc<Mutex<PlayState>> = Arc::default();
         let dead = Arc::new(AtomicBool::new(false));
         let keep_alive = Arc::new(AtomicBool::new(false));
-        let stream = build_output(rate, &st, &dead, &keep_alive)?;
+        let stream = Some(build_output(rate, &st, &dead, &keep_alive)?);
         Ok(Self { stream, st, dead, keep_alive, rate })
+    }
+
+    /// Plays to nobody, in real time, without a device.
+    #[cfg(test)]
+    pub fn silent(rate: u32) -> Self {
+        let st: Arc<Mutex<PlayState>> = Arc::default();
+        let weak = Arc::downgrade(&st);
+        std::thread::spawn(move || {
+            let (t, mut played) = (Instant::now(), 0);
+            while let Some(st) = weak.upgrade() {
+                let due = (t.elapsed().as_secs_f64() * rate as f64) as usize;
+                let mut s = st.lock().unwrap();
+                let real = (due - played).min(s.queue.len());
+                s.queue.drain(..real);
+                if real > 0 {
+                    s.audible_until = Some(Instant::now());
+                }
+                played = due;
+                drop(s);
+                drop(st);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+        Self { stream: None, st, dead: Arc::default(), keep_alive: Arc::default(), rate }
     }
 
     /// Reopen the output if the device went away. Returns true if it did.
@@ -494,7 +519,7 @@ impl Player {
         self.dead.store(false, Ordering::Relaxed);
         match build_output(self.rate, &self.st, &self.dead, &self.keep_alive) {
             Ok(s) => {
-                self.stream = s;
+                self.stream = Some(s);
                 eprintln!("fsc: audio output reopened");
             }
             Err(e) => {
@@ -580,7 +605,10 @@ fn build_output(
 
     // Stereo with the same signal in both channels: a 1-channel stream gets
     // positioned front-left by PipeWire, i.e. only the left ear.
-    let wanted = StreamConfig { channels: 2, sample_rate: rate, buffer_size: BufferSize::Default };
+    // Windows' usual buffer is some 20 ms, and a busy PC can be late by more.
+    // (Elsewhere the size asked for is also how often we're called.)
+    let buffer_size = if cfg!(windows) { BufferSize::Fixed(rate / 10) } else { BufferSize::Default };
+    let wanted = StreamConfig { channels: 2, sample_rate: rate, buffer_size };
     let shared = st.clone();
     let alive = keep_alive.clone();
     let mut seed = 0x1234_5678u32;

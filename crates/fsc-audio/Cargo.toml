@@ -16,6 +16,7 @@ whisper-rs = { version = "0.16", features = ["raw-api"] }
 # No default features: skip compiling espeak's phoneme data (we use the
 # system espeak-ng-data), which also fails in clean release builds.
 espeak-rs = { version = "0.2", default-features = false }
+espeak-rs-sys = { version = "0.2", default-features = false }
 rustfft = "6"
 
 # The audio host and the GPU backend for whisper, per platform. Linux talks
@@ -25,7 +26,10 @@ rustfft = "6"
 cpal = { version = "0.18", features = ["pipewire"] }
 whisper-rs = { version = "0.16", features = ["vulkan"] }
 
+# `realtime`: the sound threads come first, or a busy PC (whisper, the voice)
+# leaves holes in the sound.
 [target.'cfg(windows)'.dependencies]
+cpal = { version = "0.18", features = ["realtime"] }
 whisper-rs = { version = "0.16", features = ["vulkan"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

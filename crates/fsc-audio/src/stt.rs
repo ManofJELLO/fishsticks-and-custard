@@ -4,6 +4,7 @@
 use anyhow::{Context, Result, anyhow};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use fsc_core::models::SpeechModels;
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState};
@@ -24,6 +25,8 @@ pub struct Stt {
     /// The CPU is slow enough for `voice.slow_cpu_model`, and it isn't
     /// downloaded: where it goes.
     pub wants: Option<PathBuf>,
+    /// See `speech_first`.
+    speech_first: AtomicBool,
 }
 
 /// A whisper model, ready to run.
@@ -43,6 +46,9 @@ struct Model {
 const SLOW_SMALL_ON_GPU: Duration = Duration::from_millis(600);
 const SLOW_ON_GPU: Duration = Duration::from_millis(3000);
 const SLOW_ON_CPU: Duration = Duration::from_millis(2000);
+
+/// The longest a check for the wake phrase waits for the voice.
+const SPEECH_FIRST_MAX: Duration = Duration::from_secs(2);
 
 /// The language the wake phrase is said in: English for the usual one,
 /// else the language spoken (a phrase of your own is in your language).
@@ -270,7 +276,23 @@ impl Stt {
             wake_phrase: Mutex::new(wake_phrase.to_string()),
             cpu_fallback,
             wants,
+            speech_first: AtomicBool::new(false),
         })
+    }
+
+    /// The voice is about to run out of things to say: on the CPU, which
+    /// they share, checks for the wake phrase wait for it (`wait_for_speech`).
+    pub fn speech_first(&self, on: bool) {
+        self.speech_first.store(on, Ordering::Relaxed);
+    }
+
+    /// Before a check for the wake phrase. Not for long, so talking over a
+    /// reply always works.
+    pub fn wait_for_speech(&self) {
+        let t = Instant::now();
+        while self.main.on_cpu && self.speech_first.load(Ordering::Relaxed) && t.elapsed() < SPEECH_FIRST_MAX {
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     pub fn set_wake_phrase(&self, phrase: &str) {
