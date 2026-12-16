@@ -118,7 +118,7 @@ Bump `version` in `Cargo.toml` and `pkgver` in `packaging/arch/PKGBUILD` (they m
 run `cargo update -w`, regenerate `packaging/arch/.SRCINFO` (`makepkg --printsrcinfo`),
 commit, then `git tag vX.Y.Z && git push origin main vX.Y.Z`. If `ci` passed on the commit
 before, don't wait for it again: the version is all that changed, and every release
-workflow starts what it built before publishing it.
+workflow tests its build, or at least runs it, before publishing it.
 
 The tag starts four workflows at once, which take 10 to 25 minutes:
 - `package` builds, signs and publishes the Arch package to the `repo` release.
