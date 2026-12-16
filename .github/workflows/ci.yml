@@ -112,6 +112,10 @@ jobs:
       - name: Vulkan SDK
         uses: jakoch/install-vulkan-sdk-action@v1.8.1
         with:
+          # Not the newest: 1.4.370.0's glslc can't compile some of
+          # whisper.cpp's shaders (set_rows_*_rte), which then go missing at
+          # the link. Try a newer one when whisper-rs is updated.
+          vulkan_version: 1.4.363.1
           install_runtime: true
           cache: true
 
@@ -145,7 +149,7 @@ jobs:
         env:
           LIBCLANG_PATH: C:\Program Files\LLVM\bin
           CMAKE_GENERATOR: Ninja
-        run: packaging/windows/build.ps1
+        run: cargo build --release --workspace --locked
 
       - name: Test
         # PowerShell, not Git Bash: there Git's own `link` (coreutils)
