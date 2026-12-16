@@ -99,7 +99,10 @@ fn fscd() -> PathBuf {
 /// hold nothing that was said; one that does ("transcribed 3.1s of audio in
 /// 0.52s: …") is cut before it, as is which tools an answer took.
 fn timings(log: &str) -> Vec<String> {
-    const KNOWN: [&str; 13] = [
+    const KNOWN: [&str; 16] = [
+        "ignoring a voice ",
+        "ignored what a voice ",
+        "that was ",
         "answered after ",
         "no answer in ",
         "speaking after ",

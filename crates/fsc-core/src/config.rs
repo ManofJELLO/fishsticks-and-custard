@@ -168,6 +168,9 @@ pub struct VoiceConfig {
     pub no_speech_timeout_ms: u32,
     /// Hard cap on one utterance.
     pub max_utterance_secs: u32,
+    /// In a conversation, ignore a voice this many dB quieter than yours (a
+    /// TV, someone across the room). Lower ignores more; 0 ignores nobody.
+    pub ignore_quieter_by: f32,
     /// Keep the mic open until the spoken reply finishes. Needed for
     /// Bluetooth headsets, whose output device changes when the mic closes.
     pub hold_mic_while_speaking: bool,
@@ -209,6 +212,7 @@ impl Default for VoiceConfig {
             end_silence_ms: 1500,
             no_speech_timeout_ms: 6000,
             max_utterance_secs: 30,
+            ignore_quieter_by: 9.0,
             hold_mic_while_speaking: true,
             conversation: true,
             hang_up_after_secs: 60,

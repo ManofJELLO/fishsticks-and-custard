@@ -18,6 +18,7 @@
 
 mod cpu;
 mod io;
+mod near;
 mod report;
 mod spectrum;
 mod stt;
@@ -34,6 +35,7 @@ use fsc_core::config::VoiceConfig;
 use fsc_core::models;
 
 use io::{MIC_RATE, Mic, Player};
+use near::{Gate, Level};
 use spectrum::Analyzer;
 use stt::Stt;
 use tts::{Made, Tts, Voice};
@@ -62,6 +64,9 @@ pub enum AudioEvent {
     Spectrum(Vec<f32>),
     /// The VAD heard speech start.
     SpeechStarted,
+    /// Waiting for a follow-up, it's ignoring someone much quieter than the
+    /// user (`voice.ignore_quieter_by`). Said once each time it listens.
+    TooQuiet,
     /// Capture ended; whisper is running.
     Transcribing,
     /// Final text. Empty if nothing intelligible was heard.
@@ -205,6 +210,13 @@ struct Listening {
     speech_start: Option<usize>,
     last_speech: usize,
     onset: Onset,
+    /// Whose speech counts.
+    gate: Gate,
+    /// Chunks since the speech being heard now began, if it has.
+    going_on: usize,
+    /// Chunks since there was any.
+    pause: usize,
+    told_quiet: bool,
     started: Instant,
 }
 
@@ -257,6 +269,12 @@ struct WakeDetector {
     seg: Option<Vec<f32>>,
     onset: Onset,
     silence: usize,
+    /// Once the phrase is heard, whose speech keeps the segment going.
+    gate: Gate,
+    margin: f32,
+    /// How loud the speech in the segment that had the phrase was, and the
+    /// segment's samples.
+    said: (Level, usize),
     /// Early checks of the segment in progress.
     check: Check,
     /// Words allowed before the phrase in this segment: more when it carries
@@ -304,6 +322,7 @@ struct Job {
     heard: bool,
     /// Samples transcribed.
     len: usize,
+    level: Level,
     rx: mpsc::Receiver<Heard>,
 }
 
@@ -335,7 +354,10 @@ struct WakeNews {
 }
 
 impl WakeDetector {
-    fn feed(&mut self, fresh: &[f32], vad: &mut Vad, stt: &Arc<Stt>, end_silence: usize, max_len: usize, phrase: &str) {
+    /// `margin`: see `Gate`.
+    #[allow(clippy::too_many_arguments)]
+    fn feed(&mut self, fresh: &[f32], vad: &mut Vad, stt: &Arc<Stt>, end_silence: usize, max_len: usize, phrase: &str, margin: f32) {
+        self.margin = margin;
         self.pending.extend_from_slice(fresh);
         while self.pending.len() >= CHUNK {
             let chunk: Vec<f32> = self.pending.drain(..CHUNK).collect();
@@ -352,9 +374,11 @@ impl WakeDetector {
                 }
                 Some(seg) => {
                     seg.extend_from_slice(&chunk);
-                    if p >= VAD_ON {
+                    // Until the phrase is heard, any speech may lead up to it.
+                    let theirs = self.gate.hears(near::power(&chunk), p >= VAD_ON, true) || !self.heard;
+                    if p >= VAD_ON && theirs {
                         self.silence = 0;
-                    } else if p < VAD_OFF {
+                    } else if p < VAD_OFF || !theirs {
                         self.silence += CHUNK;
                     }
                     if self.silence >= end_silence || seg.len() >= max_len {
@@ -396,6 +420,7 @@ impl WakeDetector {
     fn start(&mut self, seg: Vec<f32>, check_at: usize, lead: wake::Lead) {
         self.seg = Some(seg);
         self.silence = 0;
+        self.gate = Gate::new(self.margin, near::Voice::default());
         self.check = Check::Due(check_at);
         self.lead = lead;
         self.heard = false;
@@ -454,7 +479,7 @@ impl WakeDetector {
                 let _ = tx.send(Heard { text, main, differs, confirmed });
             });
         match spawned {
-            Ok(_) => self.jobs.push_back(Job { generation: self.generation, done, lead: self.lead, heard: self.heard, len, rx }),
+            Ok(_) => self.jobs.push_back(Job { generation: self.generation, done, lead: self.lead, heard: self.heard, len, level: self.gate.said(), rx }),
             Err(e) => eprintln!("fsc: could not start wake transcription: {e}"),
         }
     }
@@ -474,6 +499,7 @@ impl WakeDetector {
                 eprintln!("TRACE done={} gen={}/{} lead={:?} {heard:?} -> {hit:?}", job.done, job.generation, self.generation, job.lead);
             }
             if job.done {
+                self.said = (job.level, job.len);
                 // The command as heard again by the main model: after the
                 // phrase if whisper kept that, else (the phrase was in
                 // another language, so left out) all of it; or, if it kept
@@ -568,15 +594,23 @@ fn detect_wake(
     vad: &mut Vad,
     stt: &Arc<Stt>,
     cfg: &VoiceConfig,
+    margin: f32,
 ) -> Option<(String, String)> {
     let end_silence = cfg.end_silence_ms as usize * MIC_RATE as usize / 1000;
     let max_len = cfg.max_utterance_secs as usize * MIC_RATE as usize;
-    det.feed(fresh, vad, stt, end_silence, max_len, &cfg.wake_phrase);
+    det.feed(fresh, vad, stt, end_silence, max_len, &cfg.wake_phrase, margin);
     det.poll(&cfg.wake_phrase, &stt.language())
 }
 
 /// Audio kept from before speech starts.
 const PREROLL: usize = MIC_RATE as usize / 2;
+/// A follow-up can begin softly, and be known for the user's only once it's
+/// louder: at most this many chunks (1 s) of that are kept.
+const SOFT_START: usize = MIC_RATE as usize / CHUNK;
+/// A pause this long (0.3 s), and what was said before it isn't part of that.
+const SOFT_START_PAUSE: usize = 10;
+/// Say someone's being ignored once this many chunks (0.5 s) of them were.
+const TOLD_QUIET: u32 = 16;
 /// Transcribe a long segment's first part this early to reject non-wake
 /// speech (a TV, a conversation) without transcribing all of it.
 /// Early: the phrase is shown as heard as soon as an early check hears it.
@@ -672,6 +706,8 @@ struct Engine<F> {
     /// The named mic was reported missing (so it's said once, not on every retry).
     mic_missing: bool,
     conversation: bool,
+    /// How loud the user is.
+    user: near::Voice,
     speaking: Option<Speaking>,
     /// When each spoken sentence with the wake phrase in it began, or will
     /// (they're made ahead).
@@ -734,6 +770,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             watch_failed_at: None,
             mic_missing: false,
             conversation: false,
+            user: near::Voice::default(),
             speaking: None,
             said_phrase: Vec::new(),
             spotted: false,
@@ -853,6 +890,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                     s.player.set_keep_alive(on);
                 }
                 if !on {
+                    self.user.forget();
                     if self.listening.is_none()
                         && let Some(h) = self.held.take()
                     {
@@ -867,7 +905,12 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 // an answer to it yet.
                 let quiet = !self.speech_audible(ECHO_GUARD);
                 self.stop_speaking();
-                if self.listening.is_some() {
+                if let Some(l) = self.listening.as_mut() {
+                    // The talk key, while it waits for a follow-up: whoever
+                    // pressed it is who to listen to, however quiet.
+                    if !follow_up {
+                        l.gate.open();
+                    }
                     return;
                 }
                 if self.vad.is_none() || self.stt.is_none() {
@@ -886,6 +929,8 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 let opened = match held {
                     Some(mic) => Ok(mic),
                     None => {
+                        // Maybe another mic, or the same one moved.
+                        self.user.forget();
                         let opened = Mic::open(&self.cfg.input_device);
                         self.mic_result(opened.as_ref().map(|_| ()));
                         opened
@@ -909,6 +954,10 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                             speech_start: None,
                             last_speech: 0,
                             onset: Onset::default(),
+                            gate: Gate::new(self.cfg.ignore_quieter_by, if follow_up { self.user } else { near::Voice::default() }),
+                            going_on: 0,
+                            pause: 0,
+                            told_quiet: false,
                             started: Instant::now(),
                         });
                         (self.emit)(if reused { AudioEvent::MicLive } else { AudioEvent::MicWaiting });
@@ -1040,13 +1089,22 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             let end = l.pcm.len() - l.pending.len();
             let p = vad.prob(&chunk).unwrap_or(0.0);
             let started = l.onset.step(p);
-            if p >= VAD_ON {
+            let theirs = l.gate.hears(near::power(&chunk), p >= VAD_ON, l.speech_start.is_some());
+            l.pause = if p >= VAD_ON { 0 } else { l.pause + 1 };
+            l.going_on = if l.pause >= SOFT_START_PAUSE || (l.going_on == 0 && l.pause > 0) { 0 } else { l.going_on + 1 };
+            if theirs {
                 if started && l.speech_start.is_none() {
-                    l.speech_start = Some(end.saturating_sub(ONSET_CHUNKS as usize * CHUNK));
+                    let since = l.going_on.clamp(ONSET_CHUNKS as usize, SOFT_START);
+                    l.speech_start = Some(end.saturating_sub(since * CHUNK));
                     (self.emit)(AudioEvent::SpeechStarted);
                 }
                 l.last_speech = end;
             }
+        }
+        if !l.told_quiet && l.speech_start.is_none() && l.gate.ignored().0 >= TOLD_QUIET {
+            l.told_quiet = true;
+            eprintln!("fsc: ignoring a voice {:.0} dB quieter than the user's", l.gate.ignored().1);
+            (self.emit)(AudioEvent::TooQuiet);
         }
 
         let rate = MIC_RATE as usize;
@@ -1069,10 +1127,22 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 limit.is_some_and(|d| l.live.is_some_and(|t| t.elapsed() > d))
             }
         };
-        if l.speech_start.is_none() && l.pcm.len() > 2 * PREROLL {
+        if done && l.follow_up && l.speech_start.is_some() && let Some(below) = l.gate.distant() {
+            eprintln!("fsc: ignored what a voice {below:.0} dB quieter than the user's said");
+            l.gate = Gate::new(self.cfg.ignore_quieter_by, self.user);
+            l.speech_start = None;
+            l.going_on = 0;
+            l.onset.reset();
+            // It's as good as silence: waiting for the user starts over.
+            l.live = Some(Instant::now());
+            (self.emit)(AudioEvent::TooQuiet);
+            return;
+        }
+        let keep = SOFT_START * CHUNK + PREROLL;
+        if l.speech_start.is_none() && l.pcm.len() > keep + PREROLL {
             // Waiting (possibly indefinitely) for speech: keep only recent audio.
             // Safe because no index into `pcm` is held until speech starts.
-            let drop = l.pcm.len() - PREROLL;
+            let drop = l.pcm.len() - keep;
             l.pcm.drain(..drop);
         }
 
@@ -1092,7 +1162,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     }
 
     fn finish(&mut self, l: Listening) {
-        let Listening { mic, mut pcm, speech_start, last_speech, .. } = l;
+        let Listening { mic, mut pcm, speech_start, last_speech, follow_up, gate, .. } = l;
         pcm.extend(mic.drain());
         if self.conversation || (self.cfg.hold_mic_while_speaking && speech_start.is_some()) {
             self.held = Some(Held::new(mic));
@@ -1120,6 +1190,16 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                     (b - a) as f32 / MIC_RATE as f32,
                     t0.elapsed().as_secs_f32()
                 );
+                if !text.trim().is_empty() {
+                    if let Some(db) = self.user.above(gate.said()).filter(|_| follow_up) {
+                        eprintln!("fsc: that was {:.0} dB {} than the user's voice so far", db.abs(), if db < 0.0 { "louder" } else { "quieter" });
+                    }
+                    if follow_up && gate.guarded() {
+                        self.user.follow(gate.said());
+                    } else {
+                        self.user.is(gate.said(), !self.conversation);
+                    }
+                }
                 (self.emit)(AudioEvent::Transcript(text));
             }
             Err(e) => {
@@ -1205,6 +1285,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             if self.watch_failed_at.is_some_and(|t| t.elapsed() < WATCH_RETRY) {
                 return;
             }
+            self.user.forget();
             let opened = Mic::open(&self.cfg.input_device);
             self.mic_result(opened.as_ref().map(|_| ()));
             match opened {
@@ -1237,7 +1318,8 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             return;
         }
         let (Some(vad), Some(stt)) = (self.vad.as_mut(), self.stt.as_ref()) else { return };
-        let hit = detect_wake(&mut w.det, &fresh, vad, stt, &self.cfg);
+        let hit = detect_wake(&mut w.det, &fresh, vad, stt, &self.cfg, self.cfg.ignore_quieter_by);
+        let (said, _) = w.det.said;
         let news = w.det.take_news();
         let spot_heard = news.dropped.then(|| (std::mem::take(&mut w.det.spot_heard), std::mem::take(&mut w.det.drop_heard)));
         if news.spotted && !self.own_voice() {
@@ -1260,6 +1342,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         }
         let Some(hit) = hit else { return };
         if self.wake_heard(hit) {
+            self.user.is(said, true);
             // Keep the mic for what comes next, like after any utterance.
             if let Some(w) = self.watching.take() {
                 self.held = Some(Held::new(w.mic));
@@ -1321,12 +1404,18 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         }
         // Talking over a reply: the UI stops it and takes the mic.
         let hit = match (wake, self.vad.as_mut(), self.stt.as_ref()) {
-            (true, Some(vad), Some(stt)) => detect_wake(&mut h.det, &fresh, vad, stt, &self.cfg),
+            // No margin: our own voice is in it, on speakers.
+            (true, Some(vad), Some(stt)) => detect_wake(&mut h.det, &fresh, vad, stt, &self.cfg, 0.0),
             _ => None,
         };
+        let (said, len) = h.det.said;
         if let Some(hit) = hit
             && self.wake_heard(hit)
         {
+            // Nor does it say how loud the user is, if that was.
+            if !self.speech_audible(Duration::from_secs_f32(len as f32 / MIC_RATE as f32 + 1.0)) {
+                self.user.is(said, !self.conversation);
+            }
             if let Some(h) = self.held.as_mut() {
                 h.since = Instant::now();
             }
@@ -1688,7 +1777,7 @@ mod tests {
             let mut hit = None;
             for c in audio.chunks(MIC_RATE as usize / 50) {
                 std::thread::sleep(Duration::from_millis(20));
-                if let Some(h) = detect_wake(&mut det, c, &mut vad, &stt, &cfg) {
+                if let Some(h) = detect_wake(&mut det, c, &mut vad, &stt, &cfg, cfg.ignore_quieter_by) {
                     hit = Some(h);
                     break;
                 }
@@ -1835,7 +1924,7 @@ mod tests {
             };
             for c in audio.chunks(MIC_RATE as usize / 50) {
                 std::thread::sleep(Duration::from_millis(20));
-                let hit = detect_wake(&mut det, c, vad, &stt, &cfg);
+                let hit = detect_wake(&mut det, c, vad, &stt, &cfg, cfg.ignore_quieter_by);
                 news(&mut det);
                 if hit.is_some() {
                     eprintln!("  {:.2}s wake", t.elapsed().as_secs_f32());
@@ -2091,7 +2180,7 @@ mod tests {
         let job = |det: &WakeDetector, done: bool, text: &str| {
             let (tx, rx) = mpsc::channel();
             tx.send(Heard { text: text.to_string(), ..Heard::default() }).unwrap();
-            Job { generation: det.generation, done, lead: wake::Lead::Fillers, heard: det.heard, len: EARLY_CHECK, rx }
+            Job { generation: det.generation, done, lead: wake::Lead::Fillers, heard: det.heard, len: EARLY_CHECK, level: Level::default(), rx }
         };
         let early = job(&det, false, "Fish sticks and custard");
         det.jobs.push_back(early);
@@ -2116,7 +2205,7 @@ mod tests {
         let job = |det: &WakeDetector, done: bool, heard: Heard| {
             let (tx, rx) = mpsc::channel();
             tx.send(heard).unwrap();
-            Job { generation: det.generation, done, lead: wake::Lead::Fillers, heard: det.heard, len: EARLY_CHECK, rx }
+            Job { generation: det.generation, done, lead: wake::Lead::Fillers, heard: det.heard, len: EARLY_CHECK, level: Level::default(), rx }
         };
         let early = job(&det, false, Heard { text: "Fishsticks And Custard.".into(), ..Heard::default() });
         det.jobs.push_back(early);
@@ -2143,7 +2232,7 @@ mod tests {
         let job = |det: &WakeDetector, done: bool, heard: Heard| {
             let (tx, rx) = mpsc::channel();
             tx.send(heard).unwrap();
-            Job { generation: det.generation, done, lead: det.lead, heard: det.heard, len: OVERLAP + RECHECK, rx }
+            Job { generation: det.generation, done, lead: det.lead, heard: det.heard, len: OVERLAP + RECHECK, level: Level::default(), rx }
         };
         let echo = "Hi, I'm Fishsticks And Custard.";
         for confirmed in [false, true] {

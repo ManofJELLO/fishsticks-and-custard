@@ -147,6 +147,8 @@ struct State {
     /// The agent side: Idle / Thinking / Working / Responding / Error.
     claude: Phase,
     listening: Option<Instant>,
+    /// What's being listened to has started: someone is talking.
+    speech_started: bool,
     transcribing: bool,
     /// The wake phrase was spotted in what's being said, before it's all
     /// been heard: shown as listening, then transcribing.
@@ -355,6 +357,7 @@ impl Controller {
             st: State {
                 claude: Phase::Idle,
                 listening: None,
+                speech_started: false,
                 transcribing: false,
                 spot: Spot::None,
                 spot_opened: false,
@@ -853,7 +856,13 @@ impl Controller {
                     self.flash_meta("SPEAK NOW");
                 }
             }
-            AudioEvent::SpeechStarted => {}
+            AudioEvent::SpeechStarted => self.st.speech_started = true,
+            // Or someone else is talking; the user can't tell which it took
+            // them for otherwise.
+            AudioEvent::TooQuiet => {
+                self.st.speech_started = false;
+                self.flash_meta_for("IGNORING A QUIET VOICE · SPEAK UP", Duration::from_secs(5));
+            }
             AudioEvent::Transcribing if self.st.spot == Spot::Closed => {}
             AudioEvent::Transcribing if self.st.spot == Spot::Hearing => {
                 self.st.spot = Spot::Finishing;
@@ -2103,6 +2112,16 @@ impl Controller {
             return;
         }
         if self.st.listening.is_some() {
+            // The talk key, with a follow-up waited for: from now on it
+            // counts however quietly it's said.
+            if !follow_up && self.st.follow_up {
+                self.audio.listen();
+                if !self.st.speech_started {
+                    // This press is a tap or a hold of its own.
+                    self.st.listening = Some(Instant::now());
+                    self.flash_meta("SPEAK NOW");
+                }
+            }
             return;
         }
         // Barge-in: talking over a reply stops it.
@@ -2112,6 +2131,7 @@ impl Controller {
         let start_conversation = self.cfg.voice.conversation && !self.st.conversation;
         let st = &mut self.st;
         st.listening = Some(Instant::now());
+        st.speech_started = false;
         st.transcribing = false;
         st.spot = Spot::None;
         st.spot_opened = false;
