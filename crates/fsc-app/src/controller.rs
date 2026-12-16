@@ -779,7 +779,7 @@ impl Controller {
                 } else if missing_models {
                     self.flash_meta("MODELS MISSING · FSC FETCH-MODELS");
                 } else if cpu_fallback {
-                    self.flash_meta_for("NO GPU · USING A SMALLER SPEECH MODEL", Duration::from_secs(10));
+                    self.flash_meta_for("NO FAST GPU · USING A SMALLER SPEECH MODEL", Duration::from_secs(10));
                 }
             }
             AudioEvent::Voice { voice, ok } => {

@@ -3,7 +3,7 @@ post_install() {
 ==> Fishsticks & Custard installed. To finish setting up (as your user):
     1. Install and sign in to an agent: the Claude Code CLI (`claude`) by default,
        or Codex, Antigravity or OpenCode (see "Choosing an agent" in the README).
-    2. Download the speech models (~900 MB, with a voice for your desktop's
+    2. Download the speech models (~1 GB, with a voice for your desktop's
        language):                                 fsc fetch-models
        and check them:                            fscd --self-test
     3. Bind the keys (Alt+A to type, Alt+Shift+A to talk, Alt+S to show it

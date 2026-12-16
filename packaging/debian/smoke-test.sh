@@ -78,6 +78,12 @@ cat "$logs/fscd.out"
 log="${XDG_STATE_HOME:-$HOME/.local/state}/fsc/fscd.log"
 echo "--- $log"
 cat "$log" 2>/dev/null || { echo "(no log)"; status=1; }
+# No GPU here, so whisper is on the CPU: with the package's code for this
+# processor (every runner has AVX2), or it's about five times slower.
+if [ "$(uname -m)" = x86_64 ] && ! grep -q "its CPU code uses .*AVX2" "$logs/fscd.out" "$log" 2>/dev/null; then
+    echo "whisper isn't using the CPU code for this processor" >&2
+    status=1
+fi
 # A QML module the package should have pulled in, missing.
 if grep -h "module .* is not installed" "$logs/fscd.out" "$log" 2>/dev/null; then
     echo "a QML module is missing from the package's dependencies" >&2

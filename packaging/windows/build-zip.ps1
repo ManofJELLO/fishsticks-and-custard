@@ -22,6 +22,23 @@ if (Test-Path $app) { Remove-Item -Recurse -Force $app }
 New-Item -ItemType Directory -Force $app | Out-Null
 Copy-Item "$release\fscd.exe", "$release\fsc.exe" $app
 
+# whisper's CPU code for several kinds of processor, beside fscd, which picks
+# one (crates/fsc-audio/src/cpu.rs). From whisper.cpp as the crate has it.
+$meta = cargo metadata --locked --format-version 1 --manifest-path "$root\Cargo.toml" | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0) { throw "cargo metadata failed" }
+$crate = $meta.packages | Where-Object { $_.name -eq "whisper-rs-sys" } | Select-Object -First 1
+if (-not $crate) { throw "no whisper-rs-sys in cargo metadata" }
+$whisper = (Join-Path (Split-Path $crate.manifest_path) "whisper.cpp") -replace '\\', '/'
+$cpu = "$target\cpu-code"
+cmake -G Ninja -S "$root\packaging\cpu-code" -B $cpu "-DWHISPER=$whisper" -DCMAKE_BUILD_TYPE=Release
+if ($LASTEXITCODE -ne 0) { throw "cmake (CPU code) failed" }
+cmake --build $cpu
+if ($LASTEXITCODE -ne 0) { throw "building the CPU code failed" }
+Copy-Item "$cpu\out\*.dll" $app
+foreach ($lib in "base", "cpu-sse42", "cpu-sandybridge", "cpu-haswell", "cpu-alderlake") {
+    if (-not (Test-Path "$app\ggml-$lib.dll")) { throw "no ggml-$lib.dll in the CPU code" }
+}
+
 # espeak-ng's phoneme data, from its own Windows installer: the same 1.52 as
 # the espeak-ng built into fscd (espeak-rs-sys). fscd looks for it beside
 # itself (fsc_audio::prepare_env).
@@ -112,6 +129,12 @@ if (-not (Test-Path "$env:LOCALAPPDATA\fsc\state\fscd.log")) { throw "fscd wrote
 if ($stuck) { throw "fscd was still running 20 s after fsc quit" }
 if (Select-String -Quiet -SimpleMatch "ending it now" "$env:LOCALAPPDATA\fsc\state\fscd.log") {
     throw "fscd only stopped because its quit watchdog ended it"
+}
+
+# The runner has no GPU, so whisper is on the CPU: with its code for this
+# processor (they all have AVX2), or it's about five times slower.
+if (-not (Select-String -Quiet "its CPU code uses .*AVX2" "$env:LOCALAPPDATA\fsc\state\fscd.log")) {
+    throw "whisper isn't using the CPU code for this processor"
 }
 
 $zip = "$Out\FishsticksAndCustard-$Version-windows-x64.zip"

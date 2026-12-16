@@ -207,7 +207,15 @@ rustPlatform.buildRustPackage {
   '';
   disallowedReferences = [ qtEnv ];
 
+  # whisper's CPU code for several kinds of processor; fscd picks one.
+  postBuild = ''
+    bash packaging/cpu-code/build.sh cpu-code
+  '';
+
   postInstall = ''
+    for lib in cpu-code/*.so; do
+      [ ! -e "$lib" ] || install -Dm755 "$lib" -t $out/lib/fishsticks-and-custard/
+    done
     install -Dm644 packaging/config.example.toml -t $out/share/fishsticks-and-custard/
     install -Dm644 packaging/hyprland/fsc.lua -t $out/share/fishsticks-and-custard/hyprland/
     install -Dm644 packaging/desktop/dev.fsc.FishsticksAndCustard.desktop -t $out/share/applications/

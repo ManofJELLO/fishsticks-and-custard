@@ -2,8 +2,9 @@
 //! NVIDIA alike), else on the CPU.
 
 use anyhow::{Context, Result, anyhow};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use fsc_core::models::SpeechModels;
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState};
 
@@ -12,17 +13,36 @@ use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextPar
 /// (on the GPU they would anyway). The wake phrase may have a small model of
 /// its own (`voice.wake_model`), so it's heard fast.
 pub struct Stt {
-    _ctx: WhisperContext,
-    state: Mutex<WhisperState>,
-    wake: Option<(WhisperContext, Mutex<WhisperState>)>,
+    main: Model,
+    wake: Option<Model>,
     /// "en", "de", ... or "auto".
     language: Mutex<String>,
     wake_phrase: Mutex<String>,
-    /// Whisper runs on the CPU, so it uses more threads.
-    on_cpu: bool,
-    /// The smaller model loaded because it's on the CPU (its file name).
+    /// The smaller model loaded because there's no GPU that's fast enough
+    /// (its file name).
     pub cpu_fallback: Option<String>,
+    /// The CPU is slow enough for `voice.slow_cpu_model`, and it isn't
+    /// downloaded: where it goes.
+    pub wants: Option<PathBuf>,
 }
+
+/// A whisper model, ready to run.
+struct Model {
+    _ctx: WhisperContext,
+    state: Mutex<WhisperState>,
+    on_cpu: bool,
+    /// It can skip most of the silence whisper pads each clip with
+    /// (`window`): the least to go through for a brief clip.
+    short_window: Option<usize>,
+}
+
+/// Longest a model may take over a moment of silence before a faster one is
+/// used: the wake phrase's small model on the GPU (the main one takes about
+/// five times as long), the main model there, and the CPU's. A laptop's
+/// built-in graphics can be slower than its processor.
+const SLOW_SMALL_ON_GPU: Duration = Duration::from_millis(600);
+const SLOW_ON_GPU: Duration = Duration::from_millis(3000);
+const SLOW_ON_CPU: Duration = Duration::from_millis(2000);
 
 /// The language the wake phrase is said in: English for the usual one,
 /// else the language spoken (a phrase of your own is in your language).
@@ -101,89 +121,155 @@ fn gpus() -> Vec<String> {
     gpus
 }
 
-/// Where whisper.cpp runs: the first GPU it lists (its default device), for
-/// the log, since "it's slow" is usually "it's on the CPU".
-fn device(gpu: bool) -> String {
-    if !gpu {
-        return "the CPU (voice.gpu is off)".into();
+/// The GPU whisper.cpp runs on: the first it lists (its default device).
+fn gpu_name() -> String {
+    match gpus().split_first() {
+        None => "no GPU".into(),
+        Some((first, [])) => first.clone(),
+        Some((first, rest)) => format!("{first} (also found: {})", rest.join(", ")),
     }
-    let gpus = gpus();
-    if GPU_FAILED.load(std::sync::atomic::Ordering::Relaxed) {
-        let name = gpus.first().map_or("the GPU", String::as_str);
-        return format!("the CPU: {name} didn't start (whisper's error is above)");
+}
+
+fn file_name(p: &Path) -> String {
+    p.file_name().unwrap_or_default().to_string_lossy().into_owned()
+}
+
+fn gpu_failed() -> bool {
+    GPU_FAILED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The usual models on the GPU. `Err` says why the CPU should do it: the GPU
+/// didn't start or, when there are smaller models to turn to, is too slow or
+/// can't hold them.
+fn load_on_gpu(m: &SpeechModels) -> Result<std::result::Result<(Model, Option<Model>), String>> {
+    let didnt_start = || Ok(Err(format!("{} didn't start (whisper's error is above)", gpu_name())));
+    let too_slow = |t: Duration| Ok(Err(format!("{} is too slow for it ({:.1}s)", gpu_name(), t.as_secs_f32())));
+    let has_smaller = m.cpu.as_ref().is_some_and(|(p, _)| p.exists());
+    // The small one first: if that's slow, the big one needn't be tried,
+    // which could take half a minute.
+    let wake = m.wake.as_deref().and_then(|p| match Model::load(p, true) {
+        Ok(w) => Some(w),
+        Err(e) => {
+            eprintln!("fsc: wake phrase model unavailable ({e:#}); the main model listens for it");
+            None
+        }
+    });
+    if gpu_failed() {
+        return didnt_start();
     }
-    match gpus.split_first() {
-        None => "the CPU: no Vulkan GPU found (is your graphics driver's Vulkan package installed?)".into(),
-        Some((first, [])) => format!("the GPU: {first}"),
-        Some((first, rest)) => format!("the GPU: {first} (also found: {})", rest.join(", ")),
+    if let Some(w) = &wake {
+        let t = w.time(SLOW_SMALL_ON_GPU);
+        if has_smaller && t > SLOW_SMALL_ON_GPU {
+            return too_slow(t);
+        }
     }
+    let main = match Model::load(&m.main, true) {
+        Ok(main) => main,
+        Err(e) if has_smaller => return Ok(Err(format!("{e:#} (on {})", gpu_name()))),
+        Err(e) => return Err(e),
+    };
+    if gpu_failed() {
+        return didnt_start();
+    }
+    let t = main.time(SLOW_ON_GPU);
+    if has_smaller && t > SLOW_ON_GPU {
+        return too_slow(t);
+    }
+    Ok(Ok((main, wake)))
+}
+
+/// The CPU's models: the smaller pair if it's downloaded, or the slow PC's
+/// one if that's still slow. The paths are the main one's, and the slow PC's
+/// if it's called for but isn't there (`Stt::wants`).
+fn load_on_cpu(m: &SpeechModels) -> Result<(Model, Option<Model>, PathBuf, Option<PathBuf>)> {
+    let small = m.cpu.as_ref().filter(|(p, _)| p.exists()).and_then(|(p, wake)| match Model::load(p, false) {
+        Ok(model) => Some((model, p.clone(), wake.as_deref())),
+        Err(e) => {
+            eprintln!("fsc: voice.cpu_model {} didn't load ({e:#}); using {} instead", p.display(), m.main.display());
+            None
+        }
+    });
+    let (mut main, path, wake) = match small {
+        Some(s) => s,
+        None => (Model::load(&m.main, false)?, m.main.clone(), m.wake.as_deref()),
+    };
+    let t = main.time(SLOW_ON_CPU);
+    main.fit(t);
+    if t > SLOW_ON_CPU
+        && let Some(p) = m.slow.as_ref().filter(|p| p.exists())
+    {
+        match Model::load(p, false) {
+            Ok(mut smaller) => {
+                let smaller_t = smaller.time(Duration::MAX / 4);
+                smaller.fit(smaller_t);
+                eprintln!(
+                    "fsc: {} takes {:.1}s here even for a word; using {} instead ({:.1}s; voice.slow_cpu_model)",
+                    file_name(&path),
+                    t.as_secs_f32(),
+                    file_name(p),
+                    smaller_t.as_secs_f32()
+                );
+                return Ok((smaller, None, p.clone(), None));
+            }
+            Err(e) => eprintln!("fsc: voice.slow_cpu_model {} didn't load: {e:#}", p.display()),
+        }
+    }
+    let wake = wake.and_then(|p| match Model::load(p, false) {
+        Ok(mut w) => {
+            w.fit(w.time(Duration::MAX / 4));
+            Some(w)
+        }
+        Err(e) => {
+            eprintln!("fsc: wake phrase model unavailable ({e:#}); the main model listens for it");
+            None
+        }
+    });
+    let wants = m.slow.clone().filter(|p| t > SLOW_ON_CPU && !p.exists());
+    Ok((main, wake, path, wants))
 }
 
 impl Stt {
     /// `m.wake`: the wake phrase's own model, if it has one. If that one
-    /// can't be loaded, the main model listens for the phrase too. On the
-    /// CPU, `m.cpu`'s smaller pair is used instead, if it's downloaded.
+    /// can't be loaded, the main model listens for the phrase too. Without a
+    /// GPU, or with one that's too slow, `m.cpu`'s smaller pair is used
+    /// instead, or `m.slow` on a slow CPU, if they're downloaded. The models
+    /// come warmed up (the first run compiles the GPU's shaders).
     pub fn load(m: &SpeechModels, language: &str, gpu: bool, wake_phrase: &str) -> Result<Self> {
         // SAFETY: `whisper_log` is a plain function that never unwinds.
         unsafe { whisper_rs::whisper_rs_sys::whisper_log_set(Some(whisper_log), std::ptr::null_mut()) };
         GPU_FAILED.store(false, std::sync::atomic::Ordering::Relaxed);
-        let cpu_pair = m.cpu.as_ref().filter(|(p, _)| p.exists());
-        // No GPU to run on: go straight to the CPU's models.
-        let mut on_cpu = !gpu || gpus().is_empty();
-        // The CPU's smaller model, or (when it won't load) the usual one:
-        // slow, but heard.
-        let on_the_cpu = |p: &Path| match load_model(p, false) {
-            Ok(loaded) => Some(loaded),
-            Err(e) => {
-                eprintln!("fsc: voice.cpu_model {} didn't load ({e:#}); using {} instead", p.display(), m.main.display());
-                None
+        crate::cpu::use_best();
+        let on_gpu = if !gpu {
+            Err("voice.gpu is off".to_string())
+        } else if gpus().is_empty() {
+            Err("no Vulkan GPU found (is your graphics driver's Vulkan package installed?)".into())
+        } else {
+            load_on_gpu(m)?
+        };
+        let (main, wake, cpu_fallback, wants) = match on_gpu {
+            Ok((main, wake)) => {
+                eprintln!("fsc: speech recognition runs on the GPU: {}", gpu_name());
+                (main, wake, None, None)
+            }
+            Err(why) => {
+                eprintln!("fsc: speech recognition runs on the CPU: {why}");
+                eprintln!("fsc: its CPU code uses {}, with {} threads", crate::cpu::features(), crate::cpu::threads());
+                let (main, wake, path, wants) = load_on_cpu(m)?;
+                if path != m.main {
+                    eprintln!("fsc: speech is heard by the smaller {} (voice.cpu_model; \"\" keeps {})", file_name(&path), file_name(&m.main));
+                } else if m.cpu.is_some() {
+                    eprintln!("fsc: {} is slow there; `fsc fetch-models` gets the smaller voice.cpu_model", file_name(&path));
+                }
+                (main, wake, (path != m.main).then(|| file_name(&path)), wants)
             }
         };
-        let (mut path, mut wake) = (m.main.as_path(), m.wake.as_deref());
-        let small = match cpu_pair {
-            Some((p, w)) if on_cpu => on_the_cpu(p).map(|loaded| (loaded, p.as_path(), w.as_deref())),
-            _ => None,
-        };
-        let (mut ctx, mut state) = match small {
-            Some((loaded, p, w)) => {
-                (path, wake) = (p, w);
-                loaded
-            }
-            None => load_model(path, gpu && !on_cpu)?,
-        };
-        // A GPU that was there but didn't start: the CPU after all.
-        if GPU_FAILED.load(std::sync::atomic::Ordering::Relaxed) && !on_cpu {
-            on_cpu = true;
-            if let Some((p, w)) = cpu_pair
-                && let Some(loaded) = on_the_cpu(p)
-            {
-                (ctx, state) = loaded;
-                (path, wake) = (p.as_path(), w.as_deref());
-            }
-        }
-        eprintln!("fsc: speech recognition runs on {}", device(gpu));
-        let name = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let cpu_fallback = (path != m.main).then(|| name(path));
-        if let Some(f) = &cpu_fallback {
-            eprintln!("fsc: on the CPU, speech is heard by the smaller {f} (voice.cpu_model; \"\" keeps {})", name(&m.main));
-        } else if on_cpu && m.cpu.is_some() && cpu_pair.is_none() {
-            eprintln!("fsc: on the CPU, {} is slow; `fsc fetch-models` gets the smaller voice.cpu_model", name(&m.main));
-        }
-        let wake = wake.and_then(|p| match load_model(p, gpu && !on_cpu) {
-            Ok((c, s)) => Some((c, Mutex::new(s))),
-            Err(e) => {
-                eprintln!("fsc: wake phrase model unavailable ({e:#}); the main model listens for it");
-                None
-            }
-        });
         Ok(Self {
-            _ctx: ctx,
-            state: Mutex::new(state),
+            main,
             wake,
             language: Mutex::new(language.to_string()),
             wake_phrase: Mutex::new(wake_phrase.to_string()),
-            on_cpu,
             cpu_fallback,
+            wants,
         })
     }
 
@@ -216,7 +302,7 @@ impl Stt {
     /// What was said, in the language spoken. `pcm`: mono f32 at 16 kHz.
     pub fn transcribe(&self, pcm: &[f32]) -> Result<String> {
         let (language, phrase) = self.languages();
-        self.run(&self.state, pcm, &language, &prompt_for(&language, &phrase))
+        self.main.run(pcm, &language, &prompt_for(&language, &phrase))
     }
 
     /// What was said, heard in the wake phrase's language (by the wake
@@ -224,8 +310,7 @@ impl Stt {
     pub fn transcribe_wake(&self, pcm: &[f32]) -> Result<String> {
         let (language, phrase) = self.languages();
         let language = wake_language(&phrase, &language);
-        let state = self.wake.as_ref().map_or(&self.state, |(_, s)| s);
-        self.run(state, pcm, &language, &prompt_for(&language, &phrase))
+        self.wake.as_ref().unwrap_or(&self.main).run(pcm, &language, &prompt_for(&language, &phrase))
     }
 
     /// `transcribe_wake` with another prompt: for the false-wake probe.
@@ -233,15 +318,21 @@ impl Stt {
     pub(crate) fn transcribe_wake_prompted(&self, pcm: &[f32], prompt: &str) -> Result<String> {
         let (language, phrase) = self.languages();
         let language = wake_language(&phrase, &language);
-        let state = self.wake.as_ref().map_or(&self.state, |(_, s)| s);
-        self.run(state, pcm, &language, prompt)
+        self.wake.as_ref().unwrap_or(&self.main).run(pcm, &language, prompt)
+    }
+
+    /// Go through whisper's whole window (`None`), or only what the speech
+    /// needs, with at least this much for a brief clip.
+    #[cfg(test)]
+    pub(crate) fn set_short_window(&mut self, brief: Option<usize>) {
+        self.main.short_window = brief;
     }
 
     /// `transcribe` with no prompt: to check that an early spot of the wake
     /// phrase wasn't the prompt (which has it) echoed back.
     pub fn transcribe_unprompted(&self, pcm: &[f32]) -> Result<String> {
         let (language, _) = self.languages();
-        self.run(&self.state, pcm, &language, "")
+        self.main.run(pcm, &language, "")
     }
 
     /// The wake phrase has a (smaller) model of its own: what's said after
@@ -249,13 +340,62 @@ impl Stt {
     pub fn separate_wake(&self) -> bool {
         self.wake.is_some()
     }
+}
 
-    fn run(&self, state: &Mutex<WhisperState>, pcm: &[f32], language: &str, prompt: &str) -> Result<String> {
+impl Model {
+    fn load(path: &Path, gpu: bool) -> Result<Self> {
+        let mut params = WhisperContextParameters::default();
+        params.use_gpu(gpu).flash_attn(gpu);
+        let ctx = WhisperContext::new_with_params(path, params)
+            .map_err(|e| anyhow!("{e}"))
+            .with_context(|| format!("loading {}", path.display()))?;
+        let state = ctx.create_state().map_err(|e| anyhow!("{e}"))?;
+        // On the GPU it's fast enough as it is.
+        let short_window = (!gpu && fsc_core::models::is_small(path)).then_some(LEAST_WINDOW);
+        Ok(Self { _ctx: ctx, state: Mutex::new(state), on_cpu: !gpu, short_window })
+    }
+
+    /// How long it takes over a second of silence, after a first run to warm
+    /// up. Over `limit`, the best of a few: the PC may be busy, as it is
+    /// when you've just signed in.
+    fn time(&self, limit: Duration) -> Duration {
+        let once = || {
+            let t = Instant::now();
+            match self.run(&[0.0; 16_000], "en", "") {
+                Ok(_) => t.elapsed(),
+                Err(e) => {
+                    eprintln!("fsc: whisper's first run failed: {e:#}");
+                    // Not quick: no use at all.
+                    Duration::from_secs(999)
+                }
+            }
+        };
+        let first = once();
+        // On the CPU there's nothing to warm up; and when it's nowhere near,
+        // another go would only hold up the start.
+        if self.on_cpu && (first <= limit || first > limit * 2) {
+            return first;
+        }
+        let mut best = once();
+        if best > limit {
+            best = best.min(once());
+        }
+        if self.on_cpu { best.min(first) } else { best }
+    }
+
+    /// Use as much of the window for brief clips as there's time for, `t`
+    /// being what `time` said.
+    fn fit(&mut self, t: Duration) {
+        if let Some(brief) = &mut self.short_window {
+            *brief = brief_window(t);
+        }
+    }
+
+    fn run(&self, pcm: &[f32], language: &str, prompt: &str) -> Result<String> {
         let mut p = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
         p.set_language((language != "auto" && !language.is_empty()).then_some(language));
-        // On the CPU, more cores help a lot (up to about 8).
-        let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
-        p.set_n_threads(if self.on_cpu { cores.clamp(4, 8) as i32 } else { 4 });
+        let threads = crate::cpu::threads();
+        p.set_n_threads(if self.on_cpu { threads } else { threads.min(4) });
         p.set_no_timestamps(true);
         p.set_no_context(true);
         p.set_suppress_blank(true);
@@ -274,7 +414,10 @@ impl Stt {
         if audio.len() < 16_000 + 1_600 {
             audio.resize(16_000 + 1_600, 0.0);
         }
-        let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(brief) = self.short_window {
+            p.set_audio_ctx(window(audio.len(), brief));
+        }
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         state.full(p, &audio).map_err(|e| anyhow!("{e}"))?;
 
         let mut text = String::new();
@@ -287,14 +430,36 @@ impl Stt {
     }
 }
 
-fn load_model(path: &Path, gpu: bool) -> Result<(WhisperContext, WhisperState)> {
-    let mut params = WhisperContextParameters::default();
-    params.use_gpu(gpu).flash_attn(gpu);
-    let ctx = WhisperContext::new_with_params(path, params)
-        .map_err(|e| anyhow!("{e}"))
-        .with_context(|| format!("loading {}", path.display()))?;
-    let state = ctx.create_state().map_err(|e| anyhow!("{e}"))?;
-    Ok((ctx, state))
+/// The whole of whisper's window, 30 seconds, in its own steps of 20 ms.
+const WHOLE_WINDOW: usize = 1500;
+
+/// The least of it a model goes through.
+pub(crate) const LEAST_WINDOW: usize = 512;
+
+/// Clips shorter than this are "brief": a yes or no, or the wake phrase.
+const BRIEF: usize = 16_000 * 5 / 2;
+
+/// How much of its window whisper needs for `samples` of audio (0: all of
+/// it). It fills the rest with silence, which takes as long to go through as
+/// speech, so most of the work on a question is for nothing. Some silence is
+/// kept: whisper was taught with it, and large models say things twice
+/// without, so only small ones do this. Sentences are heard as well this way,
+/// but single words a little worse (`short_window_hears_as_well`), so brief
+/// clips get more: `brief`, whatever this PC has time for.
+fn window(samples: usize, brief: usize) -> i32 {
+    let least = if samples < BRIEF { brief } else { LEAST_WINDOW };
+    let steps = (samples.div_ceil(320) + 128).next_multiple_of(64).max(least);
+    if steps < WHOLE_WINDOW { steps as i32 } else { 0 }
+}
+
+/// The most of its window a model has time for on a brief clip, when
+/// `LEAST_WINDOW` of it takes `t`: about a second's worth. (How much longer
+/// each takes is as measured on a few cores.)
+fn brief_window(t: Duration) -> usize {
+    [(WHOLE_WINDOW, 3.7), (1024, 2.2), (768, 1.5)]
+        .into_iter()
+        .find(|&(_, times)| t.mul_f32(times) <= Duration::from_millis(1100))
+        .map_or(LEAST_WINDOW, |(steps, _)| steps)
 }
 
 /// Whole lines whisper invents on short or quiet clips, learned from video
@@ -435,6 +600,18 @@ mod tests {
         assert_eq!(heard("Update Arch Linux and Hyprland."), "Update Arch Linux and Hyprland.");
         // No prompt (another language): nothing to drop.
         assert_eq!(super::drop_prompt("Talking to my desktop assistant.", ""), "Talking to my desktop assistant.");
+    }
+
+    #[test]
+    fn the_window_fits_the_speech() {
+        // A word, five seconds, twenty, and too long to shorten.
+        let least = super::LEAST_WINDOW;
+        assert_eq!([1, 5, 20, 30].map(|secs| super::window(secs * 16_000, least)), [512, 512, 1152, 0]);
+        // Only the word gets more, when there's time.
+        assert_eq!([1, 5].map(|secs| super::window(secs * 16_000, 1024)), [1024, 512]);
+        assert_eq!(super::window(16_000, super::WHOLE_WINDOW), 0);
+        let brief = |ms| super::brief_window(std::time::Duration::from_millis(ms));
+        assert_eq!([150, 400, 700, 1500].map(brief), [1500, 1024, 768, 512]);
     }
 
     #[test]

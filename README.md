@@ -59,12 +59,15 @@ a small popup and, if you spoke, reads the reply aloud.
 - **An account with one of the agents** (see [Choosing an agent](#choosing-an-agent)).
   Claude Code is the default. OpenCode needs no account at all.
 - **For voice:** a microphone, and speakers or headphones. Typing works without either.
-- **About 900 MB of disk** for the speech models.
+- **About 1 GB of disk** for the speech models.
 - **On Linux, a graphics card with Vulkan drivers** makes speech recognition fast: AMD
   (`vulkan-radeon`), Intel (`vulkan-intel`) or NVIDIA (`nvidia-utils`, or `vulkan-nouveau`
   with the open driver). On Debian and Ubuntu, AMD and Intel's come in
-  `mesa-vulkan-drivers`, and NVIDIA's driver packages include theirs. Without one it runs on the CPU with a smaller, less accurate
-  model (`cpu_model`), about two seconds per question. The log says which it's using.
+  `mesa-vulkan-drivers`, and NVIDIA's driver packages include theirs.
+- **Without a fast graphics card** speech is heard on the CPU, by a smaller and less
+  accurate model (`cpu_model`). The app times this as it starts: if the graphics built
+  into a laptop are too slow it uses the CPU too, and on a slow CPU it goes down to a
+  smaller model again (`slow_cpu_model`). `fsc log` says what it chose, and why.
 
 ## Install
 
@@ -80,7 +83,7 @@ a small popup and, if you spoke, reads the reply aloud.
    [Claude Code](https://claude.com/claude-code) CLI and run `claude` once to sign in. For
    the others, see [Choosing an agent](#choosing-an-agent).
 
-3. **Download the speech models** (about 900 MB), then check them:
+3. **Download the speech models** (about 1 GB), then check them:
 
    ```sh
    fsc fetch-models
@@ -117,7 +120,7 @@ checked to draw its popup. Showing it your screen (Alt+S) is Linux-only for now.
 3. **Choose what else it sets up.** It installs for you only, without an administrator
    prompt, and adds itself to the Start menu. It can also:
    - start the assistant when you sign in, and add a desktop icon
-   - download the speech models (about 900 MB)
+   - download the speech models (about 1 GB)
    - make the `claude` command work in terminals, if Claude is installed but isn't on
      your PATH
    - make the `fsc` command work in terminals
@@ -183,7 +186,7 @@ updates**.
    [Claude Code](https://claude.com/claude-code) CLI and run `claude` once to sign in. For
    the others, see [Choosing an agent](#choosing-an-agent).
 
-5. **Download the speech models** (about 900 MB, including a voice for your desktop's
+5. **Download the speech models** (about 1 GB, including a voice for your desktop's
    language), then check them:
 
    ```sh
@@ -696,7 +699,8 @@ Some settings you might want to change:
 | `[voice] conversation` | Set it to `false` to stop listening again after each spoken reply. |
 | `[voice] hang_up_after_secs` | Seconds of silence before a voice conversation hangs up. |
 | `[voice] speech_rate` | How fast it talks. |
-| `[voice] cpu_model` | The smaller speech model used when there's no GPU to run on: `"small-q8_0"` (default), or `""` to keep `whisper_model` (slow on the CPU, but more accurate). |
+| `[voice] cpu_model` | The smaller speech model used when there's no GPU to run on, or it's a slow one: `"small-q8_0"` (default), or `""` to keep `whisper_model` (slow on the CPU, but more accurate). |
+| `[voice] slow_cpu_model` | The smaller one again for a CPU that's slow with `cpu_model`: `"base-q8_0"` (default), or `""` to keep `cpu_model`. It mishears more. |
 | `[voice] wake_model` | The speech model that listens for the wake phrase: `"small-q8_0"` (default) is fast. `""` uses the full model for it too, slower to notice the phrase. It's only used when it's smaller than `whisper_model`. |
 | `[agent] session_idle_minutes` | Minutes without a message before a new conversation starts. |
 | `[context] window` | Send the window you were in (app and title) and the text you'd selected with each question. Off by default. |

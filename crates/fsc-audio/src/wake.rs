@@ -77,7 +77,8 @@ pub fn spelling(phrase: &str) -> String {
 }
 
 /// Character edits allowed when matching `target` (spaces removed). A
-/// short name gets one, or "travis" would wake "jarvis". A Chinese
+/// short name gets one, or "travis" would wake "jarvis"; a long phrase is
+/// hard to mistake, so it gets one in four letters. A Chinese
 /// character or Korean syllable is a whole syllable, so one wrong is a
 /// different word: none for up to three, then one per four.
 fn max_edits(target: &str) -> usize {
@@ -86,7 +87,11 @@ fn max_edits(target: &str) -> usize {
         return dense / 4;
     }
     let len = target.chars().count();
-    if len < 8 { 1 } else { (len / 5).max(2) }
+    match len {
+        ..8 => 1,
+        8..16 => (len / 5).max(2),
+        _ => len / 4,
+    }
 }
 
 /// Korean calls a name with "-야" or "-아" on the end ("자비스야"): the
@@ -201,6 +206,13 @@ fn match_after(text: &str, phrase: &str, lead: Lead, language: &str) -> Option<S
                 break;
             }
         }
+        // Whichever is closer: "custardopen" is the phrase and "open", not a
+        // long way of spelling "custard".
+        if let Some((d, rest)) = run_into_next(&words[start..], &original, &target, target_words)
+            && best.is_none_or(|(bd, _)| d < bd)
+        {
+            return Some(rest);
+        }
         if let Some((_, end)) = best {
             // The phrase can end inside an original word ("custard...what"
             // normalizes to two words). Keep only that word's unmatched part,
@@ -219,6 +231,43 @@ fn match_after(text: &str, phrase: &str, lead: Lead, language: &str) -> Option<S
     None
 }
 
+/// The phrase run into the word after it: "Fishsticks and Custodopin my
+/// email" for "..., open my email", as the smallest models hear it. Only for
+/// a long phrase, and closer to it than usual. Returns the edits it took,
+/// and what follows.
+fn run_into_next(words: &[(String, usize)], original: &[&str], target: &str, target_words: usize) -> Option<(usize, String)> {
+    let len = target.chars().count();
+    if len < 16 {
+        return None;
+    }
+    let mut joined = String::new();
+    for (w, orig) in words.iter().take(target_words + 2) {
+        let word: Vec<char> = w.chars().collect();
+        // Where in this word the phrase ends best, with a word's start left over.
+        let cut = (3..word.len().saturating_sub(2))
+            .map(|n| {
+                let head: String = word[..n].iter().collect();
+                (levenshtein(&format!("{joined}{}", sound(&head)), target), n)
+            })
+            .min_by_key(|&(d, n)| (d, std::cmp::Reverse(n)));
+        if let Some((d, n)) = cut
+            && d <= len / 8
+        {
+            let mut rest: String = word[n..].iter().collect();
+            for w in &original[orig + 1..] {
+                rest.push(' ');
+                rest.push_str(w);
+            }
+            return Some((d, rest));
+        }
+        joined.push_str(&sound(w));
+        if joined.chars().count() > len {
+            break;
+        }
+    }
+    None
+}
+
 fn normalize(s: &str) -> String {
     fsc_core::lang::spaced(&fsc_core::lang::simplified(&s.to_lowercase()))
         .replace('&', " and ")
@@ -228,9 +277,12 @@ fn normalize(s: &str) -> String {
 }
 
 /// Spellings that sound alike made alike, so whisper's guesses at a made-up
-/// word ("Fistix", "Fischsticks") are judged by how they sound.
+/// word ("Fistix", "Fischsticks", "Fistics") are judged by how they sound.
 fn sound(s: &str) -> String {
-    s.replace("sch", "sh").replace("ck", "k").replace("ph", "f").replace('x', "ks").replace('ß', "ss")
+    let s = s.replace("sch", "sh").replace("ck", "k").replace("ph", "f").replace('x', "ks").replace('ß', "ss");
+    // A hard c is a k: not in "ch", nor before e, i or y.
+    let next = s.chars().skip(1).map(Some).chain([None]);
+    s.chars().zip(next).map(|(c, next)| if c == 'c' && !matches!(next, Some('h' | 'e' | 'i' | 'y')) { 'k' } else { c }).collect()
 }
 
 fn levenshtein(a: &str, b: &str) -> usize {
@@ -377,6 +429,7 @@ mod tests {
     #[test]
     fn short_names_allow_one_edit() {
         let p = "jarvis";
+        assert_eq!(match_wake("Jarvisopen the door", p), None);
         assert_eq!(match_wake("Jarvis, lights on", p).as_deref(), Some("lights on"));
         assert_eq!(match_wake("Jarvus, lights on", p).as_deref(), Some("lights on"));
         assert_eq!(match_wake("Travis is here", p), None);
@@ -403,6 +456,17 @@ mod tests {
         assert_eq!(match_wake("Fistix and Custard. Wie spät ist es?", p).as_deref(), Some("Wie spät ist es?"));
         assert!(match_wake("we had fish sticks and custard for tea", p).is_none());
         assert!(could_start("Hey, Fistix and", p));
+        // What the small models make of it on a PC without a fast GPU.
+        for heard in ["Fistics And Custard, what time is it?", "Fistics and Custod what time is it?"] {
+            assert_eq!(match_wake(heard, p).as_deref(), Some("what time is it?"), "{heard:?}");
+        }
+        // Run into the next word.
+        assert_eq!(match_wake("Hey Fishsticks and Custodopin my email.", p).as_deref(), Some("opin my email."));
+        assert_eq!(match_wake("Fishsticks and custardopen my email.", p).as_deref(), Some("open my email."));
+        assert!(match_wake("We like fishsticks and custardopen my email.", p).is_none());
+        for other in ["Fish sticks with mustard", "Fish and chips and custard", "Physics and customers", "This stinks and it's hard"] {
+            assert!(match_wake(other, p).is_none(), "{other:?}");
+        }
         assert!(match_wake("Of fishsticks and custard, what's on?", p).is_none());
     }
 

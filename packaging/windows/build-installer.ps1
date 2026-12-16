@@ -51,7 +51,7 @@ function Install([string[]] $options, [string] $name) {
     if ($p.ExitCode -ne 0) { Get-Content $setupLog -Tail 60; throw "installer: Setup ended with $($p.ExitCode)" }
 }
 
-# Small models, so this tests the download without 900 MB of it.
+# Small models, so this tests the download without 1 GB of it.
 $config = "$env:APPDATA\fsc\config.toml"
 New-Item -ItemType Directory -Force (Split-Path $config) | Out-Null
 Set-Content -Encoding ascii $config "[voice]`nwhisper_model = `"tiny`"`nwake_model = `"`"`ncpu_model = `"`"`nlanguage = `"en`""

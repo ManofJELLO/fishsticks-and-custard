@@ -49,6 +49,7 @@ build() {
   export CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
   # --locked, not --frozen: the ort crate downloads its ONNX Runtime build here.
   cargo build --locked --release -p fsc-app -p fsc-cli
+  packaging/cpu-code/build.sh target/cpu-code
 }
 
 check() {
@@ -60,6 +61,8 @@ check() {
 package() {
   cd "$pkgname"
   install -Dm755 target/release/fscd target/release/fsc -t "$pkgdir/usr/bin/"
+  # whisper's CPU code for several kinds of processor; fscd picks one.
+  install -Dm755 target/cpu-code/*.so -t "$pkgdir/usr/lib/$pkgname/"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
   install -Dm644 packaging/config.example.toml "$pkgdir/usr/share/$pkgname/config.example.toml"

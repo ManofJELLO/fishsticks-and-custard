@@ -22,6 +22,13 @@ work=$(mktemp -d)
 stage="$work/$pkg"
 share="$stage/usr/share"
 install -Dm755 "$target/release/fscd" "$target/release/fsc" -t "$stage/usr/bin/"
+# whisper's CPU code for several kinds of processor; fscd picks one.
+"$root/packaging/cpu-code/build.sh" "$work/cpu-code"
+for lib in "$work"/cpu-code/*.so; do
+    [ -e "$lib" ] || continue # not on arm
+    strip --strip-unneeded "$lib"
+    install -Dm644 "$lib" -t "$stage/usr/lib/$pkg/"
+done
 install -Dm644 "$root/LICENSE" "$share/doc/$pkg/copyright"
 install -Dm644 "$root/README.md" -t "$share/doc/$pkg/"
 install -Dm644 "$root/packaging/config.example.toml" -t "$share/$pkg/"
@@ -77,7 +84,7 @@ if [ "$1" = configure ]; then
 Fishsticks & Custard installed. To finish setting up (as your user):
   1. Install and sign in to an agent: the Claude Code CLI (`claude`) by default,
      or Codex, Antigravity or OpenCode (see "Choosing an agent" in the README).
-  2. Download the speech models (~900 MB):  fsc fetch-models
+  2. Download the speech models (~1 GB):  fsc fetch-models
      and check them:                        fscd --self-test
   3. Bind the keys and start it at login (each asks first):
                                             fsc setup-keys

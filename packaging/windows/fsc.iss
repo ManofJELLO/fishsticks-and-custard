@@ -59,7 +59,7 @@ FinishedLabel=Fishsticks & Custard is installed.%n%nIts icon, a police box, sits
 [Tasks]
 Name: startup; Description: "Start it when I sign in (the wake phrase only works while it's running)"
 Name: desktopicon; Description: "Add a desktop icon"; Flags: unchecked
-Name: models; Description: "Download the speech models if they're missing (about 900 MB)"
+Name: models; Description: "Download the speech models if they're missing (about 1 GB)"
 Name: claudepath; Description: "Make the claude command work in terminals (it's installed, but not on the PATH)"; Check: ClaudeOffPath
 Name: fscpath; Description: "Make the fsc command work in terminals"
 

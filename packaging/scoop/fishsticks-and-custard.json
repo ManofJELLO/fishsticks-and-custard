@@ -22,7 +22,7 @@
         ]
     ],
     "notes": [
-        "Download the speech models (about 900 MB) with: fsc fetch-models",
+        "Download the speech models (about 1 GB) with: fsc fetch-models",
         "Then open Fishsticks & Custard from the Start menu. Quit it from the tray before `scoop update`."
     ],
     "checkver": "github",

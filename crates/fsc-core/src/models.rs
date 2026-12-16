@@ -34,7 +34,7 @@ impl ModelFile {
     }
 }
 
-/// The local data folder: on Windows `%LOCALAPPDATA%`, so ~900 MB of models
+/// The local data folder: on Windows `%LOCALAPPDATA%`, so ~1 GB of models
 /// don't travel with a roaming profile. (On Linux and macOS it's the same
 /// folder as `data_dir`.)
 pub fn models_dir() -> PathBuf {
@@ -79,11 +79,32 @@ pub struct SpeechModels {
     /// For when whisper runs on the CPU: `cpu_model`, and the wake model
     /// beside it (if that's smaller still). `None`: the usual pair.
     pub cpu: Option<(PathBuf, Option<PathBuf>)>,
+    /// For when even those are slow there: `slow_cpu_model`, which then
+    /// listens for the wake phrase too.
+    pub slow: Option<PathBuf>,
 }
 
 pub fn speech_models(v: &VoiceConfig) -> SpeechModels {
     let cpu = cpu_path(v).map(|p| (p, wake_beside(v, v.cpu_model.trim())));
-    SpeechModels { main: whisper_path(v), wake: wake_path(v), cpu }
+    SpeechModels { main: whisper_path(v), wake: wake_path(v), cpu, slow: slow_path(v) }
+}
+
+/// The model for a slow CPU (`voice.slow_cpu_model`): only when it's smaller
+/// than the one it would replace, and not when `cpu_model` is empty, which
+/// asks for the usual model however slow it is.
+pub fn slow_path(v: &VoiceConfig) -> Option<PathBuf> {
+    if v.cpu_model.trim().is_empty() {
+        return None;
+    }
+    let name = v.slow_cpu_model.trim();
+    let usual = cpu_path(v).map_or(v.whisper_model.trim(), |_| v.cpu_model.trim());
+    separate_wake(name, usual).then(|| ggml_path(name))
+}
+
+/// A whisper model no bigger than "small", by its file name.
+pub fn is_small(path: &std::path::Path) -> bool {
+    let name = path.file_stem().unwrap_or_default().to_string_lossy();
+    separate_wake(name.strip_prefix("ggml-").unwrap_or(&name), "medium")
 }
 
 /// Smaller kinds of whisper model: is `small` one, compared with `big`?
@@ -237,6 +258,17 @@ pub fn required(v: &VoiceConfig) -> Vec<ModelFile> {
             url: Some(format!(
                 "https://huggingface.co/ggerganov/whisper.cpp/resolve/{WHISPER_REV}/ggml-{}.bin",
                 v.cpu_model.trim()
+            )),
+            path,
+            optional: true,
+        });
+    }
+    if let Some(path) = slow_path(v).filter(|p| out.iter().all(|m| m.path != *p)) {
+        out.push(ModelFile {
+            label: "speech recognition on a slow CPU (whisper)",
+            url: Some(format!(
+                "https://huggingface.co/ggerganov/whisper.cpp/resolve/{WHISPER_REV}/ggml-{}.bin",
+                v.slow_cpu_model.trim()
             )),
             path,
             optional: true,
@@ -401,8 +433,17 @@ mod tests {
         // its absence isn't a missing model.
         let v = VoiceConfig { wake_model: "".into(), ..Default::default() };
         let cpu: Vec<_> = super::required(&v).into_iter().filter(|f| f.optional).collect();
-        assert_eq!(cpu.iter().map(|f| name(&f.path)).collect::<Vec<_>>(), ["ggml-small-q8_0.bin"]);
-        assert!(super::required(&VoiceConfig::default()).iter().all(|f| !f.optional));
+        assert_eq!(cpu.iter().map(|f| name(&f.path)).collect::<Vec<_>>(), ["ggml-small-q8_0.bin", "ggml-base-q8_0.bin"]);
+        // The slow CPU's is always optional, and gone when turned off or no smaller.
+        let optional = |v: &VoiceConfig| super::required(v).iter().filter(|f| f.optional).map(|f| name(&f.path)).collect::<Vec<_>>();
+        assert_eq!(optional(&VoiceConfig::default()), ["ggml-base-q8_0.bin"]);
+        assert!(optional(&VoiceConfig { slow_cpu_model: "".into(), ..Default::default() }).is_empty());
+        assert_eq!(super::speech_models(&VoiceConfig { cpu_model: "base".into(), ..Default::default() }).slow, None);
+        assert_eq!(super::speech_models(&VoiceConfig { cpu_model: "".into(), ..Default::default() }).slow, None);
+        // A small model of your own choice still gives way on a slow CPU.
+        assert!(super::speech_models(&VoiceConfig { whisper_model: "small-q8_0".into(), ..Default::default() }).slow.is_some());
+        assert!(super::is_small(&super::ggml_path("small.en-q5_1")) && super::is_small(&super::ggml_path("base-q8_0")));
+        assert!(!super::is_small(&super::ggml_path("large-v3-turbo-q5_0")) && !super::is_small(&super::ggml_path("my-own")));
     }
 
     #[test]

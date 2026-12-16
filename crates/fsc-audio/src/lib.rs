@@ -16,6 +16,7 @@
 //! listens for the wake phrase, so you can talk over a reply).
 //! `take_mic` and `park_mic` move it between them.
 
+mod cpu;
 mod io;
 mod spectrum;
 mod stt;
@@ -44,7 +45,8 @@ pub use wake::check_phrase as check_wake_phrase;
 #[derive(Debug, Clone)]
 pub enum AudioEvent {
     /// Models finished loading. `stt`/`tts` say which halves work.
-    /// `cpu_fallback`: there's no GPU, so a smaller speech model is used.
+    /// `cpu_fallback`: there's no GPU, or a slow one, so a smaller speech
+    /// model is used.
     Ready { stt: bool, tts: bool, missing_models: bool, cpu_fallback: bool },
     /// The mic is open but delivering silence (e.g. Bluetooth earbuds still
     /// switching to their headset profile, which can take several seconds).
@@ -723,14 +725,14 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         let mut cpu_fallback = false;
         match Stt::load(&models::speech_models(&self.cfg), &self.cfg.spoken().whisper, self.cfg.gpu, &self.cfg.wake_phrase) {
             Ok(s) => {
-                // Warm up: the first run compiles GPU shaders.
-                let _ = s.transcribe(&[0.0; MIC_RATE as usize]);
                 if s.separate_wake() {
-                    let _ = s.transcribe_wake(&[0.0; MIC_RATE as usize]);
                     eprintln!("fsc: the wake phrase is heard by {}", self.cfg.wake_model.trim());
                 }
                 eprintln!("fsc: whisper ready in {:.1}s", t0.elapsed().as_secs_f32());
                 cpu_fallback = s.cpu_fallback.is_some();
+                if let Some(path) = &s.wants {
+                    self.fetch_slow_cpu_model(path);
+                }
                 self.stt = Some(Arc::new(s));
             }
             Err(e) => eprintln!("fsc: speech recognition unavailable: {e:#}"),
@@ -740,6 +742,18 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             tts: self.tts.is_some(),
             missing_models: missing,
             cpu_fallback,
+        });
+    }
+
+    /// This PC turned out to need `voice.slow_cpu_model`, and it isn't there
+    /// (it came with an update): download it, for the next start.
+    fn fetch_slow_cpu_model(&self, path: &std::path::Path) {
+        let Some(m) = models::required(&self.cfg).into_iter().find(|m| m.path == path) else { return };
+        let name = self.cfg.slow_cpu_model.trim().to_string();
+        eprintln!("fsc: this CPU is slow at hearing speech; downloading the quicker {name} (voice.slow_cpu_model)");
+        std::thread::spawn(move || match models::download(&m, |_, _| {}) {
+            Ok(_) => eprintln!("fsc: {name} downloaded: used from the next start"),
+            Err(e) => eprintln!("fsc: {name} wasn't downloaded ({e:#}); `fsc fetch-models` tries again"),
         });
     }
 
@@ -1468,7 +1482,6 @@ pub fn self_test(cfg: &VoiceConfig) -> anyhow::Result<()> {
     let speechy = pcm16.as_chunks::<CHUNK>().0.iter().filter(|c| vad.prob(c.as_slice()).unwrap_or(0.0) >= VAD_ON).count();
     println!("vad      {speechy} of {} chunks flagged as speech", pcm16.len() / CHUNK);
 
-    let _ = stt.transcribe(&[0.0; MIC_RATE as usize]); // warm-up (shader compile)
     let t = Instant::now();
     let text = stt.transcribe(&pcm16)?;
     println!("whisper  transcribed in {:.2}s", t.elapsed().as_secs_f32());
@@ -1484,8 +1497,10 @@ pub fn self_test(cfg: &VoiceConfig) -> anyhow::Result<()> {
     ] {
         let pcm = tts.synth(line)?;
         let mut rs = io::Resampler::new(tts.sample_rate(), MIC_RATE);
-        let mut pcm16 = Vec::new();
+        // With the moment before and the pause after, as the mic has it.
+        let mut pcm16 = vec![0.0; PREROLL];
         rs.push(&pcm, &mut pcm16);
+        pcm16.extend(vec![0.0; cfg.end_silence_ms as usize * MIC_RATE as usize / 1000]);
         let t = Instant::now();
         let heard = stt.transcribe_wake(&pcm16)?;
         let verdict = match wake::match_wake(&heard, &cfg.wake_phrase) {
@@ -1508,6 +1523,15 @@ mod tests {
         ENV.get_or_init(|| ort::init().with_name("fsc-test").build().unwrap())
     }
 
+    /// The usual settings, or with `FSC_TEST_MODEL=small-q8_0` that model
+    /// alone, on the CPU: as a PC without a fast GPU hears.
+    fn test_cfg() -> VoiceConfig {
+        match std::env::var("FSC_TEST_MODEL") {
+            Ok(model) => VoiceConfig { whisper_model: model, gpu: false, wake_model: "".into(), cpu_model: "".into(), slow_cpu_model: "".into(), ..Default::default() },
+            Err(_) => VoiceConfig::default(),
+        }
+    }
+
     /// Each language's voice says a few things; whisper, set to that
     /// language, must hear them back, and the answers must read right. Then
     /// the English wake phrase with a German question. Downloads the voices.
@@ -1519,7 +1543,7 @@ mod tests {
         use fsc_core::permission::{Answer, parse_answer};
         let env = test_env();
         let base = VoiceConfig::default();
-        let only = models::SpeechModels { main: models::whisper_path(&base), wake: None, cpu: None };
+        let only = models::SpeechModels { main: models::whisper_path(&base), wake: None, cpu: None, slow: None };
         let stt = Arc::new(Stt::load(&only, "en", base.gpu, &base.wake_phrase).unwrap());
         let fetch = |voice: &str| {
             for m in models::voice_files(voice) {
@@ -1597,12 +1621,109 @@ mod tests {
         assert!(failures.is_empty(), "{failures:#?}");
     }
 
+    /// The CPU's models going through only the part of whisper's window the
+    /// speech needs (`stt::window`) hear as well as with all of it: words
+    /// wrong against what was said, and nothing said twice. Downloads the
+    /// voices and models. `FSC_CPU_CODE=<packaging/cpu-code's output> cargo
+    /// test -p fsc-audio --release -- --ignored --nocapture short_window`
+    #[test]
+    #[ignore]
+    fn short_window_hears_as_well() {
+        use fsc_core::lang;
+        let env = test_env();
+        let words = |s: &str| -> Vec<String> {
+            s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect()
+        };
+        // Words added, missing or changed.
+        let wrong = |said: &[String], heard: &[String]| {
+            let mut row: Vec<usize> = (0..=heard.len()).collect();
+            for (i, a) in said.iter().enumerate() {
+                let mut last = std::mem::replace(&mut row[0], i + 1);
+                for (j, b) in heard.iter().enumerate() {
+                    let next = (last + (a != b) as usize).min(row[j] + 1).min(row[j + 1] + 1);
+                    last = std::mem::replace(&mut row[j + 1], next);
+                }
+            }
+            row[heard.len()]
+        };
+        let fetch = |m: &models::ModelFile| {
+            if !m.path.exists() {
+                models::download(m, |_, _| {}).unwrap_or_else(|e| panic!("{}: {e:#}", m.label));
+            }
+        };
+        const ENGLISH: &[&str] = &[
+            "Yes.",
+            "No, don't.",
+            "Stop.",
+            "What time is it?",
+            "Set a timer for ten minutes.",
+            "Remind me to call my mother at six tomorrow evening.",
+            "What's the difference between a fish finger and a fish stick?",
+            "Open my email, find the one from the landlord, and tell me what it says about the parking space.",
+            "I was thinking about the holiday, and I can't decide between the coast and the mountains. Which would be cheaper in March, \
+             and is there a train that goes most of the way, so that we don't need to hire a car?",
+        ];
+        // Piper varies each take.
+        const TAKES: usize = 4;
+        let windows = [None, Some(stt::LEAST_WINDOW), Some(640), Some(768), Some(1024)];
+        let mut totals = Vec::new();
+        for model in ["small-q8_0", "base-q8_0"] {
+            let cfg = VoiceConfig { whisper_model: model.into(), wake_model: "".into(), cpu_model: "".into(), slow_cpu_model: "".into(), ..Default::default() };
+            models::required(&cfg).iter().for_each(fetch);
+            let mut stt = Stt::load(&models::speech_models(&cfg), "en", false, &cfg.wake_phrase).unwrap();
+            // Of clips under two seconds, and of the rest.
+            let (mut errors, mut count, mut time) = ([[0usize; 2]; 5], [0usize; 2], [0f32; 5]);
+            for code in ["en", "de", "fr", "es"] {
+                let l = lang::LANGUAGES.iter().find(|l| l.code == code).unwrap();
+                models::voice_files(l.voice("")).iter().for_each(fetch);
+                let mut tts = Tts::load(env, &models::piper_path(l.voice("")), &models::piper_config_path(l.voice("")), 1.0).unwrap();
+                stt.set_language(code);
+                let mut lines = vec![l.phrases.sample.to_string(), l.question(lang::AskKind::Command, "")];
+                lines.push(format!("{}, {}.", l.answers.consent[0], l.answers.always.last().unwrap()));
+                if code == "en" {
+                    lines.extend(ENGLISH.iter().map(|s| s.to_string()));
+                }
+                for line in lines.iter().flat_map(|l| std::iter::repeat_n(l, TAKES)) {
+                    let pcm = tts.synth(line).unwrap();
+                    let mut rs = io::Resampler::new(tts.sample_rate(), MIC_RATE);
+                    // With the moment before and the pause after, as the mic has it.
+                    let mut audio = vec![0.0; PREROLL];
+                    rs.push(&pcm, &mut audio);
+                    audio.extend(vec![0.0; MIC_RATE as usize / 2]);
+                    let long = (pcm.len() > tts.sample_rate() as usize * 2) as usize;
+                    count[long] += words(line).len();
+                    for (i, least) in windows.into_iter().enumerate() {
+                        stt.set_short_window(least);
+                        let t = Instant::now();
+                        let heard = stt.transcribe(&audio).unwrap();
+                        time[i] += t.elapsed().as_secs_f32();
+                        let n = wrong(&words(line), &words(&heard));
+                        errors[i][long] += n;
+                        if std::env::var_os("FSC_PROBE_ALL").is_some() && n > 0 {
+                            eprintln!("  {model} {code} {least:?}: {line:?} -> {heard:?}");
+                        }
+                    }
+                }
+            }
+            for (i, least) in windows.iter().enumerate() {
+                let [short, long] = errors[i];
+                eprintln!("{model} {least:?}: wrong in short clips {short} of {}, in long ones {long} of {}, {:.1}s", count[0], count[1], time[i]);
+            }
+            totals.push((model, count, errors));
+        }
+        for (model, count, errors) in totals {
+            let sum = |e: [usize; 2]| e[0] + e[1];
+            let (all, short) = (sum(errors[0]), sum(errors[1]));
+            assert!(short <= all + sum(count) / 50, "{model}: {short} words wrong with a short window, {all} with all of it");
+        }
+    }
+
     /// Speech from Piper through the wake detector, as the mic would deliver
     /// it. Needs the models: `cargo test -p fsc-audio --release -- --ignored wake_`.
     #[test]
     #[ignore]
     fn wake_detector_end_to_end() {
-        let cfg = VoiceConfig::default();
+        let cfg = test_cfg();
         let env = test_env();
         let mut vad = Vad::load(env, &models::vad_path()).unwrap();
         let voice = cfg.voice();
@@ -1686,7 +1807,7 @@ mod tests {
     #[test]
     #[ignore]
     fn the_phrase_is_heard_without_the_prompt() {
-        let cfg = VoiceConfig::default();
+        let cfg = test_cfg();
         let env = test_env();
         let voice = cfg.voice();
         let mut tts = Tts::load(env, &models::piper_path(&voice), &models::piper_config_path(&voice), 1.0).unwrap();
@@ -1722,13 +1843,84 @@ mod tests {
         assert!(misses.is_empty(), "not heard without the prompt: {misses:?}");
     }
 
+    /// How often saying the phrase wakes it, over many takes (Piper varies
+    /// each): with the usual models, and by the CPU's with all of whisper's
+    /// window and with less of it. Decided as `WakeDetector` does. `cargo
+    /// test -p fsc-audio --release -- --ignored --nocapture wake_phrase_rate`
+    #[test]
+    #[ignore]
+    fn wake_phrase_rate() {
+        const TAKES: usize = 8;
+        let env = test_env();
+        let usual = VoiceConfig::default();
+        let voice = usual.voice();
+        let mut tts = Tts::load(env, &models::piper_path(&voice), &models::piper_config_path(&voice), 1.0).unwrap();
+        let mut clips = Vec::new();
+        for text in [
+            "Fishsticks and custard.",
+            "Fishsticks and custard, what time is it?",
+            "Fishsticks and custard, what's the weather like tomorrow?",
+            "Hey fishsticks and custard, open my email.",
+            "Okay, fishsticks and custard. Set a timer for ten minutes.",
+            "Um, fishsticks and custard, play some music.",
+        ] {
+            for _ in 0..TAKES {
+                let pcm = tts.synth(text).unwrap();
+                let mut rs = io::Resampler::new(tts.sample_rate(), MIC_RATE);
+                let mut audio = vec![0.0; PREROLL];
+                rs.push(&pcm, &mut audio);
+                // The pause that ends it.
+                audio.extend(vec![0.0; usual.end_silence_ms as usize * MIC_RATE as usize / 1000]);
+                clips.push(audio);
+            }
+        }
+        let rate = |name: &str, stt: &Stt| -> f32 {
+            let hit = |heard: &str| wake::match_wake_after(heard, &usual.wake_phrase, wake::Lead::Fillers, "en").is_some();
+            let (mut early, mut whole, mut woke, mut time) = (0, 0, 0, 0f32);
+            for audio in &clips {
+                let head = [EARLY_CHECK, EARLY_CHECK + RECHECK].map(|n| n.min(audio.len())).into_iter().find(|&n| {
+                    let t = Instant::now();
+                    let heard = stt.transcribe_wake(&audio[..n]).unwrap();
+                    time = time.max(t.elapsed().as_secs_f32());
+                    hit(&heard)
+                });
+                early += head.is_some() as usize;
+                let all = stt.transcribe_wake(audio).unwrap();
+                whole += hit(&all) as usize;
+                let rescued = || {
+                    head.is_some_and(|n| hit(&stt.transcribe_unprompted(&audio[..recheck_len(n, audio.len())]).unwrap()))
+                };
+                if hit(&all) || rescued() {
+                    woke += 1;
+                } else {
+                    eprintln!("  missed (early: {}): {all:?}", head.is_some());
+                }
+            }
+            let n = clips.len();
+            eprintln!("{name}: woke {woke}/{n}; spotted early {early}, in the whole {whole}; at most {time:.2}s");
+            woke as f32 / n as f32
+        };
+        rate("usual models", &Stt::load(&models::speech_models(&usual), "en", true, &usual.wake_phrase).unwrap());
+        for model in ["small-q8_0", "base-q8_0"] {
+            let cfg = VoiceConfig { whisper_model: model.into(), wake_model: "".into(), cpu_model: "".into(), slow_cpu_model: "".into(), ..Default::default() };
+            let mut stt = Stt::load(&models::speech_models(&cfg), "en", false, &cfg.wake_phrase).unwrap();
+            for brief in [None, Some(768), Some(stt::LEAST_WINDOW)] {
+                stt.set_short_window(brief);
+                let rate = rate(&format!("{model} {brief:?}"), &stt);
+                // base runs "Um," into the phrase, whatever the window.
+                let least = if model.starts_with("base") { 0.7 } else { 0.9 };
+                assert!(rate > least, "{model} {brief:?} misses the phrase too often");
+            }
+        }
+    }
+
     /// How often the early wake check "hears" the phrase in short sounds that
     /// aren't it, per prompt. `cargo test -p fsc-audio --release -- --ignored
     /// false_wake_probe --nocapture`.
     #[test]
     #[ignore]
     fn false_wake_probe() {
-        let cfg = VoiceConfig::default();
+        let cfg = test_cfg();
         let env = test_env();
         let voice = cfg.voice();
         let mut tts = Tts::load(env, &models::piper_path(&voice), &models::piper_config_path(&voice), 1.0).unwrap();
