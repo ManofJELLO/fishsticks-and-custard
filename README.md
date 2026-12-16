@@ -1,9 +1,9 @@
 # Fishsticks & Custard
 
-A voice assistant for your Mac or your Linux desktop (GNOME, KDE Plasma, COSMIC, Hyprland,
-Sway or niri). Say *"fishsticks and custard"*,
-press a key or click its icon in the menu bar or tray, then ask it something. It answers in
-a small popup and, if you spoke, reads the reply aloud.
+A voice assistant for your Mac, your Windows PC or your Linux desktop (GNOME, KDE Plasma,
+COSMIC, Hyprland, Sway or niri). Say *"fishsticks and custard"*, press a key or click its
+icon in the menu bar or tray, then ask it something. It answers in a small popup and, if
+you spoke, reads the reply aloud.
 
 <p align="center"><img src="docs/images/popup-reply.png" alt="The popup showing a typed question and its reply" width="680"></p>
 
@@ -54,8 +54,8 @@ a small popup and, if you spoke, reads the reply aloud.
   The tray icon needs a tray: KDE, COSMIC and Sway have one, Hyprland and niri need a
   bar with one (such as Waybar's `tray` module), and GNOME needs the AppIndicator
   extension. It works without one too.
-- **Or Windows 10 or 11** (64-bit), as a preview: see [Windows](#windows-preview).
-  Speech recognition runs on the graphics card through its normal driver.
+- **Or Windows 10 or 11** (64-bit): see [Windows](#windows). Speech recognition runs on the
+  graphics card through its normal driver.
 - **An account with one of the agents** (see [Choosing an agent](#choosing-an-agent)).
   Claude Code is the default. OpenCode needs no account at all.
 - **For voice:** a microphone, and speakers or headphones. Typing works without either.
@@ -102,10 +102,7 @@ a small popup and, if you spoke, reads the reply aloud.
 The app isn't signed with an Apple developer ID, so after an update macOS may ask for
 microphone access again.
 
-### Windows (preview)
-
-New, and tried on two PCs so far. Each build is also installed on a Windows test machine and
-checked to draw its popup. Showing it your screen (Alt+S) is Linux-only for now.
+### Windows
 
 1. **Download and run** `FishsticksAndCustard-<version>-windows-setup.exe` from the
    [latest release](https://github.com/ManofJELLO/fishsticks-and-custard/releases). It
@@ -128,7 +125,8 @@ checked to draw its popup. Showing it your screen (Alt+S) is Linux-only for now.
 4. **Use it.** A police box appears in the tray; Windows may tuck it under the **^** arrow,
    so drag it onto the taskbar to keep it in sight. Press **Alt+A** to type, or hold
    **Alt+Shift+A** to talk. If it can't hear you, turn on **Let desktop apps access your
-   microphone** in Settings › Privacy & security › Microphone.
+   microphone** in Settings › Privacy & security › Microphone. Showing it your screen
+   (Alt+S) is Linux-only for now.
 
 **Without the installer:** unzip `FishsticksAndCustard-<version>-windows-x64.zip` from the
 same page to a folder you'll keep, such as one in your user folder (not Program Files: it

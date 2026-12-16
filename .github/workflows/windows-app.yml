@@ -121,7 +121,7 @@ jobs:
           gh release view -R $env:GITHUB_REPOSITORY $env:TAG *> $null
           if ($LASTEXITCODE -ne 0) {
             $pre = if ($env:TAG -match '-') { "--prerelease" } else { $null }
-            gh release create -R $env:GITHUB_REPOSITORY $env:TAG $pre --verify-tag --latest=false --title $env:TAG --notes "macOS: brew install --cask ManofJELLO/tap/fishsticks-and-custard. Windows (preview): run FishsticksAndCustard-*-windows-setup.exe, or unzip FishsticksAndCustard-*-windows-x64.zip anywhere and run fscd.exe."
+            gh release create -R $env:GITHUB_REPOSITORY $env:TAG $pre --verify-tag --latest=false --title $env:TAG --notes "macOS: brew install --cask ManofJELLO/tap/fishsticks-and-custard. Windows: run FishsticksAndCustard-*-windows-setup.exe, or unzip FishsticksAndCustard-*-windows-x64.zip anywhere and run fscd.exe."
           }
           $files = Get-ChildItem "$env:RUNNER_TEMP\app" -Filter "FishsticksAndCustard-*-windows-*" | ForEach-Object { $_.FullName }
           gh release upload -R $env:GITHUB_REPOSITORY $env:TAG @files --clobber
