@@ -47,6 +47,11 @@ pub enum AgentEvent {
     TextDelta(String),
     /// The agent started using a tool.
     ToolUse { name: String },
+    /// That tool is running now, or about to (it may have to ask first):
+    /// what kind it is, with nothing of what it was given.
+    ToolRuns { id: String, kind: String },
+    /// These tools are done.
+    ToolsDone(Vec<String>),
     /// The agent needs permission for a tool. Answer with `AgentHandle::answer`.
     Permission(PermissionAsk),
     /// The agent withdrew a permission question.
@@ -301,6 +306,9 @@ pub(crate) enum Event {
     TextStart,
     Text(String),
     ToolUse { name: String },
+    /// See `AgentEvent`.
+    ToolRuns { id: String, kind: String },
+    ToolsDone(Vec<String>),
     /// A permission question. The backend keeps what it needs to answer it.
     /// `auto`: it may be allowed without asking (an `auto_allow` kind), if
     /// the turn may use tools at all.
@@ -985,6 +993,16 @@ fn on_event<F: Fn(AgentEvent)>(event: Event, turn: &mut Turn, emit: &F) -> After
         Event::ToolUse { name } => {
             if !turn.internal {
                 emit(AgentEvent::ToolUse { name });
+            }
+        }
+        Event::ToolRuns { id, kind } => {
+            if turn.active && !turn.internal {
+                emit(AgentEvent::ToolRuns { id, kind });
+            }
+        }
+        Event::ToolsDone(ids) => {
+            if turn.active && !turn.internal {
+                emit(AgentEvent::ToolsDone(ids));
             }
         }
         Event::Permission { ask, auto } => {

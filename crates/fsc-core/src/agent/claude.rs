@@ -496,6 +496,22 @@ fn parse_line(line: &str, pending: &mut Vec<Pending>) -> (Option<Event>, Option<
                 _ => return (None, None),
             }
         }
+        // A finished block of the reply, which for a tool means it's run now.
+        Some("assistant") if v["parent_tool_use_id"].is_null() => {
+            let Some(tool) = v["message"]["content"].as_array().and_then(|c| c.iter().find(|b| b["type"] == "tool_use")) else {
+                return (None, None);
+            };
+            Event::ToolRuns { id: s(&tool["id"]), kind: pretty_tool(&s(&tool["name"])) }
+        }
+        // What tools gave back.
+        Some("user") if v["parent_tool_use_id"].is_null() => {
+            let parts = v["message"]["content"].as_array().map(Vec::as_slice).unwrap_or_default();
+            let ids: Vec<_> = parts.iter().filter(|b| b["type"] == "tool_result").map(|b| s(&b["tool_use_id"])).collect();
+            if ids.is_empty() {
+                return (None, None);
+            }
+            Event::ToolsDone(ids)
+        }
         Some("control_request") => {
             let id = s(&v["request_id"]);
             let req = &v["request"];
@@ -730,6 +746,20 @@ mod tests {
         let (e, _) = parse(json!({"type": "stream_event", "parent_tool_use_id": null,
             "event": {"type": "content_block_start", "content_block": {"type": "tool_use", "name": "Bash"}}}));
         assert!(matches!(e, Some(Event::ToolUse { name }) if name == "Bash"));
+
+        // A tool's start and end; not a sub-agent's, nor the reply's text.
+        let call = |parent: Value| json!({"type": "assistant", "parent_tool_use_id": parent,
+            "message": {"content": [{"type": "tool_use", "id": "t1", "name": "mcp__a_b__go", "input": {"q": "secret"}}]}});
+        let (e, _) = parse(call(Value::Null));
+        assert!(matches!(e, Some(Event::ToolRuns { id, kind }) if id == "t1" && kind == "a b · go"));
+        assert!(parse(call(json!("t0"))).0.is_none());
+        let (e, _) = parse(json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "hi"}]}}));
+        assert!(e.is_none());
+        let (e, _) = parse(json!({"type": "user", "parent_tool_use_id": null,
+            "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]}}));
+        assert!(matches!(e, Some(Event::ToolsDone(ids)) if ids == ["t1"]));
+        let (e, _) = parse(json!({"type": "user", "message": {"content": "hi"}}));
+        assert!(e.is_none());
 
         // Permission asked, withdrawn; unknown requests are refused.
         let (e, r) = parse(json!({"type": "control_request", "request_id": "r1",

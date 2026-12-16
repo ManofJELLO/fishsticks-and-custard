@@ -83,6 +83,10 @@ and opens the folder. Quit fscd first. Speed is only worth measuring with a rele
 files (or CI's, kept 14 days with each run): a build from source is made for the PC it was
 built on, and is several times faster at whisper without a GPU.
 
+The "answered after" lines among those timings split the wait for each answer between the
+agent, its tools, your permission and fscd (`fsc-app/src/wait.rs`). The log also names the
+kinds of tool; the report leaves them out.
+
 The report's code is `crates/fsc-audio/src/report.rs` (`fscd --report`) and
 `crates/fsc-cli/src/report.rs`. `cargo test -p fsc-audio --release -- --ignored reply_`
 checks the same reply against a pretend speaker.

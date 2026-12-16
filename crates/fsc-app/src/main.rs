@@ -32,6 +32,7 @@ mod theme;
 mod tray;
 mod tray_menu;
 mod tray_qt;
+mod wait;
 
 use anyhow::Result;
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};

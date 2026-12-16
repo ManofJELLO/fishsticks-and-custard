@@ -97,9 +97,11 @@ fn fscd() -> PathBuf {
 
 /// The log's lines about speed, the newest `FROM_LOG`. Only those known to
 /// hold nothing that was said; one that does ("transcribed 3.1s of audio in
-/// 0.52s: …") is cut before it.
+/// 0.52s: …") is cut before it, as is which tools an answer took.
 fn timings(log: &str) -> Vec<String> {
-    const KNOWN: [&str; 11] = [
+    const KNOWN: [&str; 13] = [
+        "answered after ",
+        "no answer in ",
         "speaking after ",
         "speaking (",
         "finished speaking",
@@ -124,6 +126,8 @@ fn timings(log: &str) -> Vec<String> {
                 let (took, _) = said.split_once(':')?;
                 return Some(format!("{time} {took}"));
             }
+            // Which tools an answer took comes after a semicolon.
+            let said = if said.starts_with("answered ") || said.starts_with("no answer ") { said.split(';').next()? } else { said };
             KNOWN.iter().any(|k| said.starts_with(k)).then(|| format!("{time} {said}"))
         })
         .collect();
@@ -156,6 +160,7 @@ fscd 0.18.1 started 2026-12-16 09:00:00 -08:00
 09:00:13 a line with fsc: transcribed secret
 09:00:14 fsc: voice.wake_phrase: \"secret\" is short
 09:00:20 fsc: finished speaking (output latency 20 ms)
+09:00:30 fsc: answered after 14.5s: Claude 4.0s, its tools 10.0s, fsc 0.5s; secret 10.0s
 ";
         let got = timings(log);
         assert_eq!(
@@ -165,6 +170,7 @@ fscd 0.18.1 started 2026-12-16 09:00:00 -08:00
                 "09:00:10 transcribed 3.1s of audio in 0.52s",
                 "09:00:12 speaking after 0.31s (mic held: true, output latency 20 ms)",
                 "09:00:20 finished speaking (output latency 20 ms)",
+                "09:00:30 answered after 14.5s: Claude 4.0s, its tools 10.0s, fsc 0.5s",
             ]
         );
         assert_eq!(timings(&"1 fsc: finished speaking\n".repeat(100)).len(), FROM_LOG);

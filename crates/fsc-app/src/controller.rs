@@ -29,8 +29,13 @@ use crate::platform::notify;
 use crate::speech_text::SentenceBuffer;
 use crate::style::{self, Palette, Rgb, SystemColors, ThemeMode};
 use crate::tray_menu::{self as tray, TrayUpdate};
+use crate::wait::Wait;
 
 const MAX_EXCHANGES: usize = 20;
+
+/// How long a spoken question may go without a sound, while the agent looks
+/// something up, before fscd says that's what is happening.
+const CHECKING_AFTER: Duration = Duration::from_secs(4);
 
 /// Ids of fscd's own questions about the agent's screen tool.
 const SCREEN_ASK: &str = "fsc-screen-";
@@ -104,6 +109,8 @@ pub enum Timer {
     QuitAnyway,
     /// Windows: time to look for a newer version.
     UpdateCheck,
+    /// `CHECKING_AFTER` has passed for this group's question.
+    Checking(u64),
 }
 
 /// A permission question on screen.
@@ -206,6 +213,10 @@ struct State {
     /// Seconds of animation shown (the status line's blink keeps time by it).
     clock: f64,
     current: Option<Exchange>,
+    /// Where the wait for the answer goes, for the log.
+    wait: Option<Wait>,
+    /// When the last thing said had been heard, and was to be transcribed.
+    heard_at: Option<Instant>,
     /// The current prompt was spoken, so the reply should be too.
     voice_turn: bool,
     sentences: SentenceBuffer,
@@ -380,6 +391,8 @@ impl Controller {
                 viz,
                 clock: 0.0,
                 current: None,
+                wait: None,
+                heard_at: None,
                 voice_turn: false,
                 sentences,
                 conversation: false,
@@ -516,6 +529,14 @@ impl Controller {
             }
             Timer::QuitAnyway => self.effects.push(Effect::Quit),
             Timer::UpdateCheck => self.update_timer(),
+            Timer::Checking(group) => {
+                if self.st.current.as_ref().is_some_and(|c| c.group == group)
+                    && let Some(w) = &mut self.st.wait
+                {
+                    w.due = true;
+                    self.say_checking();
+                }
+            }
         }
     }
 
@@ -656,6 +677,9 @@ impl Controller {
                     cur.stale = true;
                 }
                 let ready = if speak { st.sentences.push(&t) } else { Vec::new() };
+                if !ready.is_empty() || (!speak && !t.trim().is_empty()) {
+                    self.answer_begins(speak);
+                }
                 for s in ready {
                     self.speak(s);
                 }
@@ -672,7 +696,18 @@ impl Controller {
                         cur.last_tool = Some((tool, id));
                     }
                 }
+                self.say_checking();
                 self.scroll_to_end(false);
+            }
+            AgentEvent::ToolRuns { id, kind } => {
+                if let Some(w) = &mut self.st.wait {
+                    w.tool_runs(id, kind, Instant::now());
+                }
+            }
+            AgentEvent::ToolsDone(ids) => {
+                if let Some(w) = &mut self.st.wait {
+                    ids.iter().for_each(|id| w.tool_ends(id, Instant::now()));
+                }
             }
             AgentEvent::Permission(ask) => self.on_permission(ask),
             AgentEvent::PermissionClosed { id } => self.close_ask(&id, "— WITHDRAWN"),
@@ -689,8 +724,13 @@ impl Controller {
                 if let Some(rest) = rest
                     && self.should_speak()
                 {
+                    self.answer_begins(true);
                     self.speak(rest);
                 }
+                if let Some(w) = &mut self.st.wait {
+                    w.ends(Instant::now());
+                }
+                self.log_wait();
                 if let Some(cur) = &cur {
                     let note = if interrupted { Some("(stopped)".to_string()) } else { error.as_ref().map(|e| format!("! {e}")) };
                     self.record_answer(&cur.text, note, cur.unprompted);
@@ -817,6 +857,7 @@ impl Controller {
             AudioEvent::Transcribing if self.st.spot == Spot::Closed => {}
             AudioEvent::Transcribing if self.st.spot == Spot::Hearing => {
                 self.st.spot = Spot::Finishing;
+                self.st.heard_at = Some(Instant::now());
                 self.st.viz.set_spectrum(None);
                 self.refresh();
             }
@@ -824,6 +865,7 @@ impl Controller {
                 let st = &mut self.st;
                 st.listening = None;
                 st.transcribing = true;
+                st.heard_at = Some(Instant::now());
                 st.viz.set_spectrum(None);
                 self.refresh();
             }
@@ -867,6 +909,10 @@ impl Controller {
             AudioEvent::SpeechStopped => self.st.stops_out = self.st.stops_out.saturating_sub(1),
             AudioEvent::SpeakingStarted => {
                 self.st.speaking = true;
+                if let Some(w) = &mut self.st.wait {
+                    w.speaks(Instant::now());
+                }
+                self.log_wait();
                 self.refresh();
             }
             AudioEvent::SpeakingDone => {
@@ -881,6 +927,8 @@ impl Controller {
                     // Read to the end (or it couldn't be: no output, say).
                     self.end_reading();
                 }
+                // It may never have been heard (no output, say).
+                self.silence_wait();
                 let st = &mut self.st;
                 st.speaking = false;
                 st.speech_pending = false;
@@ -1057,6 +1105,11 @@ impl Controller {
         st.current = Some(Exchange { group, reply, text: String::new(), last_tool: None, stale: false, unprompted: false });
         st.voice_turn = voice;
         st.sentences.clear();
+        let now = Instant::now();
+        st.wait = Some(Wait::new(st.heard_at.take().filter(|_| voice).unwrap_or(now), now));
+        if voice {
+            self.timer(CHECKING_AFTER, Timer::Checking(group));
+        }
         self.set_claude(Phase::Thinking);
         let mut sent = String::new();
         if self.cfg.context.window
@@ -1961,6 +2014,43 @@ impl Controller {
         self.audio.stop_speaking();
         self.st.stops_out += 1;
         self.end_reading();
+        self.silence_wait();
+    }
+
+    /// A spoken question, nothing heard back yet, and the agent is off
+    /// looking something up: say so, once, or it seems not to have heard.
+    fn say_checking(&mut self) {
+        let st = &self.st;
+        let quiet = st.wait.as_ref().is_some_and(|w| w.due && !w.said)
+            && st.current.as_ref().is_some_and(|c| c.text.trim().is_empty())
+            && !st.speaking
+            && !st.speech_pending
+            && st.listening.is_none();
+        if quiet && st.voice_turn && st.claude == Phase::Working && st.asks.is_empty() && self.should_speak() {
+            self.speak(self.st.spoken.language().phrases.checking.to_string());
+        }
+    }
+
+    /// The first words of the answer are here: shown, or about to be spoken.
+    fn answer_begins(&mut self, spoken: bool) {
+        let to_voice = spoken && !self.st.speaking;
+        if let Some(w) = &mut self.st.wait {
+            w.answers(to_voice, Instant::now());
+        }
+    }
+
+    fn silence_wait(&mut self) {
+        if let Some(w) = &mut self.st.wait {
+            w.silenced();
+        }
+        self.log_wait();
+    }
+
+    /// Log where the wait for the answer went, once that's all known.
+    fn log_wait(&mut self) {
+        if let Some(w) = self.st.wait.take_if(|w| w.known()) {
+            eprintln!("fsc: {}", w.line(self.st.agent.name()));
+        }
     }
 
     /// The reading (if any) is over: its speaker goes back to the start.
@@ -1972,6 +2062,9 @@ impl Controller {
 
     fn speak(&mut self, text: String) {
         self.st.speech_pending = true;
+        if let Some(w) = &mut self.st.wait {
+            w.said = true;
+        }
         self.audio.speak(text);
     }
 
@@ -2164,6 +2257,9 @@ impl Controller {
         let id = self.history.insert_card(reply, &format!("󰒓  {} · ALLOW?", ask.tool.to_uppercase()), card);
         self.effects.push(Effect::HistoryShown(true));
         self.st.asks.push(OpenAsk { ask: ask.clone(), card: id });
+        if let Some(w) = &mut self.st.wait {
+            w.asks(true, Instant::now());
+        }
         let first = self.st.asks.len() == 1;
         self.set_claude(Phase::Asking);
         self.scroll_to_end(false);
@@ -2254,6 +2350,9 @@ impl Controller {
         let open = self.st.asks.remove(i);
         self.st.answer_tries = 0;
         let none_left = self.st.asks.is_empty();
+        if let Some(w) = &mut self.st.wait {
+            w.asks(!none_left, Instant::now());
+        }
         self.history.update(open.card, |b| {
             b.card.buttons.clear();
             b.card.answered = true;

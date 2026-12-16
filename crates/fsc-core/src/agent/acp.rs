@@ -472,8 +472,16 @@ impl AcpConn {
             Some("tool_call") => {
                 self.after_tool = true;
                 let name = u["title"].as_str().or(u["kind"].as_str()).unwrap_or("a tool");
-                vec![Event::ToolUse { name: name.to_string() }]
+                let mut out = vec![Event::ToolUse { name: name.to_string() }];
+                if let Some(id) = u["toolCallId"].as_str() {
+                    // Not the title, which may have the command or file in it.
+                    let kind = u["kind"].as_str().unwrap_or("tool").to_string();
+                    out.push(Event::ToolRuns { id: id.to_string(), kind });
+                    out.extend(tool_done(u));
+                }
+                out
             }
+            Some("tool_call_update") => tool_done(u).into_iter().collect(),
             // The agent changed its own mode (say, leaving plan mode).
             Some("current_mode_update") => {
                 let (Some(id), Some(mode)) = (u["currentModeId"].as_str(), self.choices.mode.as_mut()) else {
@@ -873,6 +881,12 @@ fn describe_tool(id: &str, call: &Value, can_always: bool) -> PermissionAsk {
     }
 }
 
+/// The tool in a `tool_call` or `tool_call_update` has ended.
+fn tool_done(u: &Value) -> Option<Event> {
+    let ended = matches!(u["status"].as_str(), Some("completed" | "failed"));
+    u["toolCallId"].as_str().filter(|_| ended).map(|id| Event::ToolsDone(vec![id.to_string()]))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -985,11 +999,13 @@ mod tests {
             "params": { "sessionId": "s1", "options": opts, "toolCall": { "toolCallId": "t2", "kind": "execute",
                 "title": "printf hi > hello.txt", "rawInput": { "command": "printf hi > hello.txt" } } } }))
             .await;
-        let ev = events(&mut c, 4).await;
+        let ev = events(&mut c, 5).await;
         assert!(matches!(&ev[0], Event::Text(t) if t == "Let me look."));
         assert!(matches!(&ev[1], Event::ToolUse { name } if name == "Read notes.txt"));
-        let Event::Permission { ask: read, auto: true } = &ev[2] else { panic!("{ev:?}") };
-        let Event::Permission { ask, auto: false } = &ev[3] else { panic!("{ev:?}") };
+        // The kind alone: the title has the file in it.
+        assert!(matches!(&ev[2], Event::ToolRuns { id, kind } if id == "t1" && kind == "read"));
+        let Event::Permission { ask: read, auto: true } = &ev[3] else { panic!("{ev:?}") };
+        let Event::Permission { ask, auto: false } = &ev[4] else { panic!("{ev:?}") };
         assert_eq!(ask.tool, "Command");
         assert_eq!(ask.spoken, "May I run a command?");
         assert_eq!(ask.detail.as_deref(), Some("printf hi > hello.txt"));
@@ -1005,6 +1021,12 @@ mod tests {
         c.flush().await;
         let r = a.read().await;
         assert_eq!((r["id"].clone(), r["result"]["outcome"]["optionId"].clone()), (json!(1), json!("yy")));
+
+        // Only a tool's end counts, not news of it.
+        a.update("s1", json!({ "sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "in_progress" })).await;
+        a.update("s1", json!({ "sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed" })).await;
+        let ev = events(&mut c, 1).await;
+        assert!(matches!(&ev[..], [Event::ToolsDone(ids)] if ids == &["t1"]));
 
         // Text after a tool starts a new block.
         a.update("s1", json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "Done." } })).await;

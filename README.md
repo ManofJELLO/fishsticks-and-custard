@@ -751,6 +751,10 @@ list to be asked again, or add one to `deny` to refuse it every time.
   [Choosing an agent](#choosing-an-agent)). The popup names the command.
 - **It doesn't hear you:** check the tray's **Microphone** menu, and that **Mute wake
   word** isn't ticked. Run `fscd --self-test` to check the speech models.
+- **Answers take long:** if you spoke and it has to look something up, it says "Let me
+  check" after 4 seconds. The log has a line for each answer that says where the time
+  went, such as `answered after 17.4s: Claude 5.1s, its tools 12.0s, fsc 0.3s`. "Its
+  tools" is mostly waiting for websites.
 - **It cuts you off mid-sentence:** raise `end_silence_ms` in the `[voice]` settings.
 - **It wakes up by accident:** choose a longer or more unusual phrase with `fsc wake`.
 - **The acrylic popup isn't blurred:** on Windows, the blur needs Windows 11 (version 22H2
