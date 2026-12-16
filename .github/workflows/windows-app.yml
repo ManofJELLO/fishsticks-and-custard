@@ -85,6 +85,14 @@ jobs:
       - name: Ninja
         run: choco install ninja -y --no-progress
 
+      # What ci.yml's windows job built on main, read only: a tag's own cache
+      # couldn't be used by the next tag.
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          workspaces: ". -> C:\\t"
+          shared-key: any-cpu-windows
+          save-if: false
+
       - name: Build
         # PowerShell, not Git Bash: there Git's own `link` (coreutils)
         # comes before MSVC's link.exe on PATH.

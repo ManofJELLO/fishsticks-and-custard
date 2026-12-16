@@ -62,6 +62,13 @@ jobs:
       - name: Build tools
         run: brew install cmake pkg-config espeak-ng librsvg
 
+      # What ci.yml's macos job built on main, read only: a tag's own cache
+      # couldn't be used by the next tag.
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: any-cpu-macos
+          save-if: false
+
       - name: Build
         run: cargo build --release --workspace --locked
 
