@@ -90,8 +90,8 @@ a small popup and, if you spoke, reads the reply aloud.
    /Applications/FishsticksAndCustard.app/Contents/MacOS/fscd --self-test
    ```
 
-   The self-test speaks a sentence out loud and transcribes it back, so turn your
-   volume up.
+   The self-test makes a sentence with the voice and transcribes it back. You won't
+   hear it: it checks the models, not your speakers.
 
 4. **Start it.** Open **Fishsticks & Custard** from Applications or Spotlight. A fez
    appears in the menu bar. The first time you talk to it, macOS asks whether it may use
@@ -149,7 +149,8 @@ models and check them. In PowerShell, in the unzipped folder (with Scoop, leave 
 .\fscd.exe --self-test 2>&1 | % ToString
 ```
 
-The self-test speaks a sentence out loud and transcribes it back, so turn your volume up.
+The self-test makes a sentence with the voice and transcribes it back. You won't hear it:
+it checks the models, not your speakers.
 Open `fscd.exe` to start it. To start it when you sign in, press Win+R, type
 `shell:startup`, and put a shortcut to `fscd.exe` in the folder that opens.
 
@@ -194,8 +195,8 @@ updates**.
    fscd --self-test
    ```
 
-   The self-test speaks a sentence out loud and transcribes it back, so turn your
-   volume up.
+   The self-test makes a sentence with the voice and transcribes it back. You won't
+   hear it: it checks the models, not your speakers.
 
 6. **Set up the keys, and start it at login:**
 
