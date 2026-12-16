@@ -145,7 +145,7 @@ jobs:
         env:
           LIBCLANG_PATH: C:\Program Files\LLVM\bin
           CMAKE_GENERATOR: Ninja
-        run: cargo build --release --workspace --locked
+        run: packaging/windows/build.ps1
 
       - name: Test
         # PowerShell, not Git Bash: there Git's own `link` (coreutils)
