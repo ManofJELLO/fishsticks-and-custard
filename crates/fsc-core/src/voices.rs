@@ -80,7 +80,6 @@ pub static VOICES: &[VoiceInfo] = &[
     VoiceInfo { lang: "nl", key: "nl_BE-rdh-medium", label: "Rdh (BE)", mb: 63 },
     VoiceInfo { lang: "nl", key: "nl_NL-ronnie-medium", label: "Ronnie (NL)", mb: 63 },
     VoiceInfo { lang: "no", key: "no_NO-talesyntese-medium", label: "Talesyntese", mb: 63 },
-    VoiceInfo { lang: "pl", key: "pl_PL-bass-high", label: "Bass (high quality)", mb: 114 },
     VoiceInfo { lang: "pl", key: "pl_PL-darkman-medium", label: "Darkman", mb: 63 },
     VoiceInfo { lang: "pl", key: "pl_PL-gosia-medium", label: "Gosia", mb: 63 },
     VoiceInfo { lang: "pl", key: "pl_PL-mc_speech-medium", label: "MC Speech", mb: 63 },

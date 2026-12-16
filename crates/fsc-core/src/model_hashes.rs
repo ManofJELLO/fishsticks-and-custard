@@ -154,8 +154,6 @@ pub static SHA256: &[(&str, &str)] = &[
     ("nl_NL-ronnie-medium.onnx.json", "65561cb497fde442608abad1f4eb6d7193e53edbc9ad374a5ae9ee4914fe2586"),
     ("no_NO-talesyntese-medium.onnx", "f5f33d4e2a67cbef7cc5bab6d4b773a815e6a5cb02438509ea9b7493696f539f"),
     ("no_NO-talesyntese-medium.onnx.json", "48a75caac2cd2515e85aa4bc3fbf6c2c5f3b663b811291ca0a71628a51b05865"),
-    ("pl_PL-bass-high.onnx", "73b8408967c58118700f21eb2413cd8b666c7844c6136cf674bf5dd56bde72c2"),
-    ("pl_PL-bass-high.onnx.json", "7bb41aa14fee87a31cc32264119c09e3553335196d3db15b39b1c18790e13c59"),
     ("pl_PL-darkman-medium.onnx", "cf757ee307e3a7c23d5d8f69934deab51683d01c1c6be376d3e13146020f1530"),
     ("pl_PL-darkman-medium.onnx.json", "0d98a67829a1b7ffbce7faacf4ea7bb7a7ce2ebc1598ad0289c0f6c1f352dbd0"),
     ("pl_PL-gosia-medium.onnx", "38f66464240ed74f186e6b7dc13c6e3b22e023426299f25c2b3cc9dfa9373fbc"),
