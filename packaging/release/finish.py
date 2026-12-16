@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""After `git push --tags`: finish the release without watching it.
+
+Points the Homebrew tap and the Scoop bucket at the new version, each as soon
+as its zip is on the tag's GitHub release, then waits for the tag's workflows
+and says how each went. Nothing big is downloaded: the checksum is the one the
+build made, and must be the one GitHub works out for the file it serves.
+
+    packaging/release/finish.py            # the version in Cargo.toml
+    packaging/release/finish.py 0.19.0
+
+Safe to run again: what's already done is left alone.
+"""
+
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+OWNER = "ManofJELLO"
+REPO = f"{OWNER}/fishsticks-and-custard"
+WORKFLOWS = {"package", "macos-app", "windows-app", "deb"}
+EVERY = 20
+GIVE_UP = 90 * 60
+
+
+def out(*cmd, cwd=None):
+    return subprocess.run(cmd, cwd=cwd, check=True, capture_output=True, text=True).stdout
+
+
+def say(text):
+    print(time.strftime("%H:%M:%S"), text, flush=True)
+
+
+def checksum(tag, name):
+    """`name`'s SHA-256 once it's on the release, else None."""
+    try:
+        assets = json.loads(out("gh", "release", "view", "-R", REPO, tag, "--json", "assets"))["assets"]
+    except subprocess.CalledProcessError:
+        return None  # no release yet
+    up = {a["name"]: a.get("digest") or "" for a in assets if a.get("state", "uploaded") == "uploaded"}
+    if not up.get(name) or f"{name}.sha256" not in up:
+        return None
+    made = out("gh", "release", "download", "-R", REPO, tag, "-p", f"{name}.sha256", "-O", "-").split()[0].lower()
+    if up[name] != f"sha256:{made}":
+        sys.exit(f"{name}: the build's checksum is {made}, but GitHub has {up[name]}")
+    return made
+
+
+def swap(text, pattern, new):
+    text, n = re.subn(pattern, lambda m: m[1] + new + m[2], text, flags=re.M)
+    if n != 1:
+        sys.exit(f"{pattern!r} found {n} times, not once")
+    return text
+
+
+def cask(text, version, sha):
+    text = swap(text, r'^(  version ").*(")$', version)
+    return swap(text, r'^(  sha256 ").*(")$', sha)
+
+
+def scoop(text, version, sha):
+    text = swap(text, r'^(    "version": ").*(",)$', version)
+    text = swap(text, r'^(            "url": ").*(",)$',
+                f"https://github.com/{REPO}/releases/download/v{version}/FishsticksAndCustard-{version}-windows-x64.zip")
+    return swap(text, r'^(            "hash": ").*(")$', sha)
+
+
+def publish(repo, file, edit, version, sha):
+    with tempfile.TemporaryDirectory() as tmp:
+        out("git", "clone", "-q", "--depth=1", f"git@github.com:{OWNER}/{repo}.git", tmp)
+        path = Path(tmp) / file
+        new = edit(path.read_text(), version, sha)
+        if new == path.read_text():
+            return say(f"{repo}: already at {version}")
+        path.write_text(new)
+        if path.suffix == ".json":
+            json.loads(new)
+        out("git", "commit", "-qam", f"fishsticks-and-custard {version}", cwd=tmp)
+        if not out("git", "log", "-1", "--format=%ae", cwd=tmp).strip().endswith("@users.noreply.github.com"):
+            sys.exit(f"{repo}: the commit isn't by a GitHub noreply address; not pushed")
+        out("git", "push", "-q", cwd=tmp)
+    say(f"{repo}: now at {version} ({sha[:12]}…)")
+
+
+def main():
+    version = sys.argv[1] if len(sys.argv) > 1 else re.search(r'^version = "(.*)"', (ROOT / "Cargo.toml").read_text(), re.M)[1]
+    tag = f"v{version}"
+    todo = [
+        (f"FishsticksAndCustard-{version}.zip", "homebrew-tap", "Casks/fishsticks-and-custard.rb", cask),
+        (f"FishsticksAndCustard-{version}-windows-x64.zip", "scoop-bucket", "bucket/fishsticks-and-custard.json", scoop),
+    ]
+    told, end = {}, time.monotonic() + GIVE_UP
+    while time.monotonic() < end:
+        for item in list(todo):
+            name, repo, file, edit = item
+            if sha := checksum(tag, name):
+                publish(repo, file, edit, version, sha)
+                todo.remove(item)
+        runs = json.loads(out("gh", "run", "list", "-R", REPO, "--branch", tag, "--limit", "20",
+                              "--json", "workflowName,status,conclusion,databaseId"))
+        # Newest first: a rerun replaces the one before it.
+        for r in reversed(runs):
+            if r["status"] == "completed" and told.get(r["workflowName"]) != (r["databaseId"], r["conclusion"]):
+                told[r["workflowName"]] = (r["databaseId"], r["conclusion"])
+                say(f"{r['workflowName']}: {r['conclusion']} ({r['databaseId']})")
+        if WORKFLOWS <= told.keys():
+            bad = [w for w in WORKFLOWS if told[w][1] != "success"]
+            if bad or not todo:
+                return say(f"{tag}: " + (f"FAILED: {', '.join(bad)}" if bad else "everything is out")) or bool(bad)
+        time.sleep(EVERY)
+    say(f"{tag}: gave up waiting")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

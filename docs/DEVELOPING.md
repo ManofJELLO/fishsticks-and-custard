@@ -116,15 +116,23 @@ tested, and commit `tested.json` with the release.
 
 Bump `version` in `Cargo.toml` and `pkgver` in `packaging/arch/PKGBUILD` (they must match),
 run `cargo update -w`, regenerate `packaging/arch/.SRCINFO` (`makepkg --printsrcinfo`),
-commit, then `git tag vX.Y.Z && git push --tags`. The `package` workflow builds, signs and
-publishes it to the `repo` release.
+commit, then `git tag vX.Y.Z && git push origin main vX.Y.Z`. If `ci` passed on the commit
+before, don't wait for it again: the version is all that changed, and every release
+workflow starts what it built before publishing it.
 
-The same tag starts the `macos-app` workflow, which builds the `.app`, zips it and attaches
-the zip and its `.sha256` to the tag's GitHub release (a tag with a suffix, like
-`v0.10.0-beta.1`, makes a pre-release and skips the Linux package). Then set `version` and
-`sha256` in `Casks/fishsticks-and-custard.rb` in
-[ManofJELLO/homebrew-tap](https://github.com/ManofJELLO/homebrew-tap) (the template is
-`packaging/homebrew/`) and push it.
+The tag starts four workflows at once, which take 10 to 25 minutes:
+- `package` builds, signs and publishes the Arch package to the `repo` release.
+- `macos-app` and `windows-app` attach their files and checksums to the tag's GitHub
+  release. They start from what `ci` built on `main`, so push `main` first when the
+  dependencies changed. A tag with a suffix, like `v0.10.0-beta.1`, makes a pre-release and
+  skips the Linux packages.
+- `deb` does the same for Debian and Ubuntu, and updates their apt repositories.
+
+Then run `packaging/release/finish.py`. It points
+[homebrew-tap](https://github.com/ManofJELLO/homebrew-tap) and
+[scoop-bucket](https://github.com/ManofJELLO/scoop-bucket) at the new version as soon as
+each one's zip is up, waits for the workflows, and says if one failed. The templates for
+both are in `packaging/homebrew/` and `packaging/scoop/`.
 
 ## Screenshots
 
