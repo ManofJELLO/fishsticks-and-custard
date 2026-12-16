@@ -1,6 +1,7 @@
 // The few Qt calls the bridge needs that cxx-qt-lib doesn't bind.
 #pragma once
 
+#include <QtCore/QByteArray>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QMargins>
 #include <QtCore/QObject>
@@ -8,12 +9,17 @@
 #include <QtCore/QString>
 #include <QtCore/QVariant>
 #include <QtGui/QClipboard>
+#include <QtGui/QFont>
+#include <QtGui/QFontDatabase>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QIcon>
 #include <QtGui/QScreen>
 #include <QtGui/QWindow>
 #include <QtQuick/QQuickWindow>
 #include <QtQuick/QSGRendererInterface>
+
+#include "blur.h"
+#include "rust/cxx.h"
 
 #ifdef __linux__
 #include <cstring>
@@ -48,6 +54,35 @@ inline void set_clipboard(const QString& text)
 {
     if (QClipboard* c = QGuiApplication::clipboard()) {
         c->setText(text);
+    }
+}
+
+// Whether the system has a font family.
+inline bool has_font(const QString& family)
+{
+    return QFontDatabase::hasFamily(family);
+}
+
+// Make a font built into fscd available, to fscd alone. Its bytes are used
+// where they are, so they must stay (they're static).
+inline void add_font(rust::Slice<const uint8_t> bytes)
+{
+    QFontDatabase::addApplicationFontFromData(
+        QByteArray::fromRawData(reinterpret_cast<const char*>(bytes.data()), qsizetype(bytes.size())));
+}
+
+// Where `family` isn't installed, or lacks a character, `other` is used.
+inline void back_font(const QString& family, const QString& other)
+{
+    QFont::insertSubstitution(family, other);
+}
+
+// The part of a window that takes the pointer; the rest lets it through to
+// what's behind.
+inline void set_mask(QObject* window, int x, int y, int w, int h)
+{
+    if (auto* win = qobject_cast<QWindow*>(window)) {
+        win->setMask(QRegion(x, y, w, h));
     }
 }
 

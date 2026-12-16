@@ -190,6 +190,7 @@ fn run() -> Result<()> {
     }
     #[cfg(not(target_os = "linux"))]
     let keys = cfg.keys.clone();
+    let ui_font = cfg.ui.font.clone();
     // A hex colour in the config pins the accent; otherwise follow the desktop.
     let accent = Rgb::from_hex(&cfg.ui.accent);
 
@@ -310,6 +311,7 @@ fn run() -> Result<()> {
         eprintln!("fsc: OpenGL isn't working here (check the graphics driver), so the popup is drawn in software");
         qt::bridge::qobject::draw_in_software();
     }
+    fonts(&ui_font);
     // The popup's panel is see-through with rounded corners: on Windows the
     // window has to ask for an alpha channel to show them.
     qt::bridge::qobject::alpha_windows();
@@ -364,6 +366,30 @@ fn run() -> Result<()> {
     }
     #[allow(unreachable_code)]
     Ok(())
+}
+
+/// The popup's icons (the microphone, the gear, the ticks) are a Nerd Font's,
+/// which most systems don't have: fscd carries one, used where it isn't
+/// installed. It also stands in for `[ui] font` where that isn't installed,
+/// or has no such icons.
+fn fonts(ui_font: &str) {
+    use qt::bridge::qobject::{add_font, back_font, has_font};
+    const NERD: &str = "0xProto Nerd Font";
+    let nerd = QString::from(NERD);
+    if !has_font(&nerd) {
+        add_font(include_bytes!("../fonts/0xProtoNerdFont-Regular.ttf"));
+        add_font(include_bytes!("../fonts/0xProtoNerdFont-Bold.ttf"));
+        if !has_font(&nerd) {
+            eprintln!("fsc: the built-in font didn't load, so some icons may be missing");
+        }
+    }
+    if ui_font != NERD {
+        let wanted = QString::from(ui_font);
+        if !has_font(&wanted) {
+            eprintln!("fsc: the font {ui_font:?} isn't installed; using {NERD}");
+        }
+        back_font(&wanted, &nerd);
+    }
 }
 
 /// `fscd --dump-icons DIR`: write the tray icon variants as PNGs for a look.

@@ -5,7 +5,8 @@
 //!   layer, a tint over the system's glass, which rounds to `RADIUS` too;
 //!   on Windows, like layer, with the system's corners (`WINDOWS_RADIUS`)
 //!   over its blur.
-//! - layer: rounded with a hairline edge, at `ui.opacity`. With
+//! - layer: rounded with a hairline edge, at `ui.opacity`, in a soft shadow
+//!   of its own (qml/Shadow.qml), as Hyprland gives layers none. With
 //!   `ui.gradient` the opacity follows the content: most see-through behind
 //!   the visualiser, most solid behind text, with smooth fades between.
 //!
@@ -38,6 +39,10 @@ pub const WINDOWS_RADIUS: f64 = 8.0;
 /// and the outline's width (`brutal.ink_width`).
 pub const BRUTAL_SHADOW: f64 = spec::BRUTAL_SHADOW_LARGE;
 const BRUTAL_INK: f64 = spec::BRUTAL_INK_WIDTH;
+/// Room round a layer popup's panel for the shadow it casts (qml/Shadow.qml).
+/// Enough for the widest, neumorphic's: its offset and three times its blur.
+/// The same in every style, so a change of style moves nothing.
+pub const ROOM: f64 = spec::DEPTH_NORMAL * (spec::NEU_FLOAT_OFFSET + 3.0 * spec::NEU_FLOAT_BLUR);
 /// Fade length between regions.
 const FADE: f64 = 14.0;
 
@@ -66,6 +71,8 @@ pub struct Look {
     pub style: Style,
     /// Acrylic: how opaque the panel's tint is.
     pub frost: f64,
+    /// A layer popup: it casts its own shadow, which the compositor doesn't.
+    pub layer: bool,
     /// The corners' radius, where the style rounds them: `RADIUS`, or
     /// `WINDOWS_RADIUS` over Windows' blur.
     pub corner: f64,
@@ -81,6 +88,27 @@ impl Look {
     pub fn shadow(&self) -> f64 {
         if self.style == Style::Neubrutalism && self.framed { BRUTAL_SHADOW } else { 0.0 }
     }
+
+    /// Room round the panel for the soft shadow of a layer popup.
+    pub fn room(&self) -> f64 {
+        if self.layer { ROOM } else { 0.0 }
+    }
+
+    /// What's behind shows through the panel somewhere.
+    pub fn see_through(&self) -> bool {
+        match self.style {
+            Style::Acrylic => true,
+            Style::Original => self.gradient || self.opacity < 1.0,
+            Style::Neumorphic | Style::Neubrutalism => self.opacity < 1.0,
+        }
+    }
+}
+
+/// The panel's background. HyprCustard's dark popups are a little lighter in
+/// neumorphic, to stand apart from a dark window where a dark shadow can't
+/// show (its Theme.qml's popupFill); the layer popup is too.
+pub fn ground(bg: Rgb, style: Style, layer: bool) -> Rgb {
+    if layer && style == Style::Neumorphic && dark(bg) { bg.shade(spec::NEU_POPUP_SHADE) } else { bg }
 }
 
 /// Dark or light as qml/Look.qml decides it, so both pick the same numbers.
@@ -226,10 +254,26 @@ mod preview {
         for (mode, name) in [(ThemeMode::Dark, "dark"), (ThemeMode::Light, "light")] {
             for style in Style::ALL {
                 let mut c = Canvas::new(w, h, 2.0).unwrap();
-                let look = Look { framed: true, opacity: 0.85, gradient: true, edge: true, style, frost: 0.6, corner: RADIUS };
+                let look = Look { framed: true, opacity: 0.85, gradient: true, edge: true, style, frost: 0.6, layer: true, corner: RADIUS };
                 draw(&mut c, w, h, &Palette::new(mode, NOTHING_RED), regions, look);
                 c.pixmap().save_png(format!("{dir}/panel-{}-{name}.png", style.key())).unwrap();
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_dark_neumorphic_layer_is_lifted() {
+        let (black, white) = (Rgb(0.0, 0.0, 0.0), Rgb(1.0, 1.0, 1.0));
+        assert!(ground(black, Style::Neumorphic, true).luma() > 0.05);
+        assert_eq!(ground(black, Style::Neumorphic, false), black);
+        assert_eq!(ground(white, Style::Neumorphic, true), white);
+        for style in [Style::Original, Style::Neubrutalism, Style::Acrylic] {
+            assert_eq!(ground(black, style, true), black);
         }
     }
 }

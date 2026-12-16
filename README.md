@@ -686,7 +686,7 @@ Some settings you might want to change:
 
 | Setting | What it does |
 |---|---|
-| `[ui] surface` | `"window"` (default) is a normal floating window. `"layer"` pins the popup to a screen edge or corner (`anchor`, `margin`, `margin_x`; also **Position** in the tray menu, or `fsc position`); not on GNOME, where it stays a window. On macOS the popup always sits where `anchor` and the margins say (by default centred at the top, 120 px below the menu bar). `"headless"` shows no popup: you talk to it, and questions and typed replies arrive as notifications. |
+| `[ui] surface` | `"window"` (default) is a normal floating window. `"layer"` pins the popup to a screen edge or corner (`anchor`, `margin`, `margin_x`; also **Position** in the tray menu, or `fsc position`) and draws its own shadow, which desktops only give to windows; not on GNOME, where it stays a window. On macOS the popup always sits where `anchor` and the margins say (by default centred at the top, 120 px below the menu bar). `"headless"` shows no popup: you talk to it, and questions and typed replies arrive as notifications. |
 | `[ui] tray_icon` | `"police-box"` (default), `"fishbone"` or `"fez"` (the default on macOS, where the menu bar shows icons in one colour). |
 | `[ui] glass`, `opacity` | macOS: the popup sits on the system's glass (Liquid Glass on macOS 26 and later), like the system's own launcher. `opacity` adds a tint over it (0, none, by default; higher is darker in dark mode, lighter in light mode). `glass = false` gives a solid panel. On Windows 11, the acrylic style sits on the system's blur, with Windows' own smaller corners; `glass = false` turns that off there. |
 | `[ui] visualiser` | `"spectrum"` (default) shows bars, `"loudness"` shows a level over time. |
@@ -694,6 +694,7 @@ Some settings you might want to change:
 | `[ui] palette` | Linux: where the popup's colours come from. `"qt"` (default) is your Qt theme, `"gtk"` your GTK theme with your own gtk.css on top, `"app"` the app's own black and white. Also under **Colours** in the tray menu, or `fsc palette`. |
 | `[ui] style` | How the popup is drawn: `"original"` (default, hairline pills), or one of HyprCustard's three styles: `"neumorphic"` (soft raised and pressed-in shapes), `"neubrutalism"` (thick black outlines, hard shadows, square corners, always solid) or `"acrylic"` (frosted, the desktop blurred behind; its frost is `opacity`). Colours still come from `palette`. Also under **Style** in the tray menu, or `fsc style`. |
 | `[ui] caret` | The text field's caret drawn in the style (on by default, as HyprCustard draws it): acrylic's is a bright line in a cool-to-warm glow, neubrutalism's a thick accent block with a hard shadow, neumorphic's the original style's glowing line, in your accent colour (Qt's, or the desktop's). In the original style it's the same glowing line in FSC's red on Linux, and acrylic's on a Mac, like the system's launcher. `false` gives a thin accent line. |
+| `[ui] font` | The popup's font, `"0xProto Nerd Font"` by default. FSC carries that one itself, so there's nothing to install. It's also used for the icons if the font you pick has none, and in place of a font that isn't installed. |
 | `[ui] width`, `max_height` | The popup's width, and how tall the conversation gets before it scrolls (until you press EXPAND). |
 | `[voice] end_silence_ms` | How long a pause ends what you're saying. Raise it if it cuts you off mid-thought. |
 | `[voice] conversation` | Set it to `false` to stop listening again after each spoken reply. |
@@ -824,6 +825,10 @@ with `fsc setup-keys`, run it again to add the new key. On Hyprland, Sway and ni
 needs `grim` and `slurp` (`sudo pacman -S grim slurp`, or `sudo apt install grim slurp`).
 
 ---
+
+The popup's font is [0xProto](https://github.com/0xType/0xProto) with the icons of
+[Nerd Fonts](https://www.nerdfonts.com), under the
+[SIL Open Font License](crates/fsc-app/fonts/OFL.txt).
 
 To build from source, run `cd packaging/arch && makepkg -si`. For working on the code, see
 [docs/DEVELOPING.md](docs/DEVELOPING.md).

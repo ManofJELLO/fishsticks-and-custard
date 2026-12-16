@@ -12,8 +12,10 @@ Window {
     title: "Fishsticks & Custard"
     color: "transparent"
     visible: false
-    width: Backend.popupWidth
-    height: popup.implicitHeight
+    // The panel, and room round it for its shadow. The margins are less by
+    // the same room (Backend.layerMargins), so the panel is where they say.
+    width: Backend.popupWidth + 2 * Backend.shadowRoom
+    height: popup.implicitHeight + 2 * Backend.shadowRoom
 
     LayerShell.Window.scope: "fsc"
     LayerShell.Window.layer: LayerShell.Window.LayerOverlay
@@ -42,9 +44,23 @@ Window {
         }
     }
 
+    // Clicks on the shadow go to what's behind it, and nothing is blurred
+    // there. Again at every change of size, for the frame that shows it.
+    function fit() {
+        if (win.visible) Backend.fitLayer(win, win.width, win.height)
+    }
+    onWidthChanged: win.fit()
+    onHeightChanged: win.fit()
+    onVisibleChanged: if (!win.visible) Backend.layerHidden()
+
+    Shadow {
+        anchors.fill: popup
+    }
+
     Popup {
         id: popup
         anchors.fill: parent
+        anchors.margins: Backend.shadowRoom
         focus: true
     }
 
@@ -57,12 +73,15 @@ Window {
         target: Backend
         function onShowPopup(focus) {
             win.visible = true
+            win.fit()
             if (focus) {
                 win.requestActivate()
                 popup.focusEntry()
             }
         }
         function onHidePopup() { win.visible = false }
+        // Another style may be see-through where this one wasn't, or square.
+        function onStyleChanged() { Qt.callLater(win.fit) }
         // A new Position: the anchors follow Backend.anchors; the margins
         // go on the edges it's pinned to now.
         function onPlacementChanged() { Backend.layerMargins(win.LayerShell.Window) }

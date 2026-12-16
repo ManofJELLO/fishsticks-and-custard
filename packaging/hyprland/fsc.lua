@@ -23,8 +23,9 @@ hl.window_rule({
 
 -- Layer mode (ui.surface = "layer") ---------------------------------------
 -- A corner/edge popup placed by ui.anchor / ui.margin. Layers get no border
--- or shadow from Hyprland; transparency comes from ui.opacity / ui.gradient.
--- ignore_alpha keeps blur off the transparent rounded corners.
+-- or shadow from Hyprland, so fsc draws its own shadow; transparency comes
+-- from ui.opacity / ui.gradient. fsc asks for blur behind the panel only;
+-- ignore_alpha keeps it off the rounded corners on an older Hyprland.
 hl.layer_rule({
     name         = "fsc-layer",
     match        = { namespace = "^fsc$" },

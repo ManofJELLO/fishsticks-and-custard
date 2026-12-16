@@ -35,6 +35,14 @@ packaging/        Hyprland snippet, example config, Arch PKGBUILD + signing key,
   view. Layer mode uses layer-shell-qt's QML module (`LayerPopup.qml`), so nothing
   links against it. Where the compositor has no `zwlr_layer_shell_v1` (GNOME),
   `fsc::has_layer_shell()` in `cpp/fsc_qt.h` says so at start and fscd uses the window.
+  Compositors give layers no shadow, so `Shadow.qml` draws HyprCustard's: the window is
+  bigger than the panel by `panel::ROOM` all round, the margins are less by as much, and
+  the room lets clicks through. `cpp/blur.cpp` has the compositor blur behind the panel
+  only (ext-background-effect-v1), as a layer rule would blur behind the shadow too; it
+  needs Qt's private headers (Debian: `qt6-base-private-dev`), and is left out without.
+- **The font** (`crates/fsc-app/fonts`, from Nerd Fonts v3.5.1) is built into fscd and
+  loaded where the system doesn't have it. Use its icons in the popup, not other symbols
+  such as ✓ or ⏎, which depend on what else is installed.
 - **Platforms:** the IPC transport (`fsc_core::ipc`: Unix socket, or a named pipe on
   Windows), paths, the mic list (`pw-dump` on Linux, cpal elsewhere) and desktop calls
   (`fsc-app/src/platform.rs`) are the platform-specific parts. The tray and the

@@ -51,7 +51,7 @@ glass = true                  # macOS only: the system's glass behind the panel 
 # All modes:
 width = 680
 max_height = 360              # conversation area before it scrolls (EXPAND gives it ~70% of the screen)
-font = "0xProto Nerd Font"
+font = "0xProto Nerd Font"    # built in; also used for the icons if yours has none
 accent = "system"             # desktop accent (else the Qt palette's); or hex, e.g. "#D71921"
 theme = "auto"                # light/dark for the tray icon (and palette = "app"): "auto" follows the desktop portal; or "dark" / "light"
 palette = "qt"                # Linux: the popup's colours from your "qt" theme (qt6ct, KDE), your "gtk" theme

@@ -34,6 +34,29 @@ pub mod qobject {
         #[namespace = "fsc"]
         unsafe fn set_margins(layer_window: *mut QObject, left: i32, top: i32, right: i32, bottom: i32);
 
+        /// The system has this font family.
+        #[namespace = "fsc"]
+        fn has_font(family: &QString) -> bool;
+
+        /// Make a font built into fscd available to it.
+        #[namespace = "fsc"]
+        fn add_font(bytes: &'static [u8]);
+
+        /// Use `other` where `family` is missing, or lacks a character.
+        #[namespace = "fsc"]
+        fn back_font(family: &QString, other: &QString);
+
+        /// The part of a window that takes the pointer.
+        #[namespace = "fsc"]
+        unsafe fn set_mask(window: *mut QObject, x: i32, y: i32, w: i32, h: i32);
+
+        /// The part of a window the compositor blurs behind (cpp/blur.h).
+        #[namespace = "fsc"]
+        unsafe fn blur_behind(window: *mut QObject, x: i32, y: i32, w: i32, h: i32, radius: i32, on: bool);
+
+        #[namespace = "fsc"]
+        fn forget_blur();
+
         #[namespace = "fsc"]
         fn quit_app();
 
@@ -114,6 +137,10 @@ pub mod qobject {
         #[qproperty(f64, frost)]
         /// Room at the panel's right and bottom for neubrutalism's shadow.
         #[qproperty(i32, panel_shadow, cxx_name = "panelShadow")]
+        /// Room round the panel for its own shadow (the layer popup), and
+        /// the panel's corners.
+        #[qproperty(i32, shadow_room, cxx_name = "shadowRoom")]
+        #[qproperty(i32, panel_radius, cxx_name = "panelRadius")]
         /// The caret drawn in the style (`[ui] caret`).
         #[qproperty(bool, styled_caret, cxx_name = "styledCaret")]
         #[qproperty(QString, surface)]
@@ -289,6 +316,18 @@ pub mod qobject {
         #[cxx_name = "layerMargins"]
         unsafe fn layer_margins(self: Pin<&mut Backend>, layer_window: *mut QObject);
 
+        /// The layer popup's window is bigger than its panel, by the room for
+        /// the panel's shadow: the shadow lets clicks through, and isn't
+        /// blurred behind. After it's shown, resized or restyled.
+        #[qinvokable]
+        #[cxx_name = "fitLayer"]
+        unsafe fn fit_layer(self: Pin<&mut Backend>, window: *mut QObject, width: i32, height: i32);
+
+        /// The layer popup was hidden.
+        #[qinvokable]
+        #[cxx_name = "layerHidden"]
+        fn layer_hidden(self: Pin<&mut Backend>);
+
         /// macOS: put the popup's window where `[ui] anchor` and the margins
         /// say (`opening`, or the anchor changed); else, as it grows or
         /// shrinks, keep its bottom edge if it's pinned there, and keep it
@@ -357,6 +396,8 @@ pub struct BackendRust {
     style: QString,
     frost: f64,
     panel_shadow: i32,
+    shadow_room: i32,
+    panel_radius: i32,
     styled_caret: bool,
     surface: QString,
     popup_width: i32,
@@ -591,6 +632,8 @@ impl qobject::Backend {
         self.as_mut().set_styled_caret(caret);
         self.as_mut().set_frost(look.frost);
         self.as_mut().set_panel_shadow(look.shadow() as i32);
+        self.as_mut().set_shadow_room(look.room() as i32);
+        self.as_mut().set_panel_radius(look.radius() as i32);
         // The panel is drawn when QML lays it out (`paintPanel`), which a
         // colour change doesn't cause.
         self.as_mut().repaint(&QString::from("panel"));
@@ -702,11 +745,31 @@ impl qobject::Backend {
         let Some(ctl) = this.rust().ctl.as_ref() else { return };
         let ui = &ctl.cfg.ui;
         let (top, bottom, left, right) = ui.anchor.edges();
-        let m = |on: bool, v: i32| if on { v } else { 0 };
+        // Less the shadow's room, so the panel itself is where they say.
+        let room = ctl.panel_look().room() as i32;
+        let m = |on: bool, v: i32| if on { v - room } else { 0 };
         // SAFETY: QML passes the live attached object (or null, which is checked).
         unsafe {
             qobject::set_margins(layer_window, m(left, ui.margin_x), m(top, ui.margin), m(right, ui.margin_x), m(bottom, ui.margin));
         }
+    }
+
+    /// # Safety
+    /// `window` is the popup's live Window, from QML (or null).
+    pub unsafe fn fit_layer(self: Pin<&mut Self>, window: *mut qobject::QObject, width: i32, height: i32) {
+        let this = self.as_ref();
+        let Some(look) = this.rust().ctl.as_ref().map(Controller::panel_look) else { return };
+        let room = look.room() as i32;
+        let (w, h) = (width - 2 * room, height - 2 * room);
+        // SAFETY: the helpers check it's a window.
+        unsafe {
+            qobject::set_mask(window, room, room, w, h);
+            qobject::blur_behind(window, room, room, w, h, look.radius() as i32, look.see_through());
+        }
+    }
+
+    pub fn layer_hidden(self: Pin<&mut Self>) {
+        qobject::forget_blur();
     }
 
     /// # Safety

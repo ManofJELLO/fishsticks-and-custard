@@ -109,6 +109,13 @@ QtObject {
     readonly property color dropShadow: Qt.rgba(0, 0, 0, specAcrylicDropAlpha)
     readonly property color rim: Qt.rgba(1, 1, 1, specAcrylicRimAlpha)
     readonly property color innerShadow: Qt.rgba(0, 0, 0, specAcrylicInnerAlpha)
+    // The layer popup's own shadow (Shadow.qml), as HyprCustard's bar casts
+    // its menus' (its bar/Neu.qml, `floating`): one plain dark shadow, not a
+    // dark and a light one, as it falls on whatever is behind. The original
+    // style takes it too.
+    readonly property color floatShadow: acrylic ? dropShadow : Qt.rgba(0, 0, 0, specNeuFloatAlpha)
+    readonly property real floatOffset: specDepthNormal * (acrylic ? specAcrylicDropOffset : specNeuFloatOffset)
+    readonly property real floatBlur: specDepthNormal * (acrylic ? specAcrylicDropBlur : specNeuFloatBlur)
     // Neubrutalism's outline and hard shadow: black on any background.
     readonly property color ink: _shade(bg, specBrutalInkShade)
     readonly property int inkWidth: specBrutalInkWidth

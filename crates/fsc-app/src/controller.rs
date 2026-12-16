@@ -1450,6 +1450,7 @@ impl Controller {
             return Reply::err(format!("style {name:?}? Use original, neumorphic, neubrutalism or acrylic"));
         };
         self.cfg.ui.style = style;
+        self.refresh_palette();
         // Redrawn with the colours: the panel, and the shapes in QML.
         self.effects.push(Effect::Palette);
         self.push_tray();
@@ -2112,7 +2113,7 @@ impl Controller {
         let open: Vec<String> = self.st.asks.iter().map(|a| a.ask.id.clone()).collect();
         for id in open {
             self.send_answer(&id, Answer::Deny);
-            self.close_ask(&id, "✕ DENIED (CLOSED)");
+            self.close_ask(&id, "󰅖 DENIED (CLOSED)");
         }
         self.cancel_listen();
         self.end_conversation();
@@ -2198,7 +2199,7 @@ impl Controller {
         let lang = self.st.spoken.language();
         if let Some(answer) = permission::parse_answer(text, lang) {
             if answer == Answer::Always {
-                self.answer_ask_noted(id, Answer::Once, "✓ ALLOWED ONCE · ALWAYS NEEDS A CLICK");
+                self.answer_ask_noted(id, Answer::Once, "󰄬 ALLOWED ONCE · ALWAYS NEEDS A CLICK");
             } else {
                 self.answer_ask(id, answer);
             }
@@ -2222,9 +2223,9 @@ impl Controller {
         let can_always = self.st.asks.iter().find(|a| a.ask.id == id).is_some_and(|a| a.ask.can_always);
         let answer = if answer == Answer::Always && !can_always { Answer::Once } else { answer };
         let note = match answer {
-            Answer::Once => "✓ ALLOWED",
-            Answer::Always => "✓ ALLOWED · WON'T ASK AGAIN",
-            Answer::Deny => "✕ DENIED",
+            Answer::Once => "󰄬 ALLOWED",
+            Answer::Always => "󰄬 ALLOWED · WON'T ASK AGAIN",
+            Answer::Deny => "󰅖 DENIED",
         };
         self.answer_ask_noted(id, answer, note);
     }
@@ -2340,6 +2341,7 @@ impl Controller {
             edge,
             style,
             frost,
+            layer: ui.surface == Surface::Layer && cfg!(target_os = "linux"),
             corner: panel::RADIUS,
         };
         match ui.surface {
@@ -2409,7 +2411,7 @@ impl Controller {
     fn refresh_palette(&mut self) {
         let st = &self.st;
         let accent = self.accent_pin.or(st.desktop_accent);
-        let palette = match st.palette_source {
+        let mut palette = match st.palette_source {
             PaletteSource::Qt => Palette::from_system(st.system, accent, st.theme),
             // Until the files are read: the app's own, not Qt's.
             PaletteSource::Gtk if st.gtk == SystemColors::default() => Palette::new(st.theme, style::NOTHING_RED),
@@ -2417,7 +2419,9 @@ impl Controller {
             // The app's own: only a pinned accent changes it.
             PaletteSource::App => Palette::new(st.theme, self.accent_pin.unwrap_or(style::NOTHING_RED)),
         };
-        if st.palette != palette {
+        let look = self.panel_look();
+        palette.bg = panel::ground(palette.bg, look.style, look.layer);
+        if self.st.palette != palette {
             self.st.palette = palette;
             self.effects.push(Effect::Palette);
         }
@@ -2469,7 +2473,7 @@ impl Controller {
     fn restore_meta(&mut self) {
         let st = &self.st;
         let mode = st.choices.mode.as_ref().map(|m| format!("{}  ·  ", m.current_name().to_uppercase())).unwrap_or_default();
-        let text = format!("{}  ·  {mode}⏎ SEND  ·  ESC", st.model);
+        let text = format!("{}  ·  {mode}󰌑 SEND  ·  ESC", st.model);
         self.set_meta(text);
     }
 
