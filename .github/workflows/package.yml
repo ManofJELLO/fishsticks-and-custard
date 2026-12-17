@@ -64,6 +64,16 @@ jobs:
           echo "$KEY" | sudo -u builder gpg --batch --import
           echo "FPR=$(cat packaging/arch/signing-key.fpr)" >> "$GITHUB_ENV"
 
+      # The PKGBUILD does this too; here for tags from before it did (0.20.0).
+      - name: Shaders for the newest glslc
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$PWD"
+          git fetch -q --depth 1 origin main
+          git show FETCH_HEAD:packaging/fix-shaders.sh > /opt/fix-shaders.sh
+          sudo -u builder cargo fetch --locked
+          sudo -u builder bash /opt/fix-shaders.sh
+
       - name: Build and sign package
         shell: bash
         run: |

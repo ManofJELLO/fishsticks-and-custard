@@ -69,8 +69,12 @@ packaging/        Hyprland snippet, example config, Arch PKGBUILD + signing key,
 
 ```sh
 sudo pacman -S --needed clang vulkan-headers espeak-ng qt6-base qt6-declarative qt6-wayland layer-shell-qt
+cargo fetch --locked && packaging/fix-shaders.sh
 cargo build --release
 ```
+
+Without `fix-shaders.sh`, linking fails on missing `set_rows_*_rte` symbols where `glslc` is
+2026.5 or newer, as on Arch.
 
 The first build compiles whisper.cpp and its Vulkan shaders. On a machine that
 dislikes sustained all-core load, limit it: `CMAKE_BUILD_PARALLEL_LEVEL=4 cargo build -j 4`.
