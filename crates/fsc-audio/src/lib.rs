@@ -493,7 +493,14 @@ impl WakeDetector {
             .name("fsc-wake-stt".into())
             .spawn(move || {
                 stt.wait_for_speech();
-                let text = stt.hear(Listen::Wake, &audio, &stop).unwrap_or_default();
+                // Other talk going on (a TV, a call) is hardly ever the
+                // phrase, and takes all of a slow PC: a quick look first.
+                let going_on = matches!(lead, wake::Lead::Any(_)) && !heard_early;
+                let glance = going_on.then(|| stt.glance(&audio, &stop)).flatten().and_then(Result::ok);
+                let text = match glance {
+                    Some(text) if !wake::nearly(&text, &phrase) => text,
+                    _ => stt.hear(Listen::Wake, &audio, &stop).unwrap_or_default(),
+                };
                 let language = stt.language();
                 let found = wake::match_wake_after(&text, &phrase, lead, &language);
                 let said_more = found.as_ref().is_some_and(|r| !r.trim().is_empty());

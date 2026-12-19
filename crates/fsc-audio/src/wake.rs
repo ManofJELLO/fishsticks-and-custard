@@ -141,6 +141,28 @@ pub fn could_start(text: &str, phrase: &str) -> bool {
     false
 }
 
+/// Fewer words than this from seconds of speech, and whisper stopped short.
+const STOPPED_SHORT: usize = 4;
+
+/// Whether `text`, heard at a glance in a stretch of speech, leaves it open
+/// that the phrase was in it. Something like it or its start was heard (half
+/// the letters right will do: "lendostics and custard"), or too little to
+/// tell: whisper can stop at a word or two ("Ok."), with the phrase after
+/// them. About one in six stretches of other talk does (2026-12-19).
+pub fn nearly(text: &str, phrase: &str) -> bool {
+    let target = sound(&normalize(phrase).split_whitespace().collect::<String>());
+    let target_words = normalize(phrase).split_whitespace().count();
+    let words: Vec<String> = normalize(text).split_whitespace().map(sound).collect();
+    let like = (0..words.len()).any(|start| {
+        let mut joined = String::new();
+        words[start..].iter().take(target_words + 3).any(|w| {
+            joined.push_str(w);
+            levenshtein(&joined, &target) <= target.chars().count() / 2
+        })
+    });
+    words.len() < STOPPED_SHORT || like || could_start(text, phrase) || mentions(text, phrase)
+}
+
 /// Whether the phrase appears anywhere in `text`. Used to recognise our
 /// own voice saying it, picked up by the mic.
 pub fn mentions(text: &str, phrase: &str) -> bool {
@@ -335,9 +357,19 @@ fn levenshtein(a: &str, b: &str) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{Lead, check_phrase, could_start, match_wake, match_wake_after, mentions, spelling};
+    use super::{Lead, check_phrase, could_start, match_wake, match_wake_after, mentions, nearly, spelling};
 
     const P: &str = "fishsticks and custard";
+
+    #[test]
+    fn nearly_the_phrase() {
+        for near in ["Ok, lendostics and custard. Set a time", "so I told him fish sticks and custard", "and then fishsticks and", "Vistix in custard", "", "Ok.", "High Festics"] {
+            assert!(nearly(near, P), "{near}");
+        }
+        for far in ["and we could have a remote control that", "the fish was fine, and the dessert", "so the customers want a fancy design"] {
+            assert!(!nearly(far, P), "{far}");
+        }
+    }
 
     #[test]
     fn the_first_word_misheard() {

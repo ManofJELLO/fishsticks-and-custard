@@ -63,6 +63,11 @@ packaging/        Hyprland snippet, example config, Arch PKGBUILD + signing key,
   where whisper is slow), while the rest of `end_silence_ms` shows whether that was all. If
   the user carries on, the run is dropped (`Wanted` in `stt.rs`); whisper.cpp only looks at
   that between its encoder and decoder.
+- **A TV or a call in the background:** speech that goes on and on is checked for the wake
+  phrase every 2 s. On the CPU that's a glance first (`Stt::glance`: a shorter window, no
+  retries), and the usual check only if the glance is `wake::nearly` the phrase or stopped
+  after a word or two. Judge changes to it by a few hundred calls over real talk: single
+  ones come and go.
 - **Slow PCs:** what turned out too slow (the GPU, or the bigger model on the CPU) is kept
   for a week in `speech-speeds.json` beside the log (`fsc-audio/src/speeds.rs`), so it isn't
   timed again at every start. It's forgotten with a new version, or other models or

@@ -459,6 +459,20 @@ impl Stt {
         if slow { AHEAD_AFTER_SLOW } else { AHEAD_AFTER }
     }
 
+    /// A quick look through speech that goes on and on (a TV, a call) for
+    /// the wake phrase, at half the work of `Listen::Wake`: if this is
+    /// `wake::nearly` the phrase, hear it properly. `None` where it wouldn't
+    /// save anything, or hasn't been tried: on the GPU, or without a prompt.
+    pub fn glance(&self, pcm: &[f32], stop: &AtomicBool) -> Option<Result<String>> {
+        let (language, phrase) = self.languages();
+        let language = wake_language(&phrase, &language);
+        let prompt = prompt_for(&language, &phrase);
+        let model = self.wake.as_ref().unwrap_or(&self.main);
+        let steps = glance_window(pcm.len());
+        let worth_it = !prompt.is_empty() && model.short_window.is_some_and(|brief| steps < window(pcm.len(), brief));
+        worth_it.then(|| model.run_in(pcm, &language, &prompt, stop, Some(steps)))
+    }
+
     /// `transcribe_wake` with another prompt: for the false-wake probe.
     #[cfg(test)]
     pub(crate) fn transcribe_wake_prompted(&self, pcm: &[f32], prompt: &str) -> Result<String> {
@@ -531,6 +545,12 @@ impl Model {
     }
 
     fn run(&self, pcm: &[f32], language: &str, prompt: &str, stop: &AtomicBool) -> Result<String> {
+        self.run_in(pcm, language, prompt, stop, None)
+    }
+
+    /// `glance`: only this much of the window, and no second go at what
+    /// comes out garbled.
+    fn run_in(&self, pcm: &[f32], language: &str, prompt: &str, stop: &AtomicBool, glance: Option<i32>) -> Result<String> {
         let mut p = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
         p.set_language((language != "auto" && !language.is_empty()).then_some(language));
         let threads = crate::cpu::threads();
@@ -554,7 +574,11 @@ impl Model {
             audio.resize(16_000 + 1_600, 0.0);
         }
         if let Some(brief) = self.short_window {
-            p.set_audio_ctx(window(audio.len(), brief));
+            p.set_audio_ctx(glance.unwrap_or_else(|| window(audio.len(), brief)));
+        }
+        if glance.is_some() {
+            p.set_temperature_inc(0.0);
+            p.set_max_tokens(40);
         }
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if stop.load(Ordering::Relaxed) {
@@ -571,7 +595,9 @@ impl Model {
         let ran = state.full(p, &audio);
         STOPPED.set(false);
         ran.map_err(|e| anyhow!("{e}"))?;
-        self.took.store(t.elapsed().as_millis() as u32, Ordering::Relaxed);
+        if glance.is_none() {
+            self.took.store(t.elapsed().as_millis() as u32, Ordering::Relaxed);
+        }
 
         let mut text = String::new();
         for seg in state.as_iter() {
@@ -603,6 +629,13 @@ fn window(samples: usize, brief: usize) -> i32 {
     let least = if samples < BRIEF { brief } else { LEAST_WINDOW };
     let steps = (samples.div_ceil(320) + 128).next_multiple_of(64).max(least);
     if steps < WHOLE_WINDOW { steps as i32 } else { 0 }
+}
+
+/// How much of its window whisper gets for a glance at `samples` of audio:
+/// them, and a second of silence. Words come out worse than with `window`,
+/// but the phrase is still like itself.
+fn glance_window(samples: usize) -> i32 {
+    (samples.div_ceil(320) + 50).next_multiple_of(64) as i32
 }
 
 /// The most of its window a model has time for on a brief clip, when
