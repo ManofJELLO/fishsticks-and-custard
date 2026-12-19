@@ -59,6 +59,18 @@ packaging/        Hyprland snippet, example config, Arch PKGBUILD + signing key,
   quieter, 0.2 recordings were sent on; 15 dB quieter, none. On mics worn by each person the
   figures are less good (93% heard, 0.4 and 0.2 sent on). A TV about as loud as the user
   gets through.
+- **Waiting less:** what was said is transcribed as soon as there's a 0.4 s pause (0.8 s
+  where whisper is slow), while the rest of `end_silence_ms` shows whether that was all. If
+  the user carries on, the run is dropped (`Wanted` in `stt.rs`); whisper.cpp only looks at
+  that between its encoder and decoder.
+- **Slow PCs:** what turned out too slow (the GPU, or the bigger model on the CPU) is kept
+  for a week in `speech-speeds.json` beside the log (`fsc-audio/src/speeds.rs`), so it isn't
+  timed again at every start. It's forgotten with a new version, or other models or
+  hardware, and once the smaller model runs faster than it did. Delete the file to have it
+  timed afresh; `fsc report` always does.
+- **Drawing:** the popup draws frames only while `Backend.moving`: from anything happening
+  (`with_ctl`) until the visualiser is still. Something new that moves by itself must count
+  in `Controller::still`.
 - **Talking over a reply:** `fsc-audio/src/echo.rs` takes the reply out of what the mic
   hears (WebRTC's AEC3, from the `sonora` crate) before the wake phrase is looked for, and
   the reply is paused once it's spotted. Without the pause, what's left of the echo hides

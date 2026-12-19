@@ -2418,6 +2418,12 @@ impl Controller {
         self.st.viz.tick(dt as f32, viz_w);
     }
 
+    /// Nothing drawn here moves until something happens. (The status line
+    /// only does while listening, when the visualiser does too.)
+    pub fn still(&self) -> bool {
+        self.st.viz.still()
+    }
+
     pub fn draw_viz(&self, w: f64, h: f64, scale: f64) -> Option<Frame> {
         let mut c = Canvas::new(w, h, scale)?;
         self.st.viz.draw(&mut c, w, h, &self.st.palette);

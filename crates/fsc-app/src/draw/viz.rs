@@ -105,6 +105,11 @@ impl Viz {
         self.spectrum.is_some() && matches!(self.phase, Phase::Listening | Phase::Speaking)
     }
 
+    /// Nothing moves, or will, until something happens.
+    pub fn still(&self) -> bool {
+        matches!(self.phase, Phase::Idle | Phase::Error) && self.levels.iter().all(|l| *l < FLOOR)
+    }
+
     pub fn tick(&mut self, dt: f32, width: f64) {
         let n = self.columns(width);
         if self.levels.len() != n {
@@ -269,6 +274,25 @@ mod tests {
         assert_eq!(band(&s, 15, 16), 1.0);
         // More columns than bins still reads something for each.
         assert!(band(&s[..4], 7, 16) > 0.0);
+    }
+
+    #[test]
+    fn still_once_the_bars_are_down() {
+        let mut v = Viz::new(&UiConfig::default());
+        let run = |v: &mut Viz| (0..120).for_each(|_| v.tick(1.0 / 60.0, 600.0));
+        v.phase = Phase::Thinking;
+        run(&mut v);
+        assert!(!v.still());
+        // The bars take a moment to fall.
+        v.phase = Phase::Idle;
+        v.tick(1.0 / 60.0, 600.0);
+        assert!(!v.still());
+        run(&mut v);
+        assert!(v.still());
+        // It breathes while it waits for an answer.
+        v.phase = Phase::Asking;
+        run(&mut v);
+        assert!(!v.still());
     }
 
     #[test]

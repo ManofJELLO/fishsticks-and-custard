@@ -155,6 +155,9 @@ pub mod qobject {
         #[qproperty(QString, shot)]
         /// The screen's device pixel ratio, for drawing sharp on HiDPI.
         #[qproperty(f64, scale)]
+        /// The visualiser and status line may change: draw them each frame.
+        /// Set whenever something happens, until they've settled.
+        #[qproperty(bool, moving)]
         /// The Qt tray (`TrayIcon.qml`): its icon (a file URL), whether the
         /// system tints it (a macOS template image), tooltip, and menu (JSON
         /// from `tray_qt`).
@@ -411,6 +414,7 @@ pub struct BackendRust {
     /// for checking the look without a compositor or taking focus).
     shot: QString,
     scale: f64,
+    moving: bool,
     tray_icon: QString,
     tray_mask: bool,
     tray_tip: QString,
@@ -459,6 +463,7 @@ impl cxx_qt::Initialize for qobject::Backend {
         self.as_mut().set_status_height(controller::status_height() as i32);
         self.as_mut().set_shot(QString::from(&std::env::var("FSC_SHOT").unwrap_or_default()));
         self.as_mut().set_scale(1.0);
+        self.as_mut().set_moving(true);
         if cfg!(target_os = "macos") && !qobject::patch_tray_clicks() {
             eprintln!("fsc: couldn't guard Qt's menu-bar icon against macOS 27's clicks; clicking it may crash");
         }
@@ -558,6 +563,9 @@ impl qobject::Backend {
         let busy = ctl.in_turn();
         let can_speak = ctl.can_speak();
         self.as_mut().rust_mut().ctl = Some(ctl);
+        if !*self.moving() {
+            self.as_mut().set_moving(true);
+        }
         if *self.busy() != busy {
             self.as_mut().set_busy(busy);
         }
@@ -587,6 +595,10 @@ impl qobject::Backend {
             match e {
                 Effect::Show { focus } => {
                     self.as_mut().set_shown(true);
+                    // Hidden, the window may have let go of its pictures, and
+                    // `frame` only shows those that changed.
+                    self.as_mut().repaint(&QString::from("viz"));
+                    self.as_mut().repaint(&QString::from("status"));
                     self.as_mut().show_popup(focus);
                 }
                 Effect::Hide => {
@@ -694,20 +706,26 @@ impl qobject::Backend {
     }
 
     pub fn frame(mut self: Pin<&mut Self>, dt: f64, viz_w: f64, viz_h: f64, status_w: f64, status_h: f64) {
-        {
+        let (viz, status, still) = {
             let mut rust = self.as_mut().rust_mut();
             let scale = rust.scale;
             let Some(ctl) = rust.ctl.as_mut() else { return };
             ctl.frame(dt, viz_w);
-            if let Some(f) = ctl.draw_viz(viz_w, viz_h, scale) {
-                draw::put(Part::Viz, f);
-            }
-            if let Some(f) = ctl.draw_status(status_w, status_h, scale) {
-                draw::put(Part::Status, f);
-            }
+            (
+                ctl.draw_viz(viz_w, viz_h, scale).is_some_and(|f| draw::put(Part::Viz, f)),
+                ctl.draw_status(status_w, status_h, scale).is_some_and(|f| draw::put(Part::Status, f)),
+                ctl.still(),
+            )
+        };
+        if viz {
+            self.as_mut().repaint(&QString::from("viz"));
         }
-        self.as_mut().repaint(&QString::from("viz"));
-        self.as_mut().repaint(&QString::from("status"));
+        if status {
+            self.as_mut().repaint(&QString::from("status"));
+        }
+        if still {
+            self.as_mut().set_moving(false);
+        }
     }
 
     pub fn paint_panel(mut self: Pin<&mut Self>, w: f64, h: f64, header_bottom: f64, viz_top: f64, viz_bottom: f64, text_top: f64) {

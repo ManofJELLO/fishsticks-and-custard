@@ -226,9 +226,10 @@ FocusScope {
         Component.onCompleted: send()
     }
 
-    // Animation runs only while the popup is up.
+    // Animation runs only while the popup is up and something in it moves:
+    // drawing the same picture over and over keeps a slow PC busy.
     FrameAnimation {
-        running: root.Window.window ? root.Window.window.visible : false
+        running: Backend.moving && (root.Window.window ? root.Window.window.visible : false)
         onTriggered: Backend.frame(frameTime, viz.width, viz.height, status.width, status.height)
     }
 
@@ -240,7 +241,10 @@ FocusScope {
     }
     Connections {
         target: Backend
-        function onScaleChanged() { root.paintPanelSoon() }
+        function onScaleChanged() {
+            Backend.moving = true
+            root.paintPanelSoon()
+        }
     }
 
     Raster {
@@ -268,6 +272,8 @@ FocusScope {
             Raster {
                 id: status
                 part: "status"
+                onWidthChanged: Backend.moving = true
+                onHeightChanged: Backend.moving = true
                 Layout.fillWidth: true
                 Layout.preferredHeight: Backend.statusHeight
             }
@@ -292,6 +298,8 @@ FocusScope {
         Raster {
             id: viz
             part: "viz"
+            onWidthChanged: Backend.moving = true
+            onHeightChanged: Backend.moving = true
             Layout.fillWidth: true
             Layout.preferredHeight: Backend.vizHeight
             // Neubrutalism's well casts its hard shadow below the box: room

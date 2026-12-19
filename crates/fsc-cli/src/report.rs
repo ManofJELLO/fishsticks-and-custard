@@ -99,7 +99,7 @@ fn fscd() -> PathBuf {
 /// hold nothing that was said; one that does ("transcribed 3.1s of audio in
 /// 0.52s: …") is cut before it, as is which tools an answer took.
 fn timings(log: &str) -> Vec<String> {
-    const KNOWN: [&str; 16] = [
+    const KNOWN: [&str; 18] = [
         "ignoring a voice ",
         "ignored what a voice ",
         "that was ",
@@ -113,6 +113,8 @@ fn timings(log: &str) -> Vec<String> {
         "speech recognition runs on ",
         "its CPU code ",
         "speech is heard by ",
+        "using ",
+        "begun in the pause",
         "audio output reopened",
         "output error",
         "mic live after ",

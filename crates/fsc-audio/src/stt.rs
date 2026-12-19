@@ -2,11 +2,14 @@
 //! NVIDIA alike), else on the CPU.
 
 use anyhow::{Context, Result, anyhow};
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 use fsc_core::models::SpeechModels;
+use crate::speeds::{self, SlowCpu, Speeds};
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState};
 
 /// Shared between the audio thread and wake-phrase transcriptions. One
@@ -37,6 +40,55 @@ struct Model {
     /// It can skip most of the silence whisper pads each clip with
     /// (`window`): the least to go through for a brief clip.
     short_window: Option<usize>,
+    /// How long the last run took, in ms.
+    took: AtomicU32,
+}
+
+/// What to listen for in some audio.
+#[derive(Clone, Copy)]
+pub enum Listen {
+    /// What was said, in the language spoken.
+    Said,
+    /// The same, heard in the wake phrase's language (by the wake phrase's
+    /// model, if it has one): for spotting it.
+    Wake,
+    /// `Said` with no prompt: to check that an early spot of the wake phrase
+    /// wasn't the prompt (which has it) echoed back.
+    Unprompted,
+}
+
+/// Dropped, it stops the run it was made for: nobody wants what that hears.
+/// (Whisper looks at it between its two halves, so not at once.)
+#[derive(Default)]
+pub struct Wanted(Arc<AtomicBool>);
+
+impl Wanted {
+    /// For the run: true once it's to stop.
+    pub fn stop(&self) -> Arc<AtomicBool> {
+        self.0.clone()
+    }
+}
+
+impl Drop for Wanted {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+thread_local! {
+    /// The run on this thread was stopped: whisper.cpp logs that as an error.
+    static STOPPED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// whisper.cpp asks whether to stop. whisper-rs's own way to set this
+/// (`set_abort_callback_safe`) reads its closure as the wrong type.
+unsafe extern "C" fn stopped(stop: *mut std::ffi::c_void) -> bool {
+    // SAFETY: `Model::run` passes an AtomicBool that outlives the run.
+    let stop = unsafe { &*stop.cast::<AtomicBool>() }.load(Ordering::Relaxed);
+    if stop {
+        STOPPED.set(true);
+    }
+    stop
 }
 
 /// Longest a model may take over a moment of silence before a faster one is
@@ -45,10 +97,16 @@ struct Model {
 /// built-in graphics can be slower than its processor.
 const SLOW_SMALL_ON_GPU: Duration = Duration::from_millis(600);
 const SLOW_ON_GPU: Duration = Duration::from_millis(3000);
-const SLOW_ON_CPU: Duration = Duration::from_millis(2000);
+pub(crate) const SLOW_ON_CPU: Duration = Duration::from_millis(2000);
 
 /// The longest a check for the wake phrase waits for the voice.
 const SPEECH_FIRST_MAX: Duration = Duration::from_secs(2);
+
+/// `Stt::ahead_after`: 0.4 s, or 0.8 s where a run takes longer than this.
+/// People stop for less in the middle of a sentence, mostly.
+const AHEAD_AFTER: usize = 16_000 * 2 / 5;
+const AHEAD_AFTER_SLOW: usize = 16_000 * 4 / 5;
+const AHEAD_QUICK_MS: u32 = 1500;
 
 /// The language the wake phrase is said in: English for the usual one,
 /// else the language spoken (a phrase of your own is in your language).
@@ -99,7 +157,7 @@ unsafe extern "C" fn whisper_log(
     if text.contains("whisper_backend_init_gpu: failed to initialize") {
         GPU_FAILED.store(true, std::sync::atomic::Ordering::Relaxed);
     }
-    if level == whisper_rs::whisper_rs_sys::ggml_log_level_GGML_LOG_LEVEL_ERROR {
+    if level == whisper_rs::whisper_rs_sys::ggml_log_level_GGML_LOG_LEVEL_ERROR && !STOPPED.get() {
         let _ = write!(std::io::stderr(), "whisper: {}", if text.ends_with('\n') { text.to_string() } else { format!("{text}\n") });
     }
 }
@@ -144,12 +202,19 @@ fn gpu_failed() -> bool {
     GPU_FAILED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Why whisper isn't on the GPU.
+enum NoGpu {
+    /// It took this long over a moment of silence.
+    Slow(Duration),
+    Other(String),
+}
+
 /// The usual models on the GPU. `Err` says why the CPU should do it: the GPU
 /// didn't start or, when there are smaller models to turn to, is too slow or
 /// can't hold them.
-fn load_on_gpu(m: &SpeechModels) -> Result<std::result::Result<(Model, Option<Model>), String>> {
-    let didnt_start = || Ok(Err(format!("{} didn't start (whisper's error is above)", gpu_name())));
-    let too_slow = |t: Duration| Ok(Err(format!("{} is too slow for it ({:.1}s)", gpu_name(), t.as_secs_f32())));
+fn load_on_gpu(m: &SpeechModels) -> Result<std::result::Result<(Model, Option<Model>), NoGpu>> {
+    let didnt_start = || Ok(Err(NoGpu::Other(format!("{} didn't start (whisper's error is above)", gpu_name()))));
+    let too_slow = |t: Duration| Ok(Err(NoGpu::Slow(t)));
     let has_smaller = m.cpu.as_ref().is_some_and(|(p, _)| p.exists());
     // The small one first: if that's slow, the big one needn't be tried,
     // which could take half a minute.
@@ -171,7 +236,7 @@ fn load_on_gpu(m: &SpeechModels) -> Result<std::result::Result<(Model, Option<Mo
     }
     let main = match Model::load(&m.main, true) {
         Ok(main) => main,
-        Err(e) if has_smaller => return Ok(Err(format!("{e:#} (on {})", gpu_name()))),
+        Err(e) if has_smaller => return Ok(Err(NoGpu::Other(format!("{e:#} (on {})", gpu_name())))),
         Err(e) => return Err(e),
     };
     if gpu_failed() {
@@ -186,8 +251,22 @@ fn load_on_gpu(m: &SpeechModels) -> Result<std::result::Result<(Model, Option<Mo
 
 /// The CPU's models: the smaller pair if it's downloaded, or the slow PC's
 /// one if that's still slow. The paths are the main one's, and the slow PC's
-/// if it's called for but isn't there (`Stt::wants`).
-fn load_on_cpu(m: &SpeechModels) -> Result<(Model, Option<Model>, PathBuf, Option<PathBuf>)> {
+/// if it's called for but isn't there (`Stt::wants`). `speeds`: what's known
+/// from before, and what's found out now.
+fn load_on_cpu(m: &SpeechModels, speeds: &mut Speeds) -> Result<(Model, Option<Model>, PathBuf, Option<PathBuf>)> {
+    if let Some(known) = speeds.cpu
+        && let Some(p) = m.slow.as_ref().filter(|p| p.exists())
+        && let Ok(mut smaller) = Model::load(p, false)
+    {
+        let t = smaller.time(Duration::MAX / 4);
+        if known.holds(t) {
+            smaller.fit(t);
+            eprintln!("fsc: using {} ({:.1}s for a word; the bigger one was too slow here: voice.slow_cpu_model)", file_name(p), t.as_secs_f32());
+            return Ok((smaller, None, p.clone(), None));
+        }
+        eprintln!("fsc: this CPU is quicker than it was; trying the bigger model again");
+    }
+    speeds.cpu = None;
     let small = m.cpu.as_ref().filter(|(p, _)| p.exists()).and_then(|(p, wake)| match Model::load(p, false) {
         Ok(model) => Some((model, p.clone(), wake.as_deref())),
         Err(e) => {
@@ -204,10 +283,14 @@ fn load_on_cpu(m: &SpeechModels) -> Result<(Model, Option<Model>, PathBuf, Optio
     if t > SLOW_ON_CPU
         && let Some(p) = m.slow.as_ref().filter(|p| p.exists())
     {
+        // Two at once would take the memory of both.
+        drop(main);
         match Model::load(p, false) {
             Ok(mut smaller) => {
-                let smaller_t = smaller.time(Duration::MAX / 4);
+                // The better of two, as it's what later starts go by.
+                let smaller_t = smaller.time(Duration::MAX / 4).min(smaller.time(Duration::MAX / 4));
                 smaller.fit(smaller_t);
+                speeds.cpu = Some(SlowCpu { bigger: t, smaller: smaller_t });
                 eprintln!(
                     "fsc: {} takes {:.1}s here even for a word; using {} instead ({:.1}s; voice.slow_cpu_model)",
                     file_name(&path),
@@ -219,6 +302,8 @@ fn load_on_cpu(m: &SpeechModels) -> Result<(Model, Option<Model>, PathBuf, Optio
             }
             Err(e) => eprintln!("fsc: voice.slow_cpu_model {} didn't load: {e:#}", p.display()),
         }
+        main = Model::load(&path, false)?;
+        main.fit(t);
     }
     let wake = wake.and_then(|p| match Model::load(p, false) {
         Ok(mut w) => {
@@ -241,16 +326,33 @@ impl Stt {
     /// instead, or `m.slow` on a slow CPU, if they're downloaded. The models
     /// come warmed up (the first run compiles the GPU's shaders).
     pub fn load(m: &SpeechModels, language: &str, gpu: bool, wake_phrase: &str) -> Result<Self> {
+        Self::load_knowing(m, language, gpu, wake_phrase, None)
+    }
+
+    /// `load`, with what was too slow for this PC kept in `file`, so finding
+    /// that out again doesn't hold up every start.
+    pub fn load_knowing(m: &SpeechModels, language: &str, gpu: bool, wake_phrase: &str, file: Option<&Path>) -> Result<Self> {
         // SAFETY: `whisper_log` is a plain function that never unwinds.
         unsafe { whisper_rs::whisper_rs_sys::whisper_log_set(Some(whisper_log), std::ptr::null_mut()) };
         GPU_FAILED.store(false, std::sync::atomic::Ordering::Relaxed);
         crate::cpu::use_best();
+        let key = file.map(|_| speeds::key(m, &gpu_name())).unwrap_or_default();
+        let known = file.map(|f| Speeds::read(f, &key)).unwrap_or_default();
+        let mut speeds = known.clone();
         let on_gpu = if !gpu {
             Err("voice.gpu is off".to_string())
         } else if gpus().is_empty() {
             Err("no Vulkan GPU found (is your graphics driver's Vulkan package installed?)".into())
+        } else if let Some(t) = known.gpu {
+            Err(format!("{} was too slow for it ({:.1}s) when last tried", gpu_name(), t.as_secs_f32()))
         } else {
-            load_on_gpu(m)?
+            load_on_gpu(m)?.map_err(|why| match why {
+                NoGpu::Other(why) => why,
+                NoGpu::Slow(t) => {
+                    speeds.gpu = Some(t);
+                    format!("{} is too slow for it ({:.1}s)", gpu_name(), t.as_secs_f32())
+                }
+            })
         };
         let (main, wake, cpu_fallback, wants) = match on_gpu {
             Ok((main, wake)) => {
@@ -260,7 +362,7 @@ impl Stt {
             Err(why) => {
                 eprintln!("fsc: speech recognition runs on the CPU: {why}");
                 eprintln!("fsc: its CPU code uses {}, with {} threads", crate::cpu::features(), crate::cpu::threads());
-                let (main, wake, path, wants) = load_on_cpu(m)?;
+                let (main, wake, path, wants) = load_on_cpu(m, &mut speeds)?;
                 if path != m.main {
                     eprintln!("fsc: speech is heard by the smaller {} (voice.cpu_model; \"\" keeps {})", file_name(&path), file_name(&m.main));
                 } else if m.cpu.is_some() {
@@ -269,6 +371,11 @@ impl Stt {
                 (main, wake, (path != m.main).then(|| file_name(&path)), wants)
             }
         };
+        if let Some(f) = file
+            && speeds != known
+        {
+            speeds.write(f, &key);
+        }
         Ok(Self {
             main,
             wake,
@@ -323,16 +430,33 @@ impl Stt {
 
     /// What was said, in the language spoken. `pcm`: mono f32 at 16 kHz.
     pub fn transcribe(&self, pcm: &[f32]) -> Result<String> {
-        let (language, phrase) = self.languages();
-        self.main.run(pcm, &language, &prompt_for(&language, &phrase))
+        self.hear(Listen::Said, pcm, &AtomicBool::new(false))
     }
 
-    /// What was said, heard in the wake phrase's language (by the wake
-    /// phrase's model, if it has one): for spotting it.
+    /// See `Listen::Wake`.
     pub fn transcribe_wake(&self, pcm: &[f32]) -> Result<String> {
+        self.hear(Listen::Wake, pcm, &AtomicBool::new(false))
+    }
+
+    /// Transcribe `pcm`, unless `stop` is set first (an error).
+    pub fn hear(&self, what: Listen, pcm: &[f32], stop: &AtomicBool) -> Result<String> {
         let (language, phrase) = self.languages();
-        let language = wake_language(&phrase, &language);
-        self.wake.as_ref().unwrap_or(&self.main).run(pcm, &language, &prompt_for(&language, &phrase))
+        match what {
+            Listen::Said => self.main.run(pcm, &language, &prompt_for(&language, &phrase), stop),
+            Listen::Unprompted => self.main.run(pcm, &language, "", stop),
+            Listen::Wake => {
+                let language = wake_language(&phrase, &language);
+                self.wake.as_ref().unwrap_or(&self.main).run(pcm, &language, &prompt_for(&language, &phrase), stop)
+            }
+        }
+    }
+
+    /// How long a pause, in samples, is worth transcribing what came before
+    /// it, though the user may carry on: then that was for nothing, and it
+    /// holds up the real one until whisper can stop.
+    pub fn ahead_after(&self) -> usize {
+        let slow = self.main.took.load(Ordering::Relaxed) > AHEAD_QUICK_MS;
+        if slow { AHEAD_AFTER_SLOW } else { AHEAD_AFTER }
     }
 
     /// `transcribe_wake` with another prompt: for the false-wake probe.
@@ -340,7 +464,7 @@ impl Stt {
     pub(crate) fn transcribe_wake_prompted(&self, pcm: &[f32], prompt: &str) -> Result<String> {
         let (language, phrase) = self.languages();
         let language = wake_language(&phrase, &language);
-        self.wake.as_ref().unwrap_or(&self.main).run(pcm, &language, prompt)
+        self.wake.as_ref().unwrap_or(&self.main).run(pcm, &language, prompt, &AtomicBool::new(false))
     }
 
     /// Go through whisper's whole window (`None`), or only what the speech
@@ -348,13 +472,6 @@ impl Stt {
     #[cfg(test)]
     pub(crate) fn set_short_window(&mut self, brief: Option<usize>) {
         self.main.short_window = brief;
-    }
-
-    /// `transcribe` with no prompt: to check that an early spot of the wake
-    /// phrase wasn't the prompt (which has it) echoed back.
-    pub fn transcribe_unprompted(&self, pcm: &[f32]) -> Result<String> {
-        let (language, _) = self.languages();
-        self.main.run(pcm, &language, "")
     }
 
     /// The wake phrase has a (smaller) model of its own: what's said after
@@ -374,7 +491,7 @@ impl Model {
         let state = ctx.create_state().map_err(|e| anyhow!("{e}"))?;
         // On the GPU it's fast enough as it is.
         let short_window = (!gpu && fsc_core::models::is_small(path)).then_some(LEAST_WINDOW);
-        Ok(Self { _ctx: ctx, state: Mutex::new(state), on_cpu: !gpu, short_window })
+        Ok(Self { _ctx: ctx, state: Mutex::new(state), on_cpu: !gpu, short_window, took: AtomicU32::new(0) })
     }
 
     /// How long it takes over a second of silence, after a first run to warm
@@ -383,7 +500,7 @@ impl Model {
     fn time(&self, limit: Duration) -> Duration {
         let once = || {
             let t = Instant::now();
-            match self.run(&[0.0; 16_000], "en", "") {
+            match self.run(&[0.0; 16_000], "en", "", &AtomicBool::new(false)) {
                 Ok(_) => t.elapsed(),
                 Err(e) => {
                     eprintln!("fsc: whisper's first run failed: {e:#}");
@@ -413,7 +530,7 @@ impl Model {
         }
     }
 
-    fn run(&self, pcm: &[f32], language: &str, prompt: &str) -> Result<String> {
+    fn run(&self, pcm: &[f32], language: &str, prompt: &str, stop: &AtomicBool) -> Result<String> {
         let mut p = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
         p.set_language((language != "auto" && !language.is_empty()).then_some(language));
         let threads = crate::cpu::threads();
@@ -440,7 +557,21 @@ impl Model {
             p.set_audio_ctx(window(audio.len(), brief));
         }
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        state.full(p, &audio).map_err(|e| anyhow!("{e}"))?;
+        if stop.load(Ordering::Relaxed) {
+            return Err(anyhow!("not wanted any more"));
+        }
+        // SAFETY: `stopped` only reads `stop`, which outlives the run, and
+        // whisper.cpp keeps neither after it.
+        unsafe {
+            p.set_abort_callback(Some(stopped));
+            p.set_abort_callback_user_data(std::ptr::from_ref(stop).cast_mut().cast());
+        }
+        STOPPED.set(false);
+        let t = Instant::now();
+        let ran = state.full(p, &audio);
+        STOPPED.set(false);
+        ran.map_err(|e| anyhow!("{e}"))?;
+        self.took.store(t.elapsed().as_millis() as u32, Ordering::Relaxed);
 
         let mut text = String::new();
         for seg in state.as_iter() {

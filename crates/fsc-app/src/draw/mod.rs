@@ -34,6 +34,7 @@ impl Part {
 
 /// A finished picture: premultiplied RGBA, `w` x `h` device pixels, shown
 /// at `logical` size.
+#[derive(PartialEq)]
 pub struct Frame {
     pub data: Vec<u8>,
     pub w: u32,
@@ -45,8 +46,12 @@ pub struct Frame {
 /// render thread (while the UI thread waits for it).
 static FRAMES: Mutex<[Option<Frame>; 3]> = Mutex::new([None, None, None]);
 
-pub fn put(part: Part, frame: Frame) {
-    FRAMES.lock().unwrap()[part as usize] = Some(frame);
+/// False if it looks the same as the one before: no need to show it.
+pub fn put(part: Part, frame: Frame) -> bool {
+    let last = &mut FRAMES.lock().unwrap()[part as usize];
+    let new = last.as_ref() != Some(&frame);
+    *last = Some(frame);
+    new
 }
 
 /// Run `f` on `part`'s latest frame, if there is one.

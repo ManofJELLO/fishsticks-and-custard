@@ -22,6 +22,7 @@ mod io;
 mod near;
 mod report;
 mod spectrum;
+mod speeds;
 mod stt;
 mod tts;
 mod vad;
@@ -39,7 +40,7 @@ use echo::Echo;
 use io::{MIC_RATE, Mic, Player};
 use near::{Gate, Level};
 use spectrum::Analyzer;
-use stt::Stt;
+use stt::{Listen, Stt, Wanted};
 use tts::{Made, Tts, Voice};
 use vad::{CHUNK, Vad};
 
@@ -220,6 +221,41 @@ struct Listening {
     pause: usize,
     told_quiet: bool,
     started: Instant,
+    /// What was said so far, being transcribed while the pause after it
+    /// shows whether that was all.
+    ahead: Option<Ahead>,
+}
+
+/// A transcription begun before it was known to be needed.
+struct Ahead {
+    /// The audio it's of: from and to, in `Listening::pcm`.
+    of: (usize, usize),
+    /// What was heard, and how long that took.
+    rx: mpsc::Receiver<(anyhow::Result<String>, Duration)>,
+    _wanted: Wanted,
+}
+
+impl Ahead {
+    fn start(stt: &Arc<Stt>, pcm: &[f32], of: (usize, usize)) -> Option<Self> {
+        let (tx, rx) = mpsc::channel();
+        let wanted = Wanted::default();
+        let (stt, stop, audio) = (stt.clone(), wanted.stop(), pcm[of.0..of.1].to_vec());
+        let run = move || {
+            let t = Instant::now();
+            let heard = stt.hear(Listen::Said, &audio, &stop);
+            let _ = tx.send((heard, t.elapsed()));
+        };
+        // Without the thread, it's transcribed at the end as ever.
+        std::thread::Builder::new().name("fsc-stt".into()).spawn(run).ok()?;
+        Some(Self { of, rx, _wanted: wanted })
+    }
+}
+
+/// What to transcribe of `len` samples: from `start` to `last_speech`, and a
+/// little either side.
+fn said(start: usize, last_speech: usize, len: usize) -> (usize, usize) {
+    let a = start.saturating_sub(PAD);
+    (a, (last_speech + PAD).min(len).max(a))
 }
 
 /// The mic kept open after an utterance until the spoken reply has
@@ -286,6 +322,9 @@ struct WakeDetector {
     generation: u64,
     /// Transcriptions in flight, oldest first.
     jobs: VecDeque<Job>,
+    /// The segment's last transcription, begun in the pause that may end it.
+    /// It joins `jobs` if it does, and is dropped if the user carries on.
+    ahead: Option<Job>,
     /// An early check heard the phrase at the start of this segment.
     heard: bool,
     /// The audio that early check heard it in (the segment's first this
@@ -326,6 +365,7 @@ struct Job {
     len: usize,
     level: Level,
     rx: mpsc::Receiver<Heard>,
+    _wanted: Wanted,
 }
 
 /// A transcription's result.
@@ -380,6 +420,7 @@ impl WakeDetector {
                     let theirs = self.gate.hears(near::power(&chunk), p >= VAD_ON, true) || !self.heard;
                     if p >= VAD_ON && theirs {
                         self.silence = 0;
+                        self.ahead = None;
                     } else if p < VAD_OFF || !theirs {
                         self.silence += CHUNK;
                     }
@@ -388,7 +429,16 @@ impl WakeDetector {
                         self.onset.reset();
                         self.check = Check::Done;
                         self.finishing |= self.heard;
-                        self.transcribe(stt, seg, true, phrase);
+                        match self.ahead.take() {
+                            Some(job) => self.jobs.push_back(Job { len: seg.len(), level: self.gate.said(), ..job }),
+                            None => {
+                                let job = self.transcribe(stt, seg, true, phrase);
+                                self.jobs.extend(job);
+                            }
+                        }
+                    } else if self.heard && self.ahead.is_none() && self.silence >= stt.ahead_after() {
+                        let seg = seg.clone();
+                        self.ahead = self.transcribe(stt, seg, true, phrase);
                     } else if let Check::Due(at) = self.check
                         && seg.len() >= at
                         && self.jobs.is_empty()
@@ -397,7 +447,8 @@ impl WakeDetector {
                         // (CPU) whisper, early checks wait rather than pile up.
                         let seg = seg.clone();
                         self.check = Check::Waiting;
-                        self.transcribe(stt, seg, false, phrase);
+                        let job = self.transcribe(stt, seg, false, phrase);
+                        self.jobs.extend(job);
                     }
                 }
             }
@@ -426,11 +477,14 @@ impl WakeDetector {
         self.check = Check::Due(check_at);
         self.lead = lead;
         self.heard = false;
+        self.ahead = None;
         self.generation += 1;
     }
 
-    fn transcribe(&mut self, stt: &Arc<Stt>, audio: Vec<f32>, done: bool, phrase: &str) {
+    fn transcribe(&self, stt: &Arc<Stt>, audio: Vec<f32>, done: bool, phrase: &str) -> Option<Job> {
         let (tx, rx) = mpsc::channel();
+        let wanted = Wanted::default();
+        let stop = wanted.stop();
         let stt = stt.clone();
         let (lead, heard_early, phrase) = (self.lead, self.heard, phrase.to_string());
         let (head, head_lead) = self.heard_head;
@@ -439,7 +493,7 @@ impl WakeDetector {
             .name("fsc-wake-stt".into())
             .spawn(move || {
                 stt.wait_for_speech();
-                let text = stt.transcribe_wake(&audio).unwrap_or_default();
+                let text = stt.hear(Listen::Wake, &audio, &stop).unwrap_or_default();
                 let language = stt.language();
                 let found = wake::match_wake_after(&text, &phrase, lead, &language);
                 let said_more = found.as_ref().is_some_and(|r| !r.trim().is_empty());
@@ -453,7 +507,7 @@ impl WakeDetector {
                 // no echo of it, by the main model (the small wake model
                 // can't spell the phrase unprompted: "Fistics and custom").
                 let heard_unprompted = |audio: &[f32], lead| {
-                    let text = stt.transcribe_unprompted(audio).unwrap_or_default();
+                    let text = stt.hear(Listen::Unprompted, audio, &stop).unwrap_or_default();
                     let hit = wake::match_wake_after(&text, &phrase, lead, &language);
                     if std::env::var_os("FSC_TRACE_WAKE").is_some() {
                         eprintln!("TRACE unprompted lead={lead:?} {text:?} -> {hit:?}");
@@ -477,12 +531,15 @@ impl WakeDetector {
                 // off the audio thread).
                 let command = done
                     && ((differs && (heard_early || said_more)) || (stt.separate_wake() && (said_more || confirmed)));
-                let main = command.then(|| stt.transcribe(&audio).unwrap_or_default());
+                let main = command.then(|| stt.hear(Listen::Said, &audio, &stop).unwrap_or_default());
                 let _ = tx.send(Heard { text, main, differs, confirmed });
             });
         match spawned {
-            Ok(_) => self.jobs.push_back(Job { generation: self.generation, done, lead: self.lead, heard: self.heard, len, level: self.gate.said(), rx }),
-            Err(e) => eprintln!("fsc: could not start wake transcription: {e}"),
+            Ok(_) => Some(Job { generation: self.generation, done, lead: self.lead, heard: self.heard, len, level: self.gate.said(), rx, _wanted: wanted }),
+            Err(e) => {
+                eprintln!("fsc: could not start wake transcription: {e}");
+                None
+            }
         }
     }
 
@@ -818,7 +875,9 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         self.load_voice();
         let t0 = Instant::now();
         let mut cpu_fallback = false;
-        match Stt::load(&models::speech_models(&self.cfg), &self.cfg.spoken().whisper, self.cfg.gpu, &self.cfg.wake_phrase) {
+        let speeds = fsc_core::paths::state_dir().map(|d| d.join("speech-speeds.json"));
+        let models = models::speech_models(&self.cfg);
+        match Stt::load_knowing(&models, &self.cfg.spoken().whisper, self.cfg.gpu, &self.cfg.wake_phrase, speeds.as_deref()) {
             Ok(s) => {
                 if s.separate_wake() {
                     eprintln!("fsc: the wake phrase is heard by {}", self.cfg.wake_model.trim());
@@ -975,6 +1034,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                             pause: 0,
                             told_quiet: false,
                             started: Instant::now(),
+                            ahead: None,
                         });
                         (self.emit)(if reused { AudioEvent::MicLive } else { AudioEvent::MicWaiting });
                         self.analyzer.reset();
@@ -1025,6 +1085,10 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 eprintln!("fsc: language {whisper}, voice {voice}");
                 if let Some(stt) = &self.stt {
                     stt.set_language(&whisper);
+                }
+                // It was begun in the language before.
+                if let Some(l) = self.listening.as_mut() {
+                    l.ahead = None;
                 }
                 if voice != self.voice || self.tts.is_none() {
                     self.stop_speaking();
@@ -1151,12 +1215,24 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             eprintln!("fsc: ignored what a voice {below:.0} dB quieter than the user's said");
             l.gate = Gate::new(self.cfg.ignore_quieter_by, self.user);
             l.speech_start = None;
+            l.ahead = None;
             l.going_on = 0;
             l.onset.reset();
             // It's as good as silence: waiting for the user starts over.
             l.live = Some(Instant::now());
             (self.emit)(AudioEvent::TooQuiet);
             return;
+        }
+        if !done
+            && let (Some(start), Some(stt)) = (l.speech_start, self.stt.as_ref())
+        {
+            let of = said(start, l.last_speech, l.pcm.len());
+            if l.ahead.as_ref().is_some_and(|a| a.of != of) {
+                l.ahead = None; // they carried on
+            }
+            if l.ahead.is_none() && silence >= stt.ahead_after() {
+                l.ahead = Ahead::start(stt, &l.pcm, of);
+            }
         }
         let keep = SOFT_START * CHUNK + PREROLL;
         if l.speech_start.is_none() && l.pcm.len() > keep + PREROLL {
@@ -1182,7 +1258,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     }
 
     fn finish(&mut self, l: Listening) {
-        let Listening { mic, mut pcm, speech_start, last_speech, follow_up, gate, .. } = l;
+        let Listening { mic, mut pcm, speech_start, last_speech, follow_up, gate, ahead, .. } = l;
         pcm.extend(mic.drain());
         if self.conversation || (self.cfg.hold_mic_while_speaking && speech_start.is_some()) {
             self.held = Some(Held::new(mic));
@@ -1200,16 +1276,23 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         };
         let Some(stt) = self.stt.as_ref() else { return };
         (self.emit)(AudioEvent::Transcribing);
-        let a = start.saturating_sub(PAD);
-        let b = (last_speech + PAD).min(pcm.len()).max(a);
+        let (a, b) = said(start, last_speech, pcm.len());
         let t0 = Instant::now();
-        match stt.transcribe(&pcm[a..b]) {
+        // Begun in the pause, unless that's of other audio (the talk key was
+        // let go while still speaking) or its thread is gone.
+        let ahead = ahead.filter(|r| r.of == (a, b)).and_then(|r| r.rx.recv().ok());
+        let waited = ahead.is_some().then(|| t0.elapsed());
+        let (heard, took) = ahead.unwrap_or_else(|| (stt.transcribe(&pcm[a..b]), t0.elapsed()));
+        match heard {
             Ok(text) => {
                 eprintln!(
                     "fsc: transcribed {:.1}s of audio in {:.2}s: {text:?}",
                     (b - a) as f32 / MIC_RATE as f32,
-                    t0.elapsed().as_secs_f32()
+                    took.as_secs_f32()
                 );
+                if let Some(w) = waited {
+                    eprintln!("fsc: begun in the pause, so that held it up for {:.2}s", w.as_secs_f32());
+                }
                 if !text.trim().is_empty() {
                     if let Some(db) = self.user.above(gate.said()).filter(|_| follow_up) {
                         eprintln!("fsc: that was {:.0} dB {} than the user's voice so far", db.abs(), if db < 0.0 { "louder" } else { "quieter" });
@@ -2090,7 +2173,7 @@ mod tests {
                 wake::match_wake_after(&heard, &cfg.wake_phrase, wake::Lead::Fillers, "en").is_some()
             });
             let Some(len) = spotted else { panic!("never spotted in {text:?}") };
-            let heard = stt.transcribe_unprompted(&audio[..recheck_len(len, audio.len())]).unwrap();
+            let heard = stt.hear(Listen::Unprompted, &audio[..recheck_len(len, audio.len())], &Default::default()).unwrap();
             let hit = wake::match_wake_after(&heard, &cfg.wake_phrase, wake::Lead::Fillers, "en");
             eprintln!("{:.1}s of {text:?}: {heard:?} -> {hit:?}", len as f32 / MIC_RATE as f32);
             if hit.is_none() {
@@ -2145,7 +2228,7 @@ mod tests {
                 let all = stt.transcribe_wake(audio).unwrap();
                 whole += hit(&all) as usize;
                 let rescued = || {
-                    head.is_some_and(|n| hit(&stt.transcribe_unprompted(&audio[..recheck_len(n, audio.len())]).unwrap()))
+                    head.is_some_and(|n| hit(&stt.hear(Listen::Unprompted, &audio[..recheck_len(n, audio.len())], &Default::default()).unwrap()))
                 };
                 if hit(&all) || rescued() {
                     woke += 1;
@@ -2169,6 +2252,45 @@ mod tests {
                 assert!(rate > least, "{model} {brief:?} misses the phrase too often");
             }
         }
+    }
+
+    /// What's heard of a wake-up begun early in the pause after it has the
+    /// phrase as often as with all of the pause. Once with
+    /// `FSC_TEST_MODEL=small-q8_0`, once with `base-q8_0`.
+    #[test]
+    #[ignore]
+    fn a_short_pause_hears_the_phrase_as_well() {
+        let (cfg, env) = (test_cfg(), test_env());
+        let voice = cfg.voice();
+        let mut tts = Tts::load(env, &models::piper_path(&voice), &models::piper_config_path(&voice), 1.0).unwrap();
+        let mut stt = Stt::load(&models::speech_models(&cfg), "en", cfg.gpu, &cfg.wake_phrase).unwrap();
+        stt.set_short_window(Some(stt::LEAST_WINDOW));
+        let whole = cfg.end_silence_ms as usize * MIC_RATE as usize / 1000;
+        let (mut hits, mut takes) = ([0; 2], 0);
+        for text in [
+            "Fishsticks and custard.",
+            "Fishsticks and custard, what time is it?",
+            "Hey fishsticks and custard, open my email.",
+            "Okay, fishsticks and custard. Set a timer for ten minutes.",
+        ] {
+            for _ in 0..8 {
+                let mut audio = vec![0.0; PREROLL];
+                io::Resampler::new(tts.sample_rate(), MIC_RATE).push(&tts.synth(text).unwrap(), &mut audio);
+                let speech = audio.len();
+                audio.resize(speech + whole, 0.0);
+                takes += 1;
+                for (n, pause) in [whole, MIC_RATE as usize * 2 / 5].into_iter().enumerate() {
+                    let heard = stt.transcribe_wake(&audio[..speech + pause]).unwrap();
+                    if wake::match_wake_after(&heard, &cfg.wake_phrase, wake::Lead::Fillers, "en").is_some() {
+                        hits[n] += 1;
+                    } else {
+                        eprintln!("  missed, {pause} samples of pause: {heard:?}");
+                    }
+                }
+            }
+        }
+        eprintln!("all of the pause {}/{takes}, the start of it {}/{takes}", hits[0], hits[1]);
+        assert!(hits[1] + 2 >= hits[0]);
     }
 
     /// How often the early wake check "hears" the phrase in short sounds that
@@ -2263,7 +2385,7 @@ mod tests {
         let job = |det: &WakeDetector, done: bool, text: &str| {
             let (tx, rx) = mpsc::channel();
             tx.send(Heard { text: text.to_string(), ..Heard::default() }).unwrap();
-            Job { generation: det.generation, done, lead: wake::Lead::Fillers, heard: det.heard, len: EARLY_CHECK, level: Level::default(), rx }
+            Job { generation: det.generation, done, lead: wake::Lead::Fillers, heard: det.heard, len: EARLY_CHECK, level: Level::default(), rx, _wanted: Wanted::default() }
         };
         let early = job(&det, false, "Fish sticks and custard");
         det.jobs.push_back(early);
@@ -2288,7 +2410,7 @@ mod tests {
         let job = |det: &WakeDetector, done: bool, heard: Heard| {
             let (tx, rx) = mpsc::channel();
             tx.send(heard).unwrap();
-            Job { generation: det.generation, done, lead: wake::Lead::Fillers, heard: det.heard, len: EARLY_CHECK, level: Level::default(), rx }
+            Job { generation: det.generation, done, lead: wake::Lead::Fillers, heard: det.heard, len: EARLY_CHECK, level: Level::default(), rx, _wanted: Wanted::default() }
         };
         let early = job(&det, false, Heard { text: "Fishsticks And Custard.".into(), ..Heard::default() });
         det.jobs.push_back(early);
@@ -2315,7 +2437,7 @@ mod tests {
         let job = |det: &WakeDetector, done: bool, heard: Heard| {
             let (tx, rx) = mpsc::channel();
             tx.send(heard).unwrap();
-            Job { generation: det.generation, done, lead: det.lead, heard: det.heard, len: OVERLAP + RECHECK, level: Level::default(), rx }
+            Job { generation: det.generation, done, lead: det.lead, heard: det.heard, len: OVERLAP + RECHECK, level: Level::default(), rx, _wanted: Wanted::default() }
         };
         let echo = "Hi, I'm Fishsticks And Custard.";
         for confirmed in [false, true] {
