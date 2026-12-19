@@ -159,7 +159,7 @@ fn match_after(text: &str, phrase: &str, lead: Lead, language: &str) -> Option<S
 
     // Normalized words, each remembering which original word it came from.
     let original: Vec<&str> = text.split_whitespace().collect();
-    let words: Vec<(String, usize)> = original
+    let mut words: Vec<(String, usize)> = original
         .iter()
         .enumerate()
         .flat_map(|(i, w)| normalize(w).split_whitespace().map(move |n| (n.to_string(), i)).collect::<Vec<_>>())
@@ -189,8 +189,9 @@ fn match_after(text: &str, phrase: &str, lead: Lead, language: &str) -> Option<S
                 let head: String = tchars[..m].iter().collect();
                 levenshtein(&first, &head) <= (n / 3).max(1)
             });
-            if !close {
-                continue;
+            if !close && !odd_start(&words[start..], &target, target_words) {
+                let Some(word) = without_filler(&words[start..], &target, target_words, language) else { continue };
+                words[start].0 = word;
             }
         }
         let mut best: Option<(usize, usize)> = None; // (edits, end)
@@ -229,6 +230,38 @@ fn match_after(text: &str, phrase: &str, lead: Lead, language: &str) -> Option<S
         }
     }
     None
+}
+
+/// The phrase with its first word misheard: "Face sticks and custard",
+/// "Festix and custard", as whisper spells it without the prompt. Only for a
+/// long phrase, closer to it than usual ("chopsticks and custard" isn't),
+/// and only if it's closer with that word than without, so a word before the
+/// phrase ("for", "from") isn't taken for part of it.
+fn odd_start(words: &[(String, usize)], target: &str, target_words: usize) -> bool {
+    let len = target.chars().count();
+    let nearest = |words: &[(String, usize)]| {
+        let mut joined = String::new();
+        let edits = words.iter().take(target_words + 2).map(|(w, _)| {
+            joined.push_str(&sound(w));
+            levenshtein(&joined, target)
+        });
+        edits.min().unwrap_or(len)
+    };
+    let with = nearest(words);
+    len >= 16 && with <= len / 6 && with < nearest(&words[1..])
+}
+
+/// The first of `words` without the filler run into it, if the phrase starts
+/// there then: "Umphistics and custard" for "Um, fishsticks and custard".
+/// With "um" before it, that's one time in five (2026-12-19).
+fn without_filler(words: &[(String, usize)], target: &str, target_words: usize, language: &str) -> Option<String> {
+    let (first, at) = words.first()?;
+    first.char_indices().skip(2).find_map(|(i, _)| {
+        let (filler, word) = first.split_at(i);
+        let mut rest = words.to_vec();
+        rest[0] = (word.to_string(), *at);
+        (is_filler(filler, language) && odd_start(&rest, target, target_words)).then(|| word.to_string())
+    })
 }
 
 /// The phrase run into the word after it: "Fishsticks and Custodopin my
@@ -305,6 +338,23 @@ mod tests {
     use super::{Lead, check_phrase, could_start, match_wake, match_wake_after, mentions, spelling};
 
     const P: &str = "fishsticks and custard";
+
+    #[test]
+    fn the_first_word_misheard() {
+        // As whisper spelled it without the prompt (2026-12-19).
+        for said in ["Face sticks and custard", "Hay, face sticks and custard", "Okay, Festix and custard", "Faustix and custard", "Festics and custard", "Vistix and Custard", "Umfistix and custard", "Umphistics And Custard"] {
+            assert_eq!(match_wake(&format!("{said}, play some music."), P).as_deref(), Some("play some music."), "{said}");
+        }
+        // A word before the phrase isn't a misheard start of it.
+        for other in [
+            "For fishsticks and custard you need fish.", "From fish sticks and custard to pie.", "If fistix and custard is on.",
+            "Fish fingers and custard.", "Face masks and custard.", "Biscuits and custard.", "Five sticks of mustard.", "Breadsticks and mustard.",
+            "Chopsticks and custard.", "Drumsticks and custard.", "Sticks and custard.", "Fishing and custard.", "Logistics and customs.",
+            "Umbrella sticks and custard.", "Umpteen sticks and custard.", "Heyday and custard.", "Sophistics and customs.",
+        ] {
+            assert_eq!(match_wake(other, P), None, "{other}");
+        }
+    }
 
     #[test]
     fn chinese_phrase_and_command() {

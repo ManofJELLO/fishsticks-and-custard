@@ -2142,17 +2142,21 @@ mod tests {
 
     /// The recheck of a spot the whole transcript lost: the audio an early
     /// check first hears the phrase in, and a little after, is still heard
-    /// as the phrase by the main model with no prompt at all. (Needs
+    /// as the phrase by the main model with no prompt at all. Piper varies
+    /// each take, and whisper misspells one now and then, so it's how often
+    /// that counts. Also once with `FSC_TEST_MODEL=small-q8_0`. (Needs
     /// PIPER_ESPEAKNG_DATA_DIRECTORY=/usr/share outside a package build.)
     #[test]
     #[ignore]
     fn the_phrase_is_heard_without_the_prompt() {
+        const TAKES: usize = 6;
         let cfg = test_cfg();
         let env = test_env();
         let voice = cfg.voice();
         let mut tts = Tts::load(env, &models::piper_path(&voice), &models::piper_config_path(&voice), 1.0).unwrap();
         let stt = Stt::load(&models::speech_models(&cfg), &cfg.spoken().whisper, cfg.gpu, &cfg.wake_phrase).unwrap();
-        let mut misses = Vec::new();
+        let hit = |heard: &str| wake::match_wake_after(heard, &cfg.wake_phrase, wake::Lead::Fillers, "en").is_some();
+        let (mut takes, mut spotted, mut unprompted) = (0, 0, 0);
         for text in [
             "Fishsticks and custard. For gaming, is there any disadvantage to using Windows 10?",
             "Fishsticks and custard, what's the weather like tomorrow?",
@@ -2163,24 +2167,33 @@ mod tests {
             "Fishsticks and custard. Remind me to call my mother at six.",
             "Hey, fishsticks and custard. What does this error mean?",
         ] {
-            let pcm = tts.synth(text).unwrap();
-            let mut rs = io::Resampler::new(tts.sample_rate(), MIC_RATE);
-            let mut audio = Vec::new();
-            rs.push(&pcm, &mut audio);
-            // The head an early check first hears the phrase in.
-            let spotted = (0..4).map(|i| (EARLY_CHECK + i * RECHECK).min(audio.len())).find(|&len| {
-                let heard = stt.transcribe_wake(&audio[..len]).unwrap();
-                wake::match_wake_after(&heard, &cfg.wake_phrase, wake::Lead::Fillers, "en").is_some()
-            });
-            let Some(len) = spotted else { panic!("never spotted in {text:?}") };
-            let heard = stt.hear(Listen::Unprompted, &audio[..recheck_len(len, audio.len())], &Default::default()).unwrap();
-            let hit = wake::match_wake_after(&heard, &cfg.wake_phrase, wake::Lead::Fillers, "en");
-            eprintln!("{:.1}s of {text:?}: {heard:?} -> {hit:?}", len as f32 / MIC_RATE as f32);
-            if hit.is_none() {
-                misses.push(heard);
+            for _ in 0..TAKES {
+                takes += 1;
+                // From before the speech, as the detector keeps it: cut right
+                // at the first word, whisper takes the phrase for the end of
+                // the prompt and leaves it out, one time in ten.
+                let mut audio = vec![0.0; PREROLL];
+                io::Resampler::new(tts.sample_rate(), MIC_RATE).push(&tts.synth(text).unwrap(), &mut audio);
+                // The head an early check first hears the phrase in.
+                let head = (0..4)
+                    .map(|i| (EARLY_CHECK + i * RECHECK).min(audio.len()))
+                    .find(|&len| hit(&stt.transcribe_wake(&audio[..len]).unwrap()));
+                let Some(len) = head else {
+                    eprintln!("  never spotted in {text:?}");
+                    continue;
+                };
+                spotted += 1;
+                let heard = stt.hear(Listen::Unprompted, &audio[..recheck_len(len, audio.len())], &Default::default()).unwrap();
+                if hit(&heard) {
+                    unprompted += 1;
+                } else {
+                    eprintln!("  not the phrase without the prompt: {heard:?}");
+                }
             }
         }
-        assert!(misses.is_empty(), "not heard without the prompt: {misses:?}");
+        eprintln!("of {takes} takes, {spotted} spotted, {unprompted} of those heard without the prompt");
+        assert!(spotted * 20 >= takes * 19, "spotted only {spotted} of {takes}");
+        assert!(unprompted * 10 >= spotted * 8, "without the prompt, heard only {unprompted} of {spotted}");
     }
 
     /// How often saying the phrase wakes it, over many takes (Piper varies
