@@ -202,6 +202,10 @@ fn gpu_failed() -> bool {
     GPU_FAILED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// `Model::time` when whisper couldn't run at all: not quick, so no use, but
+/// nothing to remember either.
+const FAILED: Duration = Duration::from_secs(999);
+
 /// Why whisper isn't on the GPU.
 enum NoGpu {
     /// It took this long over a moment of silence.
@@ -214,7 +218,10 @@ enum NoGpu {
 /// can't hold them.
 fn load_on_gpu(m: &SpeechModels) -> Result<std::result::Result<(Model, Option<Model>), NoGpu>> {
     let didnt_start = || Ok(Err(NoGpu::Other(format!("{} didn't start (whisper's error is above)", gpu_name()))));
-    let too_slow = |t: Duration| Ok(Err(NoGpu::Slow(t)));
+    let too_slow = |t: Duration| match t {
+        FAILED => Ok(Err(NoGpu::Other(format!("whisper's first run failed on {}", gpu_name())))),
+        t => Ok(Err(NoGpu::Slow(t))),
+    };
     let has_smaller = m.cpu.as_ref().is_some_and(|(p, _)| p.exists());
     // The small one first: if that's slow, the big one needn't be tried,
     // which could take half a minute.
@@ -290,7 +297,7 @@ fn load_on_cpu(m: &SpeechModels, speeds: &mut Speeds) -> Result<(Model, Option<M
                 // The better of two, as it's what later starts go by.
                 let smaller_t = smaller.time(Duration::MAX / 4).min(smaller.time(Duration::MAX / 4));
                 smaller.fit(smaller_t);
-                speeds.cpu = Some(SlowCpu { bigger: t, smaller: smaller_t });
+                speeds.cpu = (t < FAILED && smaller_t < FAILED).then_some(SlowCpu { bigger: t, smaller: smaller_t });
                 eprintln!(
                     "fsc: {} takes {:.1}s here even for a word; using {} instead ({:.1}s; voice.slow_cpu_model)",
                     file_name(&path),
@@ -343,19 +350,21 @@ impl Stt {
             Err("voice.gpu is off".to_string())
         } else if gpus().is_empty() {
             Err("no Vulkan GPU found (is your graphics driver's Vulkan package installed?)".into())
-        } else if let Some(t) = known.gpu {
-            Err(format!("{} was too slow for it ({:.1}s) when last tried", gpu_name(), t.as_secs_f32()))
+        } else if let Some(g) = known.gpu.filter(|g| g.sure) {
+            Err(format!("{} was too slow for it ({:.1}s) when last tried", gpu_name(), g.took.as_secs_f32()))
         } else {
             load_on_gpu(m)?.map_err(|why| match why {
                 NoGpu::Other(why) => why,
                 NoGpu::Slow(t) => {
-                    speeds.gpu = Some(t);
+                    speeds.gpu_was_slow(t);
                     format!("{} is too slow for it ({:.1}s)", gpu_name(), t.as_secs_f32())
                 }
             })
         };
         let (main, wake, cpu_fallback, wants) = match on_gpu {
             Ok((main, wake)) => {
+                // It was only busy last time, if it was slow.
+                speeds = Speeds::default();
                 eprintln!("fsc: speech recognition runs on the GPU: {}", gpu_name());
                 (main, wake, None, None)
             }
@@ -518,8 +527,7 @@ impl Model {
                 Ok(_) => t.elapsed(),
                 Err(e) => {
                     eprintln!("fsc: whisper's first run failed: {e:#}");
-                    // Not quick: no use at all.
-                    Duration::from_secs(999)
+                    FAILED
                 }
             }
         };
@@ -826,5 +834,29 @@ mod tests {
     #[test]
     fn strips_annotations() {
         assert_eq!(super::clean(" [BLANK_AUDIO] hello (laughs) there "), "hello there");
+    }
+
+    /// A GPU found slow once is tried again; slow twice, it isn't. Needs a
+    /// quick GPU and the models: `cargo test -p fsc-audio --release --
+    /// --ignored a_busy_gpu`
+    #[test]
+    #[ignore]
+    fn a_busy_gpu_is_tried_again() {
+        use crate::speeds::{SlowGpu, Speeds, key};
+        use fsc_core::models;
+        use std::time::Duration;
+        let cfg = fsc_core::config::VoiceConfig::default();
+        let m = models::speech_models(&cfg);
+        let file = std::env::temp_dir().join(format!("fsc-busy-gpu-{}.json", std::process::id()));
+        for sure in [false, true] {
+            let key = key(&m, &super::gpu_name());
+            let mut known = Speeds::default();
+            known.gpu = Some(SlowGpu { took: Duration::from_secs(1), sure });
+            known.write(&file, &key);
+            let stt = super::Stt::load_knowing(&m, "en", true, &cfg.wake_phrase, Some(&file)).unwrap();
+            assert_eq!(stt.main.on_cpu, sure);
+            assert_eq!(Speeds::read(&file, &key).gpu.is_some(), sure);
+        }
+        std::fs::remove_file(&file).unwrap();
     }
 }

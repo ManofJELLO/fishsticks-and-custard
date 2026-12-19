@@ -13,15 +13,27 @@ use crate::stt::SLOW_ON_CPU;
 /// Found out afresh after this long: a new driver, or a PC that was busy then.
 const GOOD_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
+/// Slow again this long after it was first, and the GPU is taken to be so:
+/// someone starting fscd over and over during a game doesn't settle it.
+const APART: Duration = Duration::from_secs(3 * 60 * 60);
+
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Speeds {
     /// The PC, the version and the models it's about.
     key: String,
     /// When it was found out, in seconds since 1970.
     since: u64,
-    /// How long the GPU took, if that was too long.
-    pub gpu: Option<Duration>,
+    pub gpu: Option<SlowGpu>,
     pub cpu: Option<SlowCpu>,
+}
+
+/// The GPU was too slow.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct SlowGpu {
+    pub took: Duration,
+    /// It was at two starts some time apart, so not just busy (with a game,
+    /// say). Until then it's tried at every start.
+    pub sure: bool,
 }
 
 /// The bigger model was too slow for the CPU: how long each took.
@@ -65,6 +77,15 @@ impl Speeds {
         kept.filter(|s| s.key == key && now().checked_sub(s.since).is_some_and(|age| age < GOOD_FOR.as_secs())).unwrap_or_default()
     }
 
+    /// The GPU was too slow at this start: it took this long.
+    pub fn gpu_was_slow(&mut self, took: Duration) {
+        if self.gpu.is_none() {
+            self.since = now();
+        }
+        let sure = now().saturating_sub(self.since) >= APART.as_secs();
+        self.gpu = Some(SlowGpu { took, sure });
+    }
+
     /// Keep it, or with nothing too slow, keep nothing.
     pub fn write(mut self, file: &Path, key: &str) {
         if self.gpu.is_none() && self.cpu.is_none() {
@@ -104,6 +125,20 @@ mod tests {
         assert!(SlowCpu { bigger: ms(2100), smaller: ms(600) }.holds(ms(570)));
         // Only the bigger one was held up.
         assert!(!SlowCpu { bigger: ms(9000), smaller: ms(300) }.holds(ms(300)));
+    }
+
+    #[test]
+    fn a_gpu_slow_once_may_only_be_busy() {
+        let again = |ago: u64, gpu: Option<SlowGpu>| {
+            let mut s = Speeds { since: now() - ago, gpu, ..Default::default() };
+            s.gpu_was_slow(ms(900));
+            s.gpu.unwrap().sure
+        };
+        let once = Some(SlowGpu { took: ms(900), sure: false });
+        assert!(!again(10 * 60, once));
+        assert!(again(24 * 60 * 60, once));
+        // The first time, whenever the CPU was found slow.
+        assert!(!again(24 * 60 * 60, None));
     }
 
     #[test]

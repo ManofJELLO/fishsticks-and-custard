@@ -71,7 +71,8 @@ packaging/        Hyprland snippet, example config, Arch PKGBUILD + signing key,
 - **Slow PCs:** what turned out too slow (the GPU, or the bigger model on the CPU) is kept
   for a week in `speech-speeds.json` beside the log (`fsc-audio/src/speeds.rs`), so it isn't
   timed again at every start. It's forgotten with a new version, or other models or
-  hardware, and once the smaller model runs faster than it did. Delete the file to have it
+  hardware, and once the smaller model runs faster than it did. A GPU has to be slow at two
+  starts, hours apart: the first time it may only be busy. Delete the file to have it
   timed afresh; `fsc report` always does.
 - **Drawing:** the popup draws frames only while `Backend.moving`: from anything happening
   (`with_ctl`) until the visualiser is still. Something new that moves by itself must count

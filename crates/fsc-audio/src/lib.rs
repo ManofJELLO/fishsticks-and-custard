@@ -226,6 +226,27 @@ struct Listening {
     ahead: Option<Ahead>,
 }
 
+/// The pause after what was said, in samples.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+struct Pause {
+    /// Without the user clearly speaking: enough of it ends the segment.
+    silence: usize,
+    /// Since the last sound that might be speech. A word trailing off isn't
+    /// clear enough to go on with, but belongs in what's transcribed.
+    quiet: usize,
+}
+
+impl Pause {
+    /// One more chunk in which the user isn't clearly speaking. `p`: how much
+    /// like speech it is; `theirs`: it would be the user's.
+    fn add(&mut self, p: f32, theirs: bool) {
+        if p < VAD_OFF || !theirs {
+            self.silence += CHUNK;
+        }
+        self.quiet = if (VAD_OFF..VAD_ON).contains(&p) { 0 } else { self.quiet + CHUNK };
+    }
+}
+
 /// A transcription begun before it was known to be needed.
 struct Ahead {
     /// The audio it's of: from and to, in `Listening::pcm`.
@@ -306,7 +327,7 @@ struct WakeDetector {
     /// The current speech segment, if one is in progress.
     seg: Option<Vec<f32>>,
     onset: Onset,
-    silence: usize,
+    pause: Pause,
     /// Once the phrase is heard, whose speech keeps the segment going.
     gate: Gate,
     margin: f32,
@@ -419,12 +440,14 @@ impl WakeDetector {
                     // Until the phrase is heard, any speech may lead up to it.
                     let theirs = self.gate.hears(near::power(&chunk), p >= VAD_ON, true) || !self.heard;
                     if p >= VAD_ON && theirs {
-                        self.silence = 0;
-                        self.ahead = None;
-                    } else if p < VAD_OFF || !theirs {
-                        self.silence += CHUNK;
+                        self.pause = Pause::default();
+                    } else {
+                        self.pause.add(p, theirs);
                     }
-                    if self.silence >= end_silence || seg.len() >= max_len {
+                    if self.pause.quiet == 0 {
+                        self.ahead = None;
+                    }
+                    if self.pause.silence >= end_silence || seg.len() >= max_len {
                         let seg = self.seg.take().unwrap_or_default();
                         self.onset.reset();
                         self.check = Check::Done;
@@ -436,7 +459,7 @@ impl WakeDetector {
                                 self.jobs.extend(job);
                             }
                         }
-                    } else if self.heard && self.ahead.is_none() && self.silence >= stt.ahead_after() {
+                    } else if self.heard && self.ahead.is_none() && self.pause.quiet >= stt.ahead_after() {
                         let seg = seg.clone();
                         self.ahead = self.transcribe(stt, seg, true, phrase);
                     } else if let Check::Due(at) = self.check
@@ -472,7 +495,7 @@ impl WakeDetector {
 
     fn start(&mut self, seg: Vec<f32>, check_at: usize, lead: wake::Lead) {
         self.seg = Some(seg);
-        self.silence = 0;
+        self.pause = Pause::default();
         self.gate = Gate::new(self.margin, near::Voice::default());
         self.check = Check::Due(check_at);
         self.lead = lead;
@@ -2145,6 +2168,23 @@ mod tests {
         let mut c = say(&mut tts, "and then we walked all the way down to the harbour to look at the boats.");
         c.extend(&silence);
         assert!(run(&mut vad, &c).is_none());
+    }
+
+    /// A word that trails off after the pause began doesn't hold up the end,
+    /// but what was transcribed before it is no use any more.
+    #[test]
+    fn a_soft_word_in_the_pause_counts() {
+        let mut pause = Pause::default();
+        (0..15).for_each(|_| pause.add(0.1, false));
+        assert_eq!(pause, Pause { silence: 15 * CHUNK, quiet: 15 * CHUNK });
+        // Once the phrase is heard, soft speech isn't taken for the user's.
+        pause.add(0.4, false);
+        assert_eq!(pause, Pause { silence: 16 * CHUNK, quiet: 0 });
+        pause.add(0.1, false);
+        assert_eq!(pause, Pause { silence: 17 * CHUNK, quiet: CHUNK });
+        // Someone else, far off: not the user's word.
+        pause.add(0.9, false);
+        assert_eq!(pause, Pause { silence: 18 * CHUNK, quiet: 2 * CHUNK });
     }
 
     /// The recheck of a spot the whole transcript lost: the audio an early
