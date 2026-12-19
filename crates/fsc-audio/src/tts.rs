@@ -9,7 +9,7 @@
 //! takes seconds over a long sentence.
 
 use anyhow::{Context, Result, anyhow};
-use ort::session::Session;
+use ort::session::{RunOptions, Session};
 use ort::value::Tensor;
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -47,6 +47,8 @@ struct Inference {
 
 pub struct Tts {
     session: Session,
+    /// How each run goes: see `give_back`.
+    options: RunOptions,
     voice: VoiceFile,
     ids: HashMap<char, Vec<i64>>,
     rate: f32,
@@ -195,6 +197,15 @@ fn cut(phonemes: &str, pace: Pace, buffered: f32) -> Option<usize> {
     })
 }
 
+/// Each run gives back the memory it worked in. ONNX Runtime keeps it
+/// otherwise, for the longest sentence so far: 200 MB or more on top of the
+/// voice's own, for as long as fscd runs. Taking it anew costs next to nothing.
+fn give_back() -> Result<RunOptions> {
+    let mut options = RunOptions::new()?;
+    options.set("memory.enable_memory_arena_shrinkage", "cpu:0")?;
+    Ok(options)
+}
+
 impl Tts {
     pub fn load(env: &ort::environment::Environment, model: &Path, config: &Path, rate: f32) -> Result<Self> {
         let voice: VoiceFile = serde_json::from_str(
@@ -220,7 +231,12 @@ impl Tts {
             .map_err(|e| anyhow::anyhow!("{e}"))?
             .commit_from_file(model)
             .with_context(|| format!("loading {}", model.display()))?;
-        let mut tts = Self { session, voice, ids, rate: rate.clamp(0.5, 2.0), pace: Pace { work: 0.0, speech: 0.0 } };
+        let mut tts = Self { session, options: give_back()?, voice, ids, rate: rate.clamp(0.5, 2.0), pace: Pace { work: 0.0, speech: 0.0 } };
+        // A runtime without such memory to give back refuses to run.
+        if let Err(e) = tts.synth("One.") {
+            eprintln!("fsc: the voice keeps the memory it works in: {e:#}");
+            tts.options = RunOptions::new()?;
+        }
         // The first run is slower than the rest; the second says how fast
         // this PC is.
         for _ in 0..2 {
@@ -304,9 +320,9 @@ impl Tts {
         // A voice with several speakers speaks as its first.
         let outputs = if self.voice.num_speakers > 1 {
             let sid = Tensor::from_array(([1usize], vec![0i64]))?;
-            self.session.run(ort::inputs!["input" => input, "input_lengths" => lengths, "scales" => scales, "sid" => sid])?
+            self.session.run_with_options(ort::inputs!["input" => input, "input_lengths" => lengths, "scales" => scales, "sid" => sid], &self.options)?
         } else {
-            self.session.run(ort::inputs!["input" => input, "input_lengths" => lengths, "scales" => scales])?
+            self.session.run_with_options(ort::inputs!["input" => input, "input_lengths" => lengths, "scales" => scales], &self.options)?
         };
         let (_, pcm) = outputs[0].try_extract_tensor::<f32>()?;
         let pcm: Vec<f32> = pcm.iter().map(|s| s.clamp(-1.0, 1.0)).collect();
@@ -404,6 +420,30 @@ impl Voice {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Speaking doesn't leave fscd bigger. Alone, as other tests' memory
+    /// counts too: `cargo test -p fsc-audio --release -- --ignored memory_`
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore]
+    fn memory_is_given_back() {
+        use fsc_core::models;
+        let mb = || {
+            let status = std::fs::read_to_string("/proc/self/status").unwrap();
+            let line = status.lines().find(|l| l.starts_with("VmRSS")).unwrap();
+            line.split_whitespace().nth(1).unwrap().parse::<u64>().unwrap() / 1024
+        };
+        let env = ort::init().with_name("fsc-test").build().unwrap();
+        let voice = fsc_core::config::VoiceConfig::default().voice();
+        let mut tts = Tts::load(&env, &models::piper_path(&voice), &models::piper_config_path(&voice), 1.0).unwrap();
+        let before = mb();
+        for _ in 0..3 {
+            tts.synth("It should be dry and bright for most of the day, though it will still feel quite cool in the shade, so dress in layers if you plan to walk around.").unwrap();
+        }
+        let after = mb();
+        eprintln!("{before} MB before, {after} MB after, {:.1} times as fast as it's said", tts.speed());
+        assert!(after < before + 50, "{before} MB before, {after} MB after");
+    }
 
     /// 12 phonemes a second, made `speed` times as fast as they're said.
     fn pace(speed: f32) -> Pace {
