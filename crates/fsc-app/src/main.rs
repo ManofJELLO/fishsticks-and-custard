@@ -280,8 +280,7 @@ fn run() -> Result<()> {
             platform::quit_signal().await;
             eprintln!("fsc: second signal, exiting now");
             server::cleanup();
-            log::drain();
-            std::process::exit(130);
+            platform::exit_now(130);
         });
     }
 
@@ -340,10 +339,10 @@ fn run() -> Result<()> {
                     "fscd: the popup failed to load ({url}). On Arch, check that qt6-declarative \
                      (and, for surface = \"layer\", layer-shell-qt) are installed."
                 );
-                // Straight out, but not before the hint reaches the log.
+                // Straight out, but not before the hint reaches the log
+                // (exit_now: the audio thread is loading its models).
                 server::cleanup();
-                log::drain();
-                std::process::exit(1);
+                platform::exit_now(1);
             })
             .release();
         // Layer shell is Wayland's; elsewhere the popup is a window.
@@ -360,17 +359,23 @@ fn run() -> Result<()> {
         app.exec();
     }
     server::cleanup();
-    // Windows: the tray icon is taken away with the engine (else a dead one
-    // stays until the pointer passes over it), then the process ends at once:
-    // Windows' own exit can hang in a library's teardown (see exit_now).
-    #[cfg(windows)]
-    {
-        drop(engine);
-        eprintln!("fsc: stopped");
-        platform::exit_now(0);
-    }
-    #[allow(unreachable_code)]
-    Ok(())
+    // What's fscd's own is closed in order: the engine takes the popup, the
+    // tray icon (on Windows a dead one stays until the pointer passes over
+    // it) and the controller, and the runtime's tasks go with the runtime,
+    // their agents with them (kill_on_drop).
+    drop(engine);
+    drop(app);
+    #[cfg(not(target_os = "linux"))]
+    drop(_hotkeys);
+    drop(_guard);
+    rt.shutdown_timeout(std::time::Duration::from_secs(2));
+    eprintln!("fsc: stopped");
+    // Then the process ends at once, skipping the libraries' own teardown:
+    // the audio thread may still be loading whisper.cpp or ONNX Runtime, or
+    // running them, and their static destructors ran under it (fscd crashed
+    // when quit within a second of starting). On Windows, too, exit can hang
+    // in a library's teardown (see exit_now).
+    platform::exit_now(0)
 }
 
 /// The popup's icons (the microphone, the gear, the ticks) are a Nerd Font's,
