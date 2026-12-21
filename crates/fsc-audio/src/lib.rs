@@ -80,11 +80,12 @@ pub enum AudioEvent {
     /// Waiting for a follow-up, it ignored someone whose voice isn't the
     /// user's (`voice.only_my_voice`, once their voice is learned).
     OtherVoice,
-    /// Learning the user's voice: how far along, in percent.
-    Learning(u32),
+    /// Learning the user's voice (the id `learn_voice` was given): how far
+    /// along, in percent.
+    Learning(u64, u32),
     /// Learning the user's voice ended: the seconds of speech their print is
     /// made from, or why it failed (for the user).
-    Learned(Result<f32, String>),
+    Learned(u64, Result<f32, String>),
     /// Capture ended; whisper is running.
     Transcribing,
     /// Final text. Empty if nothing intelligible was heard.
@@ -137,8 +138,8 @@ enum Cmd {
     /// Hear `whisper` (a language code or "auto") and speak with Piper
     /// voice `voice` from now on.
     Language { whisper: String, voice: String },
-    /// Learn the user's voice (true), or stop learning it (false).
-    Learn(bool),
+    /// Learn the user's voice (its events carry this id), or stop learning it.
+    Learn(Option<u64>),
     /// Forget the user's voice: anyone's goes again.
     ForgetVoice,
 }
@@ -190,12 +191,13 @@ impl AudioHandle {
         let _ = self.tx.send(Cmd::Language { whisper: whisper.into(), voice: voice.into() });
     }
     /// Hear the user read for a while and learn their voice (the speaker
-    /// model must be downloaded). Answered with `Learning` and `Learned`.
-    pub fn learn_voice(&self) {
-        let _ = self.tx.send(Cmd::Learn(true));
+    /// model must be downloaded). Answered with `Learning` and `Learned`,
+    /// carrying `id`.
+    pub fn learn_voice(&self, id: u64) {
+        let _ = self.tx.send(Cmd::Learn(Some(id)));
     }
     pub fn stop_learning(&self) {
-        let _ = self.tx.send(Cmd::Learn(false));
+        let _ = self.tx.send(Cmd::Learn(None));
     }
     pub fn forget_voice(&self) {
         let _ = self.tx.send(Cmd::ForgetVoice);
@@ -290,14 +292,15 @@ struct Ahead {
 }
 
 impl Listening {
-    /// What was heard is as good as silence: waiting for the user starts over.
+    /// What was heard is as good as silence: it goes on waiting for the
+    /// user, and the wait to hang up isn't restarted (a TV talking on would
+    /// otherwise keep the conversation open for ever).
     fn start_over(&mut self, gate: Gate) {
         self.gate = gate;
         self.speech_start = None;
         self.ahead = None;
         self.going_on = 0;
         self.onset.reset();
-        self.live = Some(Instant::now());
     }
 }
 
@@ -362,6 +365,8 @@ impl Watching {
 
 /// Learning the user's voice: the mic, and what of it was speech.
 struct Learning {
+    /// Said with its events.
+    id: u64,
     mic: Mic,
     live: Option<Instant>,
     started: Instant,
@@ -1201,8 +1206,8 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                     self.finish(l);
                 }
             }
-            Cmd::Learn(true) => self.start_learning(),
-            Cmd::Learn(false) => {
+            Cmd::Learn(Some(id)) => self.start_learning(id),
+            Cmd::Learn(None) => {
                 if self.learning.is_some() {
                     eprintln!("fsc: stopped learning your voice");
                     self.end_learning(Err("stopped".into()));
@@ -1475,12 +1480,12 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         );
     }
 
-    fn start_learning(&mut self) {
+    fn start_learning(&mut self, id: u64) {
         if self.learning.is_some() {
-            return;
+            self.end_learning(Err("stopped".into()));
         }
         if self.vad.is_none() || self.speaker().is_none() {
-            (self.emit)(AudioEvent::Learned(Err("the voice recognition model isn't downloaded (run `fsc fetch-models`)".into())));
+            (self.emit)(AudioEvent::Learned(id, Err("the voice recognition model isn't downloaded (run `fsc fetch-models`)".into())));
             return;
         }
         self.stop_speaking();
@@ -1502,6 +1507,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                     v.reset();
                 }
                 self.learning = Some(Learning {
+                    id,
                     mic,
                     live: None,
                     started: Instant::now(),
@@ -1512,7 +1518,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 });
                 (self.emit)(AudioEvent::MicWaiting);
             }
-            Err(e) => (self.emit)(AudioEvent::Learned(Err(format!("microphone: {e:#}")))),
+            Err(e) => (self.emit)(AudioEvent::Learned(id, Err(format!("microphone: {e:#}")))),
         }
     }
 
@@ -1551,7 +1557,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         let pct = (l.speech.len() * 100 / LEARN).min(100) as u32;
         if pct / 5 > l.told / 5 {
             l.told = pct;
-            (self.emit)(AudioEvent::Learning(pct));
+            (self.emit)(AudioEvent::Learning(l.id, pct));
         }
         if l.speech.len() >= LEARN {
             let speech = std::mem::take(&mut l.speech);
@@ -1582,7 +1588,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             eprintln!("fsc: didn't learn your voice: {e}");
         }
         self.park_mic(l.mic);
-        (self.emit)(AudioEvent::Learned(result));
+        (self.emit)(AudioEvent::Learned(l.id, result));
     }
 
     fn finish(&mut self, l: Listening) {

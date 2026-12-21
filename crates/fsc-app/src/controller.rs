@@ -212,6 +212,8 @@ struct State {
     learning: Option<Learning>,
     /// The user's voice is learned.
     my_voice: bool,
+    /// The speaker model is downloading (`fetch_speaker`): one at a time.
+    speaker_fetching: bool,
     /// Windows: a newer version found, or being installed.
     updates: updates::Updates,
     /// Every voice download running (one per voice: two would write the
@@ -402,6 +404,7 @@ impl Controller {
                 fetching: None,
                 learning: None,
                 my_voice: fsc_audio::voice_learned().is_some(),
+                speaker_fetching: false,
                 updates: updates::Updates::default(),
                 wanted: None,
                 unsaved: None,
@@ -894,12 +897,12 @@ impl Controller {
                 self.st.speech_started = false;
                 self.flash_meta_for("IGNORING ANOTHER VOICE", Duration::from_secs(5));
             }
-            AudioEvent::Learning(pct) => {
-                if self.st.learning.is_some() {
+            AudioEvent::Learning(id, pct) => {
+                if self.st.learning.as_ref().is_some_and(|l| l.item == id) {
                     self.flash_meta_for(&format!("LEARNING YOUR VOICE · {pct}%"), Duration::from_secs(60));
                 }
             }
-            AudioEvent::Learned(result) => self.learned(result),
+            AudioEvent::Learned(id, result) => self.learned(id, result),
             AudioEvent::Transcribing if self.st.spot == Spot::Closed => {}
             AudioEvent::Transcribing if self.st.spot == Spot::Hearing => {
                 self.st.spot = Spot::Finishing;
@@ -1935,8 +1938,11 @@ impl Controller {
                     && fsc_core::models::speaker_path().exists();
                 self.st.learning = Some(Learning { item, fetching: !have });
                 if have {
-                    self.audio.learn_voice();
+                    self.audio.learn_voice(item);
                     self.flash_meta_for("LEARNING YOUR VOICE · READ ALOUD", Duration::from_secs(60));
+                } else if self.st.speaker_fetching {
+                    // Still downloading from a try that was stopped: learning starts when it's done.
+                    self.flash_meta_for("DOWNLOADING VOICE RECOGNITION…", Duration::from_secs(60));
                 } else {
                     self.fetch_speaker();
                 }
@@ -1965,6 +1971,7 @@ impl Controller {
     /// The speaker model isn't here: download it, then start learning.
     fn fetch_speaker(&mut self) {
         self.flash_meta_for("DOWNLOADING VOICE RECOGNITION…", Duration::from_secs(60));
+        self.st.speaker_fetching = true;
         let tx = self.events.clone();
         std::thread::spawn(move || {
             let m = fsc_core::models::speaker_file();
@@ -1981,13 +1988,16 @@ impl Controller {
     }
 
     fn speaker_fetch(&mut self, progress: Result<Option<u32>, String>) {
+        if !matches!(progress, Ok(Some(_))) {
+            self.st.speaker_fetching = false;
+        }
         let Some(l) = self.st.learning.as_mut().filter(|l| l.fetching) else { return };
         match progress {
             Ok(Some(pct)) => self.flash_meta_for(&format!("DOWNLOADING VOICE RECOGNITION · {pct}%"), Duration::from_secs(60)),
             Ok(None) => {
                 eprintln!("fsc: downloaded the voice recognition model");
                 l.fetching = false;
-                self.audio.learn_voice();
+                self.audio.learn_voice(l.item);
                 self.flash_meta_for("LEARNING YOUR VOICE · READ ALOUD", Duration::from_secs(60));
                 self.refresh();
             }
@@ -2002,7 +2012,15 @@ impl Controller {
     }
 
     /// Learning the user's voice ended.
-    fn learned(&mut self, result: Result<f32, String>) {
+    fn learned(&mut self, id: u64, result: Result<f32, String>) {
+        // One that was stopped, ending after another began.
+        if self.st.learning.as_ref().is_none_or(|l| l.item != id) {
+            if result.is_ok() {
+                self.st.my_voice = true;
+                self.push_tray();
+            }
+            return;
+        }
         let Some(l) = self.st.learning.take() else { return };
         self.st.viz.set_spectrum(None);
         let text = match &result {
