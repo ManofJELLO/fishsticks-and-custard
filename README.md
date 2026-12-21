@@ -36,6 +36,7 @@ you spoke, reads the reply aloud.
 - [Choosing an agent](#choosing-an-agent)
 - [Languages and voices](#languages-and-voices)
 - [The wake phrase](#the-wake-phrase)
+- [Recognising your voice](#recognising-your-voice)
 - [Conversations and memory](#conversations-and-memory)
 - [Bluetooth headsets](#bluetooth-headsets)
 - [Privacy](#privacy)
@@ -416,6 +417,7 @@ The menu:
 | **Microphone** | Chooses which microphone to use. |
 | **Speak replies** | Chooses when replies are read aloud: when you talk (the default), always, or never. |
 | **Language** / **Voice** | Chooses the language it speaks and listens in, and the voice it uses. |
+| **My voice** | Learns your voice, so only you wake it and go on with a conversation, or forgets it (see [Recognising your voice](#recognising-your-voice)). |
 | **Agent** | Chooses which agent answers. Agents that aren't installed are greyed out. |
 | **Model** / **Mode** | Chooses the agent's model, and how much it asks before acting. |
 | **New conversation** | Starts a new conversation. |
@@ -464,6 +466,7 @@ full list.
 | `fsc mic [name]` | Lists microphones, or switches to one (`default` for the system's). |
 | `fsc speak [voice\|always\|never]` | Sets when replies are read aloud. |
 | `fsc language [code]` / `fsc voice [name]` | Lists the languages or voices, or switches. |
+| `fsc my-voice [learn\|forget]` | Says whether it knows your voice, learns it, or forgets it (see [Recognising your voice](#recognising-your-voice)). |
 | `fsc memory` / `fsc forget` | Shows what it remembers, or deletes it. |
 | `fsc style [name]` | Shows the popup's style, or switches to `original`, `neumorphic`, `neubrutalism` or `acrylic`. |
 | `fsc position [anchor]` | macOS, Windows, and `surface = "layer"` on Linux: shows where the popup sits, or moves it to `top`, `top-left`, `center`, `bottom-right`, and so on. |
@@ -578,6 +581,30 @@ The wake phrase works best with a wired or USB microphone that's always connecte
 one from the tray's **Microphone** menu. If that microphone is unplugged, it waits for it
 to come back rather than switching to another. The tray tooltip says when it's missing.
 
+## Recognising your voice
+
+It can learn your voice, so that the TV or someone else in the room doesn't wake it or
+carry on a conversation for you. Run `fsc my-voice learn`, or choose **My voice ▸ Learn my
+voice…** in the tray, and read the passage in the popup aloud for about 20 seconds, from
+where you usually talk to it. Any words in any language will do. From then on:
+
+- Only your voice wakes it. When someone else says the phrase, the popup stays shut.
+- In a conversation, it only takes follow-ups in your voice, and says **IGNORING ANOTHER
+  VOICE** when it skips one.
+- The talk key works for anyone. Answers under a second long, like "yes", are always
+  taken: they're too short to tell.
+
+It works best with one voice at a time: with a TV as loud as you, it may not know it's
+you. The log says how like yours each voice was, from 0 to 1. Yours is usually above 0.5,
+and anything under 0.3 is taken for someone else. If it ignores you, have it learn your
+voice again from where you usually sit, or change `only_my_voice` in the `[voice]`
+settings: `"follow-ups"` lets anyone wake it, `"off"` turns this off.
+
+`fsc my-voice` says whether it knows your voice, and `fsc my-voice forget` (or **Forget
+it** in the tray) deletes it. Telling voices apart needs a 28 MB model, downloaded the
+first time you have it learn your voice: [3D-Speaker](https://github.com/modelscope/3D-Speaker)'s
+CAM++, under the Apache 2.0 licence. Like speech recognition, it runs on your computer.
+
 ## Conversations and memory
 
 A conversation lasts while you keep talking to it. After 20 minutes without a message, or
@@ -662,6 +689,9 @@ mic) for listening: choose it in the tray's **Microphone** menu.
 - **Your voice:** speech recognition and the spoken voice both run on your computer.
   No audio is sent anywhere.
 - **The wake phrase:** it listens locally and sends nothing until it hears the phrase.
+- **Your voice print:** if you have it [learn your voice](#recognising-your-voice), it
+  keeps a voice print in a file on your computer: 192 numbers that describe how you
+  sound, not a recording. It's never sent anywhere, and `fsc my-voice forget` deletes it.
 - **What is sent:** the text of your questions goes to the agent you chose, and through
   it to that company, just as if you typed it into that agent yourself. So that its
   answers suit your computer, the agent is also told your system's name, its processor
@@ -707,6 +737,7 @@ Some settings you might want to change:
 | `[voice] conversation` | Set it to `false` to stop listening again after each spoken reply. |
 | `[voice] cancel_echo` | Takes its own voice out of what the mic hears, so you can talk over a reply on speakers. On by default. |
 | `[voice] ignore_quieter_by` | In a conversation, how much quieter than you (in decibels, `9` by default) a voice must be to be ignored. Lower it if a TV still gets through, raise it if you're ignored, `0` turns it off. |
+| `[voice] only_my_voice` | Once it has learned your voice (see [Recognising your voice](#recognising-your-voice)): `"all"` (default) means only your voice wakes it and goes on with a conversation, `"follow-ups"` lets anyone wake it, and `"off"` lets anyone do both. |
 | `[voice] hang_up_after_secs` | Seconds of silence before a voice conversation hangs up. |
 | `[voice] speech_rate` | How fast it talks. |
 | `[voice] cpu_model` | The smaller speech model used when there's no GPU to run on, or it's a slow one: `"small-q8_0"` (default), or `""` to keep `whisper_model` (slow on the CPU, but more accurate). |
@@ -750,6 +781,7 @@ list to be asked again, or add one to `deny` to refuse it every time.
 | The assistant's home (memory, persona, workspace) | `~/.local/share/fsc/home` | `~/Library/Application Support/fsc/home` | `%APPDATA%\fsc\home` |
 | Saved conversations, if you save them | `~/.local/share/fsc/conversations` | `~/Library/Application Support/fsc/conversations` | `%APPDATA%\fsc\conversations` |
 | Memory, persona and saved conversations, if you set `memory_path` | that folder | that folder | that folder |
+| Your voice print, if it learned your voice | `~/.local/share/fsc/my-voice.json` | `~/Library/Application Support/fsc/my-voice.json` | `%APPDATA%\fsc\my-voice.json` |
 | Speech models | `~/.local/share/fsc/models` | `~/Library/Application Support/fsc/models` | `%LOCALAPPDATA%\fsc\models` |
 | Log | `~/.local/state/fsc/fscd.log` | `~/Library/Application Support/fsc/state/fscd.log` | `%LOCALAPPDATA%\fsc\state\fscd.log` |
 
@@ -767,9 +799,15 @@ list to be asked again, or add one to `deny` to refuse it every time.
 - **It doesn't hear the wake phrase while it's talking:** turn the speaker down or move it
   away from the mic. In `fsc log`, the *finished speaking* lines say how loud its own voice
   was in the mic, and how much was left once that was taken out.
-- **It answers the TV, or ignores you, in a conversation:** change `ignore_quieter_by` in
-  the `[voice]` settings. The log says how much quieter than you each ignored voice was.
-- **It wakes up by accident:** choose a longer or more unusual phrase with `fsc wake`.
+- **It answers the TV, or ignores you, in a conversation:** have it
+  [learn your voice](#recognising-your-voice), or change `ignore_quieter_by` in the
+  `[voice]` settings. The log says how much quieter than you each ignored voice was, and
+  how like yours.
+- **It wakes up by accident:** have it [learn your voice](#recognising-your-voice), or
+  choose a longer or more unusual phrase with `fsc wake`.
+- **It ignores you after learning your voice:** have it learn your voice again
+  (`fsc my-voice learn`) where you usually sit, with nothing else playing. The log's
+  *like theirs* lines show how close your voice came; send them with a report.
 - **The acrylic popup isn't blurred:** on Windows, the blur needs Windows 11 (version 22H2
   or later). On Linux, your compositor's blur rule skips it. Lower the
   rule's `ignore_alpha` below the panel's opacity (see

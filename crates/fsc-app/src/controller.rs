@@ -13,7 +13,7 @@ use tokio::sync::mpsc;
 use fsc_audio::{AudioEvent, AudioHandle};
 use fsc_core::Phase;
 use fsc_core::agent::{AgentEvent, AgentHandle, Choices, Setting, pretty_model, pretty_tool};
-use fsc_core::config::{self as config, Anchor, AgentKind, Config, PaletteSource, SpeakMode, Style, Surface};
+use fsc_core::config::{self as config, Anchor, AgentKind, Config, OnlyMyVoice, PaletteSource, SpeakMode, Style, Surface};
 use fsc_core::ipc::{Command, Reply};
 use fsc_core::lang::{self, Language, Spoken};
 use fsc_core::permission::{self, Answer, PermissionAsk};
@@ -114,6 +114,22 @@ pub enum Timer {
 }
 
 /// A permission question on screen.
+/// Learning the user's voice (`fsc my-voice learn`).
+struct Learning {
+    /// The popup line with what to read.
+    item: u64,
+    /// The speaker model is downloading first.
+    fetching: bool,
+}
+
+/// What the popup asks the user to read while it learns their voice.
+const LEARN_TEXT: &str = "Learning your voice. Read this aloud in your usual voice, from where you usually talk to FSC, \
+or say anything you like, in any language, for about 20 seconds:\n\n\
+“Every morning I make a cup of tea and look out of the window. Some days the garden is full of birds, and some days \
+it rains so hard that I can barely see the fence. I like to plan the day before anyone else is awake: what to cook, \
+who to call, and which jobs can wait until tomorrow. When the kettle clicks off, the house starts to wake up too.”\n\n\
+Esc stops.";
+
 struct OpenAsk {
     ask: PermissionAsk,
     /// Its card in the history.
@@ -191,6 +207,11 @@ struct State {
     unsaved: Option<(String, String)>,
     /// The voice in use being downloaded, and how far (percent).
     fetching: Option<(String, u32)>,
+    /// Learning the user's voice: the popup line that says what to do, and
+    /// whether the speaker model is still downloading first.
+    learning: Option<Learning>,
+    /// The user's voice is learned.
+    my_voice: bool,
     /// Windows: a newer version found, or being installed.
     updates: updates::Updates,
     /// Every voice download running (one per voice: two would write the
@@ -275,7 +296,8 @@ struct State {
 
 impl State {
     fn phase(&self) -> Phase {
-        if self.listening.is_some() || self.spot == Spot::Hearing {
+        // Learning the user's voice records them too: the tray's red dot.
+        if self.listening.is_some() || self.spot == Spot::Hearing || self.learning.as_ref().is_some_and(|l| !l.fetching) {
             Phase::Listening
         } else if self.transcribing || self.spot == Spot::Finishing {
             Phase::Transcribing
@@ -378,6 +400,8 @@ impl Controller {
                 piper_voice,
                 voice_name,
                 fetching: None,
+                learning: None,
+                my_voice: fsc_audio::voice_learned().is_some(),
                 updates: updates::Updates::default(),
                 wanted: None,
                 unsaved: None,
@@ -491,6 +515,7 @@ impl Controller {
             AppEvent::Capture(c) => self.capture_event(c),
             AppEvent::Audio(e) => self.audio_event(e),
             AppEvent::VoiceFetch { voice, progress } => self.voice_fetch(voice, progress),
+            AppEvent::SpeakerFetch(progress) => self.speaker_fetch(progress),
             AppEvent::Update(e) => self.update_event(e),
             AppEvent::Theme(mode) => self.set_theme(mode),
             AppEvent::Accent(c) => {
@@ -522,6 +547,7 @@ impl Controller {
                 let st = &self.st;
                 let idle = !st.conversation
                     && st.listening.is_none()
+                    && st.learning.is_none()
                     && !st.transcribing
                     && !st.claude.busy()
                     && !st.speaking
@@ -653,6 +679,7 @@ impl Controller {
             }
             Command::Language { code } => return self.set_language(code),
             Command::Voice { name } => return self.set_voice(name),
+            Command::MyVoice { action } => return self.my_voice(action.as_deref()),
             Command::Update { install } => return self.update_command(install),
             Command::Quit => self.quit(),
         }
@@ -863,6 +890,16 @@ impl Controller {
                 self.st.speech_started = false;
                 self.flash_meta_for("IGNORING A QUIET VOICE · SPEAK UP", Duration::from_secs(5));
             }
+            AudioEvent::OtherVoice => {
+                self.st.speech_started = false;
+                self.flash_meta_for("IGNORING ANOTHER VOICE", Duration::from_secs(5));
+            }
+            AudioEvent::Learning(pct) => {
+                if self.st.learning.is_some() {
+                    self.flash_meta_for(&format!("LEARNING YOUR VOICE · {pct}%"), Duration::from_secs(60));
+                }
+            }
+            AudioEvent::Learned(result) => self.learned(result),
             AudioEvent::Transcribing if self.st.spot == Spot::Closed => {}
             AudioEvent::Transcribing if self.st.spot == Spot::Hearing => {
                 self.st.spot = Spot::Finishing;
@@ -1851,6 +1888,148 @@ impl Controller {
         }
     }
 
+    /// `fsc my-voice`: learn the user's voice, forget it, or say whether it's known.
+    fn my_voice(&mut self, action: Option<&str>) -> Reply {
+        match action {
+            None => match fsc_audio::voice_learned() {
+                Some(secs) => Reply::state(format!(
+                    "FSC knows your voice (learned from {secs:.0} s of speech): {}",
+                    match self.cfg.voice.only_my_voice {
+                        OnlyMyVoice::All => "only it wakes FSC and goes on with a conversation",
+                        OnlyMyVoice::FollowUps => "only it goes on with a conversation",
+                        OnlyMyVoice::Off => "but anyone's goes, as only_my_voice is \"off\"",
+                    }
+                )),
+                None => Reply::state("FSC doesn't know your voice: `fsc my-voice learn` teaches it"),
+            },
+            Some("forget") => {
+                if self.st.learning.is_some() {
+                    self.stop_learning();
+                }
+                let known = fsc_audio::voice_learned().is_some();
+                self.audio.forget_voice();
+                self.st.my_voice = false;
+                self.push_tray();
+                self.flash_meta("VOICE FORGOTTEN");
+                Reply::state(if known { "forgot your voice: anyone's goes again" } else { "FSC didn't know your voice" })
+            }
+            Some("learn") => {
+                if self.st.learning.is_some() {
+                    return Reply::state("already learning your voice: read the passage in the popup aloud");
+                }
+                if !self.st.voice.loaded {
+                    return Reply::err("the voice models are still loading: try again in a moment");
+                }
+                if !self.st.voice.stt {
+                    return Reply::err("speech recognition isn't working (run `fsc fetch-models`)");
+                }
+                self.cancel_listen();
+                self.end_conversation();
+                self.interrupt();
+                self.show(false);
+                let item = self.history.push_item(Kind::Reply, LEARN_TEXT);
+                self.history.trim(MAX_EXCHANGES);
+                self.effects.push(Effect::HistoryShown(true));
+                self.scroll_to_end(true);
+                let have = fsc_core::models::verified(&fsc_core::models::speaker_file())
+                    && fsc_core::models::speaker_path().exists();
+                self.st.learning = Some(Learning { item, fetching: !have });
+                if have {
+                    self.audio.learn_voice();
+                    self.flash_meta_for("LEARNING YOUR VOICE · READ ALOUD", Duration::from_secs(60));
+                } else {
+                    self.fetch_speaker();
+                }
+                self.refresh();
+                Reply::state(if have {
+                    "learning your voice: read the passage in the popup aloud (Esc stops)"
+                } else {
+                    "downloading the voice recognition model (28 MB); then read the passage in the popup aloud (Esc stops)"
+                })
+            }
+            Some(other) => Reply::err(format!("unknown: {other:?} (learn or forget)")),
+        }
+    }
+
+    fn stop_learning(&mut self) {
+        if let Some(l) = self.st.learning.take() {
+            self.history.set_text(l.item, "Stopped learning your voice.");
+            if !l.fetching {
+                self.audio.stop_learning();
+            }
+            self.restore_meta();
+            self.refresh();
+        }
+    }
+
+    /// The speaker model isn't here: download it, then start learning.
+    fn fetch_speaker(&mut self) {
+        self.flash_meta_for("DOWNLOADING VOICE RECOGNITION…", Duration::from_secs(60));
+        let tx = self.events.clone();
+        std::thread::spawn(move || {
+            let m = fsc_core::models::speaker_file();
+            let mut last = u32::MAX;
+            let r = fsc_core::models::download(&m, |done, total| {
+                let pct = total.map_or(0, |t| (done * 100 / t.max(1)).min(99) as u32);
+                if pct != last && pct % 5 == 0 {
+                    last = pct;
+                    let _ = tx.send_blocking(AppEvent::SpeakerFetch(Ok(Some(pct))));
+                }
+            });
+            let _ = tx.send_blocking(AppEvent::SpeakerFetch(r.map(|_| None).map_err(|e| format!("{e:#}"))));
+        });
+    }
+
+    fn speaker_fetch(&mut self, progress: Result<Option<u32>, String>) {
+        let Some(l) = self.st.learning.as_mut().filter(|l| l.fetching) else { return };
+        match progress {
+            Ok(Some(pct)) => self.flash_meta_for(&format!("DOWNLOADING VOICE RECOGNITION · {pct}%"), Duration::from_secs(60)),
+            Ok(None) => {
+                eprintln!("fsc: downloaded the voice recognition model");
+                l.fetching = false;
+                self.audio.learn_voice();
+                self.flash_meta_for("LEARNING YOUR VOICE · READ ALOUD", Duration::from_secs(60));
+                self.refresh();
+            }
+            Err(e) => {
+                eprintln!("fsc: could not download the voice recognition model: {e}");
+                let item = l.item;
+                self.st.learning = None;
+                self.history.set_text(item, &format!("Couldn't download the voice recognition model: {e}"));
+                self.flash_meta_for("DOWNLOAD FAILED", Duration::from_secs(8));
+            }
+        }
+    }
+
+    /// Learning the user's voice ended.
+    fn learned(&mut self, result: Result<f32, String>) {
+        let Some(l) = self.st.learning.take() else { return };
+        self.st.viz.set_spectrum(None);
+        let text = match &result {
+            Ok(secs) => {
+                self.st.my_voice = true;
+                self.push_tray();
+                self.flash_meta_for("VOICE LEARNED", Duration::from_secs(6));
+                format!(
+                    "Learned your voice from {secs:.0} seconds of speech. {} The talk key still works for anyone. My voice ▸ Forget it in the tray (or fsc my-voice forget) undoes this.",
+                    match self.cfg.voice.only_my_voice {
+                        OnlyMyVoice::All => "From now on only your voice wakes FSC and goes on with a conversation.",
+                        OnlyMyVoice::FollowUps => "From now on only your voice goes on with a conversation.",
+                        OnlyMyVoice::Off => "It isn't used yet: only_my_voice is \"off\" in the settings.",
+                    }
+                )
+            }
+            Err(e) if e == "stopped" => "Stopped learning your voice.".to_string(),
+            Err(e) => {
+                self.flash_meta_for("VOICE NOT LEARNED", Duration::from_secs(8));
+                format!("Couldn't learn your voice: {e}.")
+            }
+        };
+        self.history.set_text(l.item, &text);
+        self.scroll_to_end(true);
+        self.refresh();
+    }
+
     /// Hand the conversation to another agent: this session ends (saving
     /// memory) and the next prompt goes to `kind`. Remembered in the config.
     fn switch_agent(&mut self, kind: AgentKind) -> Reply {
@@ -2111,6 +2290,10 @@ impl Controller {
             self.flash_meta("NO SPEECH MODEL · FSC FETCH-MODELS");
             return;
         }
+        if self.st.learning.is_some() {
+            self.flash_meta("LEARNING YOUR VOICE · ESC STOPS");
+            return;
+        }
         if self.st.listening.is_some() {
             // The talk key, with a follow-up waited for: from now on it
             // counts however quietly it's said.
@@ -2182,6 +2365,9 @@ impl Controller {
     }
 
     fn cancel_listen(&mut self) {
+        if self.st.learning.is_some() {
+            self.stop_learning();
+        }
         let st = &mut self.st;
         // Also abandon a transcription in progress: its transcript is then
         // dropped when it arrives instead of being sent.
@@ -2580,6 +2766,7 @@ impl Controller {
             language: st.spoken.code,
             voice: st.wanted.clone().unwrap_or_else(|| st.voice_name.clone()),
             fetching: st.fetching.clone(),
+            my_voice: st.my_voice,
             update: st.updates.shown.clone(),
         };
         if st.menu_sent.as_ref() != Some(&menu) {

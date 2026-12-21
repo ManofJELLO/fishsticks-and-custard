@@ -2,7 +2,7 @@
 """Pin the speech-model downloads: write crates/fsc-core/src/model_hashes.rs
 with the upstream revisions the app downloads from and the SHA-256 of every
 file it may download (the default whisper and VAD models, every whisper.cpp
-ggml model, and both files of every voice in voices.rs).
+ggml model, the speaker model, and both files of every voice in voices.rs).
 
     packaging/release/model_hashes.py            # pin to the newest revisions
     packaging/release/model_hashes.py --keep     # same revisions, re-list files
@@ -26,6 +26,9 @@ PIPER = "rhasspy/piper-voices"
 WHISPER = "ggerganov/whisper.cpp"
 SILERO = "snakers4/silero-vad"
 SILERO_PATH = "src/silero_vad/data/silero_vad.onnx"
+# The speaker model that knows the user's voice (3D-Speaker's CAM++, as ONNX).
+SPEAKER = "csukuangfj/speaker-embedding-models"
+SPEAKER_FILE = "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx"
 
 
 def get(url, timeout=120):
@@ -51,8 +54,12 @@ def silero_head():
 
 def current_pins():
     text = OUT.read_text()
-    return {k: re.search(rf'pub const {k}: &str = "([0-9a-f]+)"', text).group(1)
-            for k in ("PIPER_REV", "WHISPER_REV", "SILERO_REV")}
+    pins = {}
+    for k in ("PIPER_REV", "WHISPER_REV", "SILERO_REV", "SPEAKER_REV"):
+        m = re.search(rf'pub const {k}: &str = "([0-9a-f]+)"', text)
+        # One added since the file was written: its newest.
+        pins[k] = m.group(1) if m else hf_head(SPEAKER)
+    return pins
 
 
 def sha_of_url(url):
@@ -63,7 +70,8 @@ def main():
     if "--keep" in sys.argv:
         pins = current_pins()
     else:
-        pins = {"PIPER_REV": hf_head(PIPER), "WHISPER_REV": hf_head(WHISPER), "SILERO_REV": silero_head()}
+        pins = {"PIPER_REV": hf_head(PIPER), "WHISPER_REV": hf_head(WHISPER), "SILERO_REV": silero_head(),
+                "SPEAKER_REV": hf_head(SPEAKER)}
     hashes = {}
 
     for entry in hf_tree(WHISPER, pins["WHISPER_REV"]):
@@ -73,6 +81,11 @@ def main():
 
     hashes["silero_vad.onnx"] = sha_of_url(
         f"https://raw.githubusercontent.com/{SILERO}/{pins['SILERO_REV']}/{SILERO_PATH}")
+
+    speaker = {e["path"]: e for e in hf_tree(SPEAKER, pins["SPEAKER_REV"])}.get(SPEAKER_FILE)
+    if not speaker or "lfs" not in speaker:
+        sys.exit(f"{SPEAKER_FILE}: not found at {SPEAKER}@{pins['SPEAKER_REV']}")
+    hashes[SPEAKER_FILE] = speaker["lfs"]["oid"]
 
     keys = re.findall(r'key: "([^"]+)"', (ROOT / "crates/fsc-core/src/voices.rs").read_text())
     for i, key in enumerate(keys, 1):
@@ -95,6 +108,7 @@ def main():
         f'pub const PIPER_REV: &str = "{pins["PIPER_REV"]}";',
         f'pub const WHISPER_REV: &str = "{pins["WHISPER_REV"]}";',
         f'pub const SILERO_REV: &str = "{pins["SILERO_REV"]}";',
+        f'pub const SPEAKER_REV: &str = "{pins["SPEAKER_REV"]}";',
         "",
         "pub static SHA256: &[(&str, &str)] = &[",
         *[f'    ("{name}", "{sha}"),' for name, sha in sorted(hashes.items())],

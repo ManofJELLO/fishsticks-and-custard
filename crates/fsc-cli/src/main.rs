@@ -83,6 +83,13 @@ enum Cmd {
         #[arg(num_args = 0..)]
         name: Vec<String>,
     },
+    /// Teach FSC your voice, so only you wake it and go on with a conversation
+    /// (`learn`: read aloud for about 20 seconds), or forget it; with
+    /// nothing, say whether it knows it
+    MyVoice {
+        #[arg(value_enum)]
+        action: Option<MyVoiceArg>,
+    },
     /// Say when replies are read aloud, or change it (saved in config.toml)
     Speak {
         #[arg(value_enum)]
@@ -216,6 +223,14 @@ enum Cmd {
 }
 
 #[derive(Clone, Copy, ValueEnum)]
+enum MyVoiceArg {
+    /// Read aloud for about 20 seconds, so FSC knows your voice
+    Learn,
+    /// Forget your voice: anyone's goes again
+    Forget,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
 enum SpeakArg {
     /// Replies to spoken prompts (typed ones stay silent)
     Voice,
@@ -318,6 +333,13 @@ fn main() -> ExitCode {
         Cmd::Model { id } => Command::Model { value: id },
         Cmd::Mode { id } => Command::Mode { value: id },
         Cmd::Mic { name } => Command::Mic { name: (!name.is_empty()).then(|| name.join(" ")) },
+        Cmd::MyVoice { action } => Command::MyVoice {
+            action: action.map(|a| match a {
+                MyVoiceArg::Learn => "learn",
+                MyVoiceArg::Forget => "forget",
+            }
+            .into()),
+        },
         Cmd::Speak { mode } => Command::Speak {
             mode: mode.map(|m| match m {
                 SpeakArg::Voice => "voice",

@@ -126,6 +126,26 @@ The report's code is `crates/fsc-audio/src/report.rs` (`fscd --report`) and
 `crates/fsc-cli/src/report.rs`. `cargo test -p fsc-audio --release -- --ignored reply_`
 checks the same reply against a pretend speaker.
 
+## Recognising the user's voice
+
+`crates/fsc-audio/src/speaker.rs`: 3D-Speaker's CAM++ (zh-en "advanced", 192 numbers,
+Apache 2.0) through ONNX Runtime, fed Kaldi filterbank features computed in Rust as
+sherpa-onnx computes them. A voice counts as the user's when its print's cosine with
+theirs is 0.3 or more (`SAME`). Measured 2026-12-20 on LibriSpeech test-clean (40 voices)
+and three AMI meetings, at 0.3: the user is never refused in quiet, 2% of the time over a
+TV 10 dB quieter (1.5 s) or 5 dB quieter (3 s); about 3% of other voices' clips get
+through. It was the fastest of five models tried (30 ms for 3 s on one core) and the best
+over a TV and in a real room. Prints use only the speech in a recording (`speech_only`):
+silence makes all voices look alike.
+
+- `FSC_SV_REF=DIR cargo test -p fsc-audio --release -- --ignored sherpa` checks the
+  prints against sherpa-onnx's own (`DIR/ref.json` with the clips as raw f32, made by its
+  Python package).
+- `cargo test -p fsc-audio --release -- --ignored only_my_voice` learns one Piper voice
+  from a passage and checks that only it wakes the wake detector, over talk too.
+- The log's *like theirs* lines give every score: ask for them if it ignores someone, or
+  lets the TV through.
+
 ## Releasing
 
 First run `packaging/release/check.py`. It checks whether anything the app depends on has

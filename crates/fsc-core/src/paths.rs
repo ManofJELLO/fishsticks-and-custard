@@ -16,6 +16,19 @@ pub fn state_dir() -> Option<PathBuf> {
     directories::BaseDirs::new().map(|d| d.data_local_dir().join("fsc").join("state"))
 }
 
+/// Where fscd keeps what's the user's own and worth backing up (their voice
+/// print): `$XDG_DATA_HOME/fsc` (`~/.local/share/fsc`) on Linux, the
+/// roaming app-data folder on Windows.
+pub fn data_dir() -> Option<PathBuf> {
+    directories::BaseDirs::new().map(|d| d.data_dir().join("fsc"))
+}
+
+/// The user's voice print (`fsc my-voice learn`): theirs, so kept with
+/// their data, never sent anywhere.
+pub fn voice_print() -> Option<PathBuf> {
+    data_dir().map(|d| d.join("my-voice.json"))
+}
+
 /// The user's home folder, as the system has it: `$HOME` on Unix, the
 /// profile folder on Windows (which sets no `HOME`).
 pub fn home() -> Option<PathBuf> {

@@ -12,7 +12,7 @@
 use std::path::PathBuf;
 
 use crate::config::VoiceConfig;
-use crate::model_hashes::{PIPER_REV, SHA256, SILERO_REV, WHISPER_REV};
+use crate::model_hashes::{PIPER_REV, SHA256, SILERO_REV, SPEAKER_REV, WHISPER_REV};
 
 pub struct ModelFile {
     /// What it's for, shown while downloading.
@@ -120,6 +120,23 @@ fn separate_wake(small: &str, big: &str) -> bool {
 
 pub fn vad_path() -> PathBuf {
     models_dir().join("silero_vad.onnx")
+}
+
+/// The speaker model, which knows the user's voice once it's learned.
+pub fn speaker_path() -> PathBuf {
+    models_dir().join("3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx")
+}
+
+/// The speaker model's download. Optional: only needed once the user has
+/// their voice learned (`fsc my-voice learn` fetches it then).
+pub fn speaker_file() -> ModelFile {
+    let name = speaker_path().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    ModelFile {
+        label: "voice recognition (3D-Speaker CAM++)",
+        url: Some(format!("https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/{SPEAKER_REV}/{name}")),
+        path: speaker_path(),
+        optional: true,
+    }
 }
 
 pub fn piper_path(voice: &str) -> PathBuf {
@@ -277,6 +294,10 @@ pub fn required(v: &VoiceConfig) -> Vec<ModelFile> {
     // Always listed, so a malformed name shows up as missing (with a clear
     // error from fetch-models) instead of silently disabling speech.
     out.extend(voice_files(&v.voice()));
+    // Once the user's voice is learned, it's recognised with this.
+    if crate::paths::voice_print().is_some_and(|p| p.exists()) {
+        out.push(speaker_file());
+    }
     out
 }
 

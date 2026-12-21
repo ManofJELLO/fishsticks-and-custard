@@ -21,6 +21,7 @@ mod echo;
 mod io;
 mod near;
 mod report;
+mod speaker;
 mod spectrum;
 mod speeds;
 mod stt;
@@ -33,7 +34,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-use fsc_core::config::VoiceConfig;
+use fsc_core::config::{OnlyMyVoice, VoiceConfig};
 use fsc_core::models;
 
 use echo::Echo;
@@ -48,6 +49,12 @@ pub use report::report;
 pub use spectrum::BANDS;
 pub use io::{Microphone, device_setting, is_device_id, microphones, which_mic};
 pub use wake::check_phrase as check_wake_phrase;
+
+/// Whether the user's voice is learned: the seconds of speech it was
+/// learned from.
+pub fn voice_learned() -> Option<f32> {
+    speaker::learned(&speaker::print_path()?)
+}
 
 #[derive(Debug, Clone)]
 pub enum AudioEvent {
@@ -70,6 +77,14 @@ pub enum AudioEvent {
     /// Waiting for a follow-up, it's ignoring someone much quieter than the
     /// user (`voice.ignore_quieter_by`). Said once each time it listens.
     TooQuiet,
+    /// Waiting for a follow-up, it ignored someone whose voice isn't the
+    /// user's (`voice.only_my_voice`, once their voice is learned).
+    OtherVoice,
+    /// Learning the user's voice: how far along, in percent.
+    Learning(u32),
+    /// Learning the user's voice ended: the seconds of speech their print is
+    /// made from, or why it failed (for the user).
+    Learned(Result<f32, String>),
     /// Capture ended; whisper is running.
     Transcribing,
     /// Final text. Empty if nothing intelligible was heard.
@@ -122,6 +137,10 @@ enum Cmd {
     /// Hear `whisper` (a language code or "auto") and speak with Piper
     /// voice `voice` from now on.
     Language { whisper: String, voice: String },
+    /// Learn the user's voice (true), or stop learning it (false).
+    Learn(bool),
+    /// Forget the user's voice: anyone's goes again.
+    ForgetVoice,
 }
 
 #[derive(Clone)]
@@ -170,6 +189,17 @@ impl AudioHandle {
     pub fn set_language(&self, whisper: impl Into<String>, voice: impl Into<String>) {
         let _ = self.tx.send(Cmd::Language { whisper: whisper.into(), voice: voice.into() });
     }
+    /// Hear the user read for a while and learn their voice (the speaker
+    /// model must be downloaded). Answered with `Learning` and `Learned`.
+    pub fn learn_voice(&self) {
+        let _ = self.tx.send(Cmd::Learn(true));
+    }
+    pub fn stop_learning(&self) {
+        let _ = self.tx.send(Cmd::Learn(false));
+    }
+    pub fn forget_voice(&self) {
+        let _ = self.tx.send(Cmd::ForgetVoice);
+    }
 }
 
 /// Must be called at the very start of `main`, before any threads exist:
@@ -215,6 +245,9 @@ struct Listening {
     onset: Onset,
     /// Whose speech counts.
     gate: Gate,
+    /// Anyone's voice counts: the user asked to be heard (the talk key),
+    /// rather than it listening for a follow-up by itself.
+    anyone: bool,
     /// Chunks since the speech being heard now began, if it has.
     going_on: usize,
     /// Chunks since there was any.
@@ -254,6 +287,18 @@ struct Ahead {
     /// What was heard, and how long that took.
     rx: mpsc::Receiver<(anyhow::Result<String>, Duration)>,
     _wanted: Wanted,
+}
+
+impl Listening {
+    /// What was heard is as good as silence: waiting for the user starts over.
+    fn start_over(&mut self, gate: Gate) {
+        self.gate = gate;
+        self.speech_start = None;
+        self.ahead = None;
+        self.going_on = 0;
+        self.onset.reset();
+        self.live = Some(Instant::now());
+    }
 }
 
 impl Ahead {
@@ -315,6 +360,24 @@ impl Watching {
     }
 }
 
+/// Learning the user's voice: the mic, and what of it was speech.
+struct Learning {
+    mic: Mic,
+    live: Option<Instant>,
+    started: Instant,
+    pending: Vec<f32>,
+    /// The latest audio, for the visualiser.
+    recent: VecDeque<f32>,
+    speech: Vec<f32>,
+    /// The progress last told, in percent.
+    told: u32,
+}
+
+/// Speech it learns the user's voice from (20 s).
+const LEARN: usize = MIC_RATE as usize * 20;
+/// It gives up after this long without enough.
+const LEARN_MAX: Duration = Duration::from_secs(150);
+
 /// Cuts mic audio into speech segments with the VAD; each segment is
 /// transcribed and checked for the wake phrase. Transcription runs on its
 /// own thread, so the audio thread keeps feeding the speaker meanwhile
@@ -331,6 +394,10 @@ struct WakeDetector {
     /// Once the phrase is heard, whose speech keeps the segment going.
     gate: Gate,
     margin: f32,
+    /// The user's voice, when only it may wake FSC.
+    known: Option<Arc<speaker::Known>>,
+    /// A wake phrase in another voice was ignored, and said so in the log.
+    other_voice: bool,
     /// How loud the speech in the segment that had the phrase was, and the
     /// segment's samples.
     said: (Level, usize),
@@ -400,6 +467,9 @@ struct Heard {
     main: Option<String>,
     /// The phrase's language differs from the one spoken.
     differs: bool,
+    /// When the phrase was heard and only the user may wake FSC: how like
+    /// theirs the voice was (`Print::like`).
+    voice: Option<f32>,
     /// Heard again without the prompt, the phrase is still there: so it was
     /// said, and not the prompt echoed back. For a finished segment: an
     /// early check heard the phrase and this transcript lost it. For an
@@ -417,10 +487,21 @@ struct WakeNews {
 }
 
 impl WakeDetector {
-    /// `margin`: see `Gate`.
+    /// `margin`: see `Gate`. `known`: the user's voice, when only it may wake FSC.
     #[allow(clippy::too_many_arguments)]
-    fn feed(&mut self, fresh: &[f32], vad: &mut Vad, stt: &Arc<Stt>, end_silence: usize, max_len: usize, phrase: &str, margin: f32) {
+    fn feed(
+        &mut self,
+        fresh: &[f32],
+        vad: &mut Vad,
+        stt: &Arc<Stt>,
+        end_silence: usize,
+        max_len: usize,
+        phrase: &str,
+        margin: f32,
+        known: Option<Arc<speaker::Known>>,
+    ) {
         self.margin = margin;
+        self.known = known;
         self.pending.extend_from_slice(fresh);
         while self.pending.len() >= CHUNK {
             let chunk: Vec<f32> = self.pending.drain(..CHUNK).collect();
@@ -510,6 +591,7 @@ impl WakeDetector {
         let stop = wanted.stop();
         let stt = stt.clone();
         let (lead, heard_early, phrase) = (self.lead, self.heard, phrase.to_string());
+        let known = self.known.clone();
         let (head, head_lead) = self.heard_head;
         let len = audio.len();
         let spawned = std::thread::Builder::new()
@@ -562,7 +644,10 @@ impl WakeDetector {
                 let command = done
                     && ((differs && (heard_early || said_more)) || (stt.separate_wake() && (said_more || confirmed)));
                 let main = command.then(|| stt.hear(Listen::Said, &audio, &stop).unwrap_or_default());
-                let _ = tx.send(Heard { text, main, differs, confirmed });
+                // Whose voice that was, if it may wake FSC: only then worth asking.
+                let maybe = found.is_some() || confirmed || (done && heard_early && main.is_some());
+                let voice = known.filter(|_| maybe).and_then(|k| k.like(&audio));
+                let _ = tx.send(Heard { text, main, differs, confirmed, voice });
             });
         match spawned {
             Ok(_) => Some(Job { generation: self.generation, done, lead: self.lead, heard: self.heard, len, level: self.gate.said(), rx, _wanted: wanted }),
@@ -577,7 +662,7 @@ impl WakeDetector {
     /// the phrase) once a finished segment starts with the wake phrase.
     fn poll(&mut self, phrase: &str, language: &str) -> Option<(String, String)> {
         while let Some(job) = self.jobs.front() {
-            let Heard { text: heard, main, differs, confirmed } = match job.rx.try_recv() {
+            let Heard { text: heard, main, differs, confirmed, voice } = match job.rx.try_recv() {
                 Ok(r) => r,
                 Err(mpsc::TryRecvError::Empty) => return None,
                 Err(mpsc::TryRecvError::Disconnected) => Heard::default(),
@@ -587,8 +672,20 @@ impl WakeDetector {
             if std::env::var_os("FSC_TRACE_WAKE").is_some() {
                 eprintln!("TRACE done={} gen={}/{} lead={:?} {heard:?} -> {hit:?}", job.done, job.generation, self.generation, job.lead);
             }
+            // Said, but not by the user, when only they may wake FSC.
+            let other = voice.filter(|&v| v < speaker::SAME);
             if job.done {
                 self.said = (job.level, job.len);
+                let would = hit.is_some() || (job.heard && (confirmed || (differs && main.is_some())));
+                if let Some(v) = other.filter(|_| would) {
+                    eprintln!("fsc: heard the wake phrase in a voice that isn't the user's ({v:.2} like theirs): ignored");
+                    self.dropped = job.heard;
+                    self.other_voice = true;
+                    continue;
+                }
+                if let Some(v) = voice.filter(|_| would) {
+                    eprintln!("fsc: the wake phrase was in the user's voice ({v:.2} like theirs)");
+                }
                 // The command as heard again by the main model: after the
                 // phrase if whisper kept that, else (the phrase was in
                 // another language, so left out) all of it; or, if it kept
@@ -640,7 +737,9 @@ impl WakeDetector {
                 self.heard_head = (job.len, job.lead);
                 self.lead = wake::Lead::Any(usize::MAX);
                 self.heard = true;
-                self.spotted = job.lead == wake::Lead::Fillers || confirmed;
+                // Not in the user's voice: the finished segment decides,
+                // with more to go by, and the popup stays shut meanwhile.
+                self.spotted = (job.lead == wake::Lead::Fillers || confirmed) && other.is_none();
                 self.spot_heard = heard.clone();
             } else if wake::could_start(&heard, phrase) {
                 // Maybe mid-phrase ("hey, uh... fishsticks and"): look again later.
@@ -684,10 +783,11 @@ fn detect_wake(
     stt: &Arc<Stt>,
     cfg: &VoiceConfig,
     margin: f32,
+    known: Option<Arc<speaker::Known>>,
 ) -> Option<(String, String)> {
     let end_silence = cfg.end_silence_ms as usize * MIC_RATE as usize / 1000;
     let max_len = cfg.max_utterance_secs as usize * MIC_RATE as usize;
-    det.feed(fresh, vad, stt, end_silence, max_len, &cfg.wake_phrase, margin);
+    det.feed(fresh, vad, stt, end_silence, max_len, &cfg.wake_phrase, margin, known);
     det.poll(&cfg.wake_phrase, &stt.language())
 }
 
@@ -805,6 +905,12 @@ struct Engine<F> {
     conversation: bool,
     /// How loud the user is.
     user: near::Voice,
+    /// The speaker model, once it's needed (the user's voice is learned, or
+    /// being learned).
+    speaker: Option<speaker::Shared>,
+    /// The user's voice, once learned.
+    known: Option<Arc<speaker::Known>>,
+    learning: Option<Learning>,
     speaking: Option<Speaking>,
     /// When each spoken sentence with the wake phrase in it began, or will
     /// (they're made ahead).
@@ -872,6 +978,9 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             mic_missing: false,
             conversation: false,
             user: near::Voice::default(),
+            speaker: None,
+            known: None,
+            learning: None,
             speaking: None,
             said_phrase: Vec::new(),
             spotted: false,
@@ -901,6 +1010,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             }
         }
         self.env = env;
+        self.load_known();
         self.voice = self.cfg.voice();
         self.load_voice();
         let t0 = Instant::now();
@@ -966,6 +1076,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         self.load();
         loop {
             let busy = self.listening.is_some()
+                || self.learning.is_some()
                 || self.watching.is_some()
                 || self.held.is_some()
                 || self.speaking.as_ref().is_some_and(|s| s.active || s.more());
@@ -977,6 +1088,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             }
             self.step_watch();
             self.step_listen();
+            self.step_learn();
             self.step_hold();
             self.step_speak();
             self.step_spectrum();
@@ -1006,6 +1118,9 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 }
             }
             Cmd::Listen { follow_up } => {
+                if self.learning.is_some() {
+                    self.end_learning(Err("stopped".into()));
+                }
                 // Before stopping: speech still playing means this isn't
                 // an answer to it yet.
                 let quiet = !self.speech_audible(ECHO_GUARD);
@@ -1015,6 +1130,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                     // pressed it is who to listen to, however quiet.
                     if !follow_up {
                         l.gate.open();
+                        l.anyone = true;
                     }
                     return;
                 }
@@ -1060,6 +1176,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                             last_speech: 0,
                             onset: Onset::default(),
                             gate: Gate::new(self.cfg.ignore_quieter_by, if follow_up { self.user } else { near::Voice::default() }),
+                            anyone: !follow_up,
                             going_on: 0,
                             pause: 0,
                             told_quiet: false,
@@ -1084,7 +1201,30 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                     self.finish(l);
                 }
             }
+            Cmd::Learn(true) => self.start_learning(),
+            Cmd::Learn(false) => {
+                if self.learning.is_some() {
+                    eprintln!("fsc: stopped learning your voice");
+                    self.end_learning(Err("stopped".into()));
+                }
+            }
+            Cmd::ForgetVoice => {
+                if let Some(path) = speaker::print_path() {
+                    match std::fs::remove_file(&path) {
+                        Ok(()) => eprintln!("fsc: forgot your voice ({} deleted)", path.display()),
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                        Err(e) => eprintln!("fsc: could not delete {}: {e}", path.display()),
+                    }
+                }
+                self.known = None;
+                if self.learning.is_none() {
+                    self.speaker = None;
+                }
+            }
             Cmd::Cancel => {
+                if self.learning.is_some() {
+                    self.end_learning(Err("stopped".into()));
+                }
                 if let Some(l) = self.listening.take() {
                     self.park_mic(l.mic);
                 } else if !self.conversation
@@ -1163,6 +1303,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     }
 
     fn step_listen(&mut self) {
+        let known = self.known.clone().filter(|_| self.cfg.only_my_voice != OnlyMyVoice::Off);
         let Some(l) = self.listening.as_mut() else { return };
         let fresh = l.mic.drain();
         // Asked even before it's live: a stream to rebuild is rebuilt then too.
@@ -1243,15 +1384,28 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         };
         if done && l.follow_up && l.speech_start.is_some() && let Some(below) = l.gate.distant() {
             eprintln!("fsc: ignored what a voice {below:.0} dB quieter than the user's said");
-            l.gate = Gate::new(self.cfg.ignore_quieter_by, self.user);
-            l.speech_start = None;
-            l.ahead = None;
-            l.going_on = 0;
-            l.onset.reset();
-            // It's as good as silence: waiting for the user starts over.
-            l.live = Some(Instant::now());
+            l.start_over(Gate::new(self.cfg.ignore_quieter_by, self.user));
             (self.emit)(AudioEvent::TooQuiet);
             return;
+        }
+        // A follow-up it heard by itself, once the user's voice is known:
+        // someone else's isn't taken (too short to tell, it is).
+        if done
+            && l.follow_up
+            && !l.anyone
+            && let (Some(start), Some(known)) = (l.speech_start, known)
+        {
+            let (a, b) = said(start, l.last_speech, l.pcm.len());
+            match known.like(&l.pcm[a..b]) {
+                Some(like) if like < speaker::SAME => {
+                    eprintln!("fsc: ignored a voice that isn't the user's ({like:.2} like theirs)");
+                    l.start_over(Gate::new(self.cfg.ignore_quieter_by, self.user));
+                    (self.emit)(AudioEvent::OtherVoice);
+                    return;
+                }
+                Some(like) => eprintln!("fsc: that was the user's voice ({like:.2} like theirs)"),
+                None => {}
+            }
         }
         if !done
             && let (Some(start), Some(stt)) = (l.speech_start, self.stt.as_ref())
@@ -1285,6 +1439,150 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 self.finish(l);
             }
         }
+    }
+
+    /// The speaker model, loaded if it's downloaded (and checked).
+    fn speaker(&mut self) -> Option<speaker::Shared> {
+        if self.speaker.is_none() {
+            let env = self.env.as_ref()?;
+            let m = models::speaker_file();
+            if !m.path.exists() || !models::verified(&m) {
+                return None;
+            }
+            match speaker::Speaker::load(env, &m.path) {
+                Ok(s) => self.speaker = Some(Arc::new(std::sync::Mutex::new(s))),
+                Err(e) => eprintln!("fsc: voice recognition unavailable: {e:#}"),
+            }
+        }
+        self.speaker.clone()
+    }
+
+    /// The user's voice, if it was learned.
+    fn load_known(&mut self) {
+        let Some(print) = speaker::print_path().and_then(|p| speaker::load_print(&p)) else { return };
+        let Some(speaker) = self.speaker() else {
+            eprintln!("fsc: your voice was learned, but the voice recognition model isn't downloaded: run `fsc fetch-models`");
+            return;
+        };
+        self.known = Some(Arc::new(speaker::Known { speaker, print }));
+        eprintln!(
+            "fsc: your voice is known: {}",
+            match self.cfg.only_my_voice {
+                OnlyMyVoice::All => "only it wakes FSC and goes on with a conversation",
+                OnlyMyVoice::FollowUps => "only it goes on with a conversation",
+                OnlyMyVoice::Off => "but anyone's goes (voice.only_my_voice = \"off\")",
+            }
+        );
+    }
+
+    fn start_learning(&mut self) {
+        if self.learning.is_some() {
+            return;
+        }
+        if self.vad.is_none() || self.speaker().is_none() {
+            (self.emit)(AudioEvent::Learned(Err("the voice recognition model isn't downloaded (run `fsc fetch-models`)".into())));
+            return;
+        }
+        self.stop_speaking();
+        if let Some(l) = self.listening.take() {
+            self.park_mic(l.mic);
+        }
+        let mic = match self.take_mic(None) {
+            Some(mic) => Ok(mic),
+            None => {
+                let opened = Mic::open(&self.cfg.input_device);
+                self.mic_result(opened.as_ref().map(|_| ()));
+                opened
+            }
+        };
+        match mic {
+            Ok(mic) => {
+                eprintln!("fsc: learning your voice");
+                if let Some(v) = self.vad.as_mut() {
+                    v.reset();
+                }
+                self.learning = Some(Learning {
+                    mic,
+                    live: None,
+                    started: Instant::now(),
+                    pending: Vec::new(),
+                    recent: VecDeque::new(),
+                    speech: Vec::with_capacity(LEARN + MIC_RATE as usize),
+                    told: 0,
+                });
+                (self.emit)(AudioEvent::MicWaiting);
+            }
+            Err(e) => (self.emit)(AudioEvent::Learned(Err(format!("microphone: {e:#}")))),
+        }
+    }
+
+    fn step_learn(&mut self) {
+        let Some(l) = self.learning.as_mut() else { return };
+        let fresh = l.mic.drain();
+        if l.mic.failed() {
+            self.end_learning(Err("the microphone stopped".into()));
+            return;
+        }
+        if l.live.is_none() {
+            if !fresh.iter().any(|x| x.abs() > 1e-5) {
+                if l.started.elapsed() > MIC_START_TIMEOUT {
+                    self.end_learning(Err("the microphone sent no audio (muted?)".into()));
+                }
+                return;
+            }
+            l.live = Some(Instant::now());
+            if let Some(v) = self.vad.as_mut() {
+                v.reset();
+            }
+            (self.emit)(AudioEvent::MicLive);
+        }
+        let Some(vad) = self.vad.as_mut() else { return };
+        l.recent.extend(&fresh);
+        let excess = l.recent.len().saturating_sub(4096);
+        l.recent.drain(..excess);
+        l.pending.extend(fresh);
+        while l.pending.len() >= CHUNK {
+            let chunk: Vec<f32> = l.pending.drain(..CHUNK).collect();
+            // Only speech: soft words too, not the pauses between.
+            if vad.prob(&chunk).unwrap_or(0.0) >= VAD_OFF {
+                l.speech.extend(chunk);
+            }
+        }
+        let pct = (l.speech.len() * 100 / LEARN).min(100) as u32;
+        if pct / 5 > l.told / 5 {
+            l.told = pct;
+            (self.emit)(AudioEvent::Learning(pct));
+        }
+        if l.speech.len() >= LEARN {
+            let speech = std::mem::take(&mut l.speech);
+            let result = self.learned(&speech);
+            self.end_learning(result);
+        } else if l.live.is_some_and(|t| t.elapsed() > LEARN_MAX) {
+            let secs = l.speech.len() / MIC_RATE as usize;
+            self.end_learning(Err(format!("heard only {secs} s of speech in {} minutes", LEARN_MAX.as_secs() / 60)));
+        }
+    }
+
+    /// The user's print from what they read: kept, and used from now on.
+    fn learned(&mut self, speech: &[f32]) -> Result<f32, String> {
+        let speaker = self.speaker().ok_or("the voice recognition model isn't loaded")?;
+        let t = Instant::now();
+        let print = speaker::learn(&mut speaker.lock().unwrap_or_else(|e| e.into_inner()), speech)?;
+        let secs = speech.len() as f32 / MIC_RATE as f32;
+        let path = speaker::print_path().ok_or("there's no data folder to keep it in")?;
+        speaker::save_print(&path, &print, secs).map_err(|e| format!("could not save it in {}: {e:#}", path.display()))?;
+        eprintln!("fsc: learned your voice from {secs:.0} s of speech in {:.2}s; kept in {}", t.elapsed().as_secs_f32(), path.display());
+        self.known = Some(Arc::new(speaker::Known { speaker, print }));
+        Ok(secs)
+    }
+
+    fn end_learning(&mut self, result: Result<f32, String>) {
+        let Some(l) = self.learning.take() else { return };
+        if let Err(e) = &result {
+            eprintln!("fsc: didn't learn your voice: {e}");
+        }
+        self.park_mic(l.mic);
+        (self.emit)(AudioEvent::Learned(result));
     }
 
     fn finish(&mut self, l: Listening) {
@@ -1419,7 +1717,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             self.watching = None;
             return;
         }
-        if self.watching.is_none() && self.listening.is_none() && self.held.is_none() {
+        if self.watching.is_none() && self.listening.is_none() && self.held.is_none() && self.learning.is_none() {
             if self.watch_failed_at.is_some_and(|t| t.elapsed() < WATCH_RETRY) {
                 return;
             }
@@ -1499,7 +1797,8 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         let (Some(vad), Some(stt)) = (self.vad.as_mut(), self.stt.as_ref()) else { return None };
         // No margin over our own speech: what's left of it may be in there.
         let margin = if ours { 0.0 } else { self.cfg.ignore_quieter_by };
-        let hit = detect_wake(det, fresh, vad, stt, &self.cfg, margin);
+        let known = self.known.clone().filter(|_| self.cfg.only_my_voice == OnlyMyVoice::All);
+        let hit = detect_wake(det, fresh, vad, stt, &self.cfg, margin, known);
         let news = det.take_news();
         if news.spotted && !self.own_voice() {
             self.spotted = true;
@@ -1516,7 +1815,13 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             // What it took for the phrase, and the start of what it was:
             // enough to see why, without logging the conversation.
             let (early, full) = (std::mem::take(&mut det.spot_heard), std::mem::take(&mut det.drop_heard));
-            if std::mem::take(&mut self.spotted) {
+            if std::mem::take(&mut det.other_voice) {
+                // Said in the log already.
+                if std::mem::take(&mut self.spotted) {
+                    self.resume();
+                    (self.emit)(AudioEvent::WakeDropped);
+                }
+            } else if std::mem::take(&mut self.spotted) {
                 eprintln!("fsc: not the wake phrase after all: heard {early:?} at first, then {:?}", first_words(&full, 10));
                 self.resume();
                 (self.emit)(AudioEvent::WakeDropped);
@@ -1780,6 +2085,9 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         let spotted = self.watching.as_ref().filter(|_| self.spotted).and_then(|w| w.det.heard_audio());
         let bands = if let Some(l) = &self.listening {
             Some(self.analyzer.analyze(&l.pcm[l.pcm.len().saturating_sub(1024)..], MIC_RATE))
+        } else if let Some(l) = self.learning.as_ref().filter(|l| l.recent.len() >= 1024) {
+            let recent: Vec<f32> = l.recent.iter().skip(l.recent.len() - 1024).copied().collect();
+            Some(self.analyzer.analyze(&recent, MIC_RATE))
         } else if let Some(pcm) = spotted {
             Some(self.analyzer.analyze(&pcm[pcm.len().saturating_sub(1024)..], MIC_RATE))
         } else if let Some(s) = self.speaking.as_ref().filter(|s| s.active) {
@@ -1973,7 +2281,7 @@ mod tests {
             let mut hit = None;
             for c in audio.chunks(MIC_RATE as usize / 50) {
                 std::thread::sleep(Duration::from_millis(20));
-                if let Some(h) = detect_wake(&mut det, c, &mut vad, &stt, &cfg, cfg.ignore_quieter_by) {
+                if let Some(h) = detect_wake(&mut det, c, &mut vad, &stt, &cfg, cfg.ignore_quieter_by, None) {
                     hit = Some(h);
                     break;
                 }
@@ -2088,6 +2396,85 @@ mod tests {
         }
     }
 
+    /// Only the user's voice wakes it, once it's learned: Piper's ryan is the
+    /// user, learned from reading a passage; kristin and alan (and ryan over
+    /// kristin talking 10 dB quieter) say the phrase too. Needs those voices
+    /// and the speaker model:
+    /// `cargo test -p fsc-audio --release -- --ignored --nocapture only_my_voice`
+    #[test]
+    #[ignore]
+    fn only_my_voice_wakes_it() {
+        let cfg = test_cfg();
+        let env = test_env();
+        let mut vad = Vad::load(env, &models::vad_path()).unwrap();
+        let stt = Arc::new(Stt::load(&models::speech_models(&cfg), &cfg.spoken().whisper, cfg.gpu, &cfg.wake_phrase).unwrap());
+        let voice = |name: &str| Tts::load(env, &models::piper_path(name), &models::piper_config_path(name), 1.0).unwrap();
+        let (mut user, mut kristin, mut alan) = (voice("en_US-ryan-high"), voice("en_US-kristin-medium"), voice("en_GB-alan-medium"));
+        let say = |tts: &mut Tts, text: &str| {
+            let pcm = tts.synth(text).unwrap();
+            let mut rs = io::Resampler::new(tts.sample_rate(), MIC_RATE);
+            let mut out = Vec::new();
+            rs.push(&pcm, &mut out);
+            out
+        };
+        let passage = say(
+            &mut user,
+            "Every morning I make a cup of tea and look out of the window. Some days the garden is full of birds, and some \
+             days it rains so hard that I can barely see the fence. I like to plan the day before anyone else is awake: what \
+             to cook, who to call, and which jobs can wait until tomorrow. When the kettle clicks off, the house starts to \
+             wake up too. On Sundays we walk down to the river and feed the ducks.",
+        );
+        let speaker = Arc::new(std::sync::Mutex::new(speaker::Speaker::load(env, &models::speaker_path()).unwrap()));
+        let print = speaker::learn(&mut speaker.lock().unwrap(), &passage).unwrap();
+        let known = Arc::new(speaker::Known { speaker, print });
+        let silence = vec![0.0f32; MIC_RATE as usize * 2];
+        let run = |vad: &mut Vad, audio: &[f32]| {
+            vad.reset();
+            let mut det = WakeDetector::default();
+            let mut spotted = false;
+            let t = Instant::now();
+            for c in audio.chunks(MIC_RATE as usize / 50) {
+                std::thread::sleep(Duration::from_millis(20));
+                let hit = detect_wake(&mut det, c, vad, &stt, &cfg, cfg.ignore_quieter_by, Some(known.clone()));
+                spotted |= det.take_news().spotted;
+                if hit.is_some() {
+                    return (hit, spotted);
+                }
+            }
+            while t.elapsed() < Duration::from_secs(20) && !det.jobs.is_empty() {
+                std::thread::sleep(Duration::from_millis(20));
+                let hit = det.poll(&cfg.wake_phrase, "en");
+                spotted |= det.take_news().spotted;
+                if hit.is_some() {
+                    return (hit, spotted);
+                }
+            }
+            (None, spotted)
+        };
+        let phrase = "Fishsticks and custard, what time is it?";
+        for (who, tts) in [("kristin", &mut kristin), ("alan", &mut alan)] {
+            let mut a = say(tts, phrase);
+            eprintln!("{who}: {:.2} like the user's", known.like(&a).unwrap());
+            a.extend(&silence);
+            let (hit, spotted) = run(&mut vad, &a);
+            assert!(hit.is_none() && !spotted, "{who} woke it: {hit:?}, spotted {spotted}");
+        }
+        let mut a = say(&mut user, phrase);
+        eprintln!("the user: {:.2}", known.like(&a).unwrap());
+        a.extend(&silence);
+        let (hit, spotted) = run(&mut vad, &a);
+        assert!(hit.is_some() && spotted, "the user didn't wake it");
+        // Over someone else talking, 10 dB quieter.
+        let talk = say(&mut kristin, "and then we walked all the way down to the harbour to look at the boats, and the weather was lovely all day long");
+        let mut b = say(&mut user, phrase);
+        let p = |x: &[f32]| x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32;
+        let gain = (p(&b) / p(&talk) / 10.0).sqrt();
+        b.iter_mut().zip(talk.iter().cycle()).for_each(|(x, t)| *x += t * gain);
+        eprintln!("the user over talk: {:.2}", known.like(&b).unwrap());
+        b.extend(&silence);
+        assert!(run(&mut vad, &b).0.is_some(), "the user over talk didn't wake it");
+    }
+
     /// Speech from Piper through the wake detector, as the mic would deliver
     /// it. Needs the models: `cargo test -p fsc-audio --release -- --ignored wake_`.
     #[test]
@@ -2120,7 +2507,7 @@ mod tests {
             };
             for c in audio.chunks(MIC_RATE as usize / 50) {
                 std::thread::sleep(Duration::from_millis(20));
-                let hit = detect_wake(&mut det, c, vad, &stt, &cfg, cfg.ignore_quieter_by);
+                let hit = detect_wake(&mut det, c, vad, &stt, &cfg, cfg.ignore_quieter_by, None);
                 news(&mut det);
                 if hit.is_some() {
                     eprintln!("  {:.2}s wake", t.elapsed().as_secs_f32());

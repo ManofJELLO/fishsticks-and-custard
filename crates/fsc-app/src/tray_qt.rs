@@ -172,6 +172,7 @@ mod tests {
                 language: "en",
                 voice: "en_GB-alan-medium".into(),
                 fetching: None,
+                my_voice: false,
                 update: Default::default(),
             }),
             ..Default::default()

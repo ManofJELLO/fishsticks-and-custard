@@ -145,6 +145,21 @@ impl SpeakMode {
     }
 }
 
+/// Once the user's voice is learned (`fsc my-voice learn`): whose voice FSC
+/// goes by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum OnlyMyVoice {
+    /// The wake phrase and follow-ups: someone else's voice doesn't wake it,
+    /// nor go on with a conversation.
+    #[default]
+    All,
+    /// Only follow-ups: anyone can still wake it.
+    FollowUps,
+    /// Anyone, as before the voice was learned.
+    Off,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct VoiceConfig {
@@ -171,6 +186,9 @@ pub struct VoiceConfig {
     /// In a conversation, ignore a voice this many dB quieter than yours (a
     /// TV, someone across the room). Lower ignores more; 0 ignores nobody.
     pub ignore_quieter_by: f32,
+    /// Once the user's voice is learned, whose voice wakes FSC and goes on
+    /// with a conversation. The talk key works for anyone.
+    pub only_my_voice: OnlyMyVoice,
     /// Take FSC's own voice out of what the mic hears, so the wake phrase is
     /// heard over a reply on speakers.
     pub cancel_echo: bool,
@@ -216,6 +234,7 @@ impl Default for VoiceConfig {
             no_speech_timeout_ms: 6000,
             max_utterance_secs: 30,
             ignore_quieter_by: 9.0,
+            only_my_voice: OnlyMyVoice::All,
             cancel_echo: true,
             hold_mic_while_speaking: true,
             conversation: true,

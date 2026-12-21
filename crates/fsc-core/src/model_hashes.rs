@@ -5,8 +5,10 @@
 pub const PIPER_REV: &str = "e9ab671f2a0e50a701b34361136ba3e6a3a9eb0c";
 pub const WHISPER_REV: &str = "5359861c739e955e79d9a303bcbc70fb988958b1";
 pub const SILERO_REV: &str = "bfdc0193023f121ea5b3cc7b176dbed570a68a59";
+pub const SPEAKER_REV: &str = "7829dca2f727a909e19d85983779c16db91a8f98";
 
 pub static SHA256: &[(&str, &str)] = &[
+    ("3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx", "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b"),
     ("cs_CZ-jirka-medium.onnx", "9bc0b76bb8f26e1d542bf7ed2ce8a6c764605a5f6edcc7663bd637d0b684c5d9"),
     ("cs_CZ-jirka-medium.onnx.json", "4486971d79354d2f6d376fdd74f90acc6beb4308ba64083cfb03765e2c25cec1"),
     ("cs_CZ-kasandra-medium.onnx", "09d08aa23691ed2d53fb3db242cfe82b189adf9c1812dd5fe928b5789ed76df7"),

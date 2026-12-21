@@ -42,6 +42,8 @@ pub struct MenuState {
     /// The Piper voice in use, and one being downloaded (percent).
     pub voice: String,
     pub fetching: Option<(String, u32)>,
+    /// The user's voice is learned (`fsc my-voice`).
+    pub my_voice: bool,
     /// Windows: where looking for a newer version has got to.
     pub update: UpdateShown,
 }
@@ -83,6 +85,7 @@ impl MenuState {
             language: cfg.voice.spoken().code,
             voice: cfg.voice.voice(),
             fetching: None,
+            my_voice: fsc_audio::voice_learned().is_some(),
             update: UpdateShown::default(),
         }
     }
@@ -160,6 +163,7 @@ pub fn items(muted: bool, m: &MenuState, mics: &Mics) -> Vec<Item> {
         speak_menu(m),
         language_menu(m),
         voice_menu(m),
+        my_voice_menu(m),
         Item::Separator,
         agent_menu(m),
         choice_menu("Model", m.choices.model.as_ref(), |v| Command::Model { value: Some(v) }),
@@ -331,6 +335,18 @@ fn voice_menu(m: &MenuState) -> Item {
     choice(format!("Voice: {}", label(&m.voice)), "audio-speakers-symbolic", Some(selected), options)
 }
 
+/// My voice ▸ Learn my voice… / Forget it: always both, the second greyed
+/// out until there's a voice to forget.
+fn my_voice_menu(m: &MenuState) -> Item {
+    let cmd = |a: &str| Some(Command::MyVoice { action: Some(a.into()) });
+    let options = vec![
+        Opt { label: if m.my_voice { "Learn it again…" } else { "Learn my voice…" }.into(), enabled: true, cmd: cmd("learn") },
+        Opt { label: "Forget it".into(), enabled: m.my_voice, cmd: cmd("forget") },
+    ];
+    let label = if m.my_voice { "My voice: only mine counts" } else { "My voice: not learned" };
+    choice(label.to_string(), "avatar-default-symbolic", None, options)
+}
+
 /// Speak replies ▸ When I talk / Always / Never.
 fn speak_menu(m: &MenuState) -> Item {
     let selected = SpeakMode::ALL.iter().position(|&s| s == m.speak).unwrap_or(0);
@@ -357,6 +373,7 @@ mod tests {
             language: "en",
             voice: "en_GB-alan-medium".into(),
             fetching: None,
+            my_voice: false,
             update: UpdateShown::Unchecked,
         }
     }
