@@ -114,6 +114,10 @@ pub enum AudioEvent {
     /// The wake phrase was heard. `command` is anything said right after it
     /// in the same breath ("fishsticks and custard, what time is it?").
     Wake { command: Option<String> },
+    /// In a conversation, the user talked over our speech: it's stopped,
+    /// and what they're saying is already being listened to as the next
+    /// question (`MicLive` follows). `cut`: the sentence it was cut off in.
+    Interrupted { cut: Option<String> },
     Error(String),
 }
 
@@ -380,6 +384,119 @@ impl Watching {
     }
 }
 
+/// Talking over our speech, in a conversation. A voice that starts over it
+/// pauses it (at once: nothing is missed, and with our voice quiet the user
+/// is heard clearly). What it was then decides: the user going on talking
+/// interrupts; our own voice coming back, someone else's, or a short nod
+/// ("mm-hm", "yeah") lets it carry on from where it paused. A short "stop"
+/// or "no" interrupts too.
+#[derive(Default)]
+struct Barge {
+    /// The latest audio while our speech plays, so the voice's first
+    /// syllable is kept.
+    pre: VecDeque<f32>,
+    onset: Onset,
+    over: Option<Over>,
+    /// How loud what the mic hears is while our speech plays (mean power,
+    /// echo taken out): what's left of our own voice, mostly. A voice has
+    /// to be well above it to count. And how many chunks that's from.
+    floor: f32,
+    heard: usize,
+}
+
+/// A voice over our speech, being found out.
+struct Over {
+    since: Instant,
+    /// What was heard, from just before it started (echo taken out).
+    audio: Vec<f32>,
+    /// Samples of speech since it started, and since the last of it.
+    talked: usize,
+    gap: usize,
+    /// How loud the speech was.
+    level: Level,
+    /// The sentence that was playing.
+    cut: Option<String>,
+    /// What was said and whose voice it was, being found out; and whether
+    /// it was short (over before `BARGE_GOING_ON`) when that began.
+    check: Option<(mpsc::Receiver<Overheard>, Wanted)>,
+    short: bool,
+}
+
+/// What was said over our speech, and how like the user's voice it was.
+type Overheard = (String, Option<f32>);
+
+/// This much speech over ours, and it's someone talking, not a nod (1.2 s;
+/// a long "mm-hm" can take 0.8). Our speech is paused meanwhile, so the wait
+/// isn't heard.
+const BARGE_GOING_ON: usize = MIC_RATE as usize * 12 / 10;
+/// A shorter voice is someone talking if it says at least this many words
+/// besides nods ("what about Friday?").
+const BARGE_SHORT_WORDS: usize = 3;
+/// A voice that stops for this long before that was a short one (0.5 s).
+const BARGE_ENDED: usize = MIC_RATE as usize / 2;
+/// Not found out by then: carry on speaking.
+const BARGE_MAX: Duration = Duration::from_secs(4);
+/// The floor (`Barge::floor`) is the mean of about this many chunks (2 s).
+const FLOOR_CHUNKS: usize = 62;
+/// A voice must start this far (dB) above the floor to pause our speech.
+const BARGE_ABOVE_FLOOR: f32 = 10.0;
+/// Sentences kept for telling our own voice from the user's (`Speaking::said`).
+const SAID_KEPT: usize = 6;
+/// Of the words heard over our speech, this share being words it was just
+/// saying, and it's taken for our own voice coming back.
+const BARGE_ECHO: f32 = 0.7;
+
+/// Words that only say "go on", in any language FSC knows, besides its
+/// `consent` and `filler` words. "Mm-hm" comes out of whisper all sorts of
+/// ways ("MMHM", "M.M.H.M."), so single letters count too.
+const NOD_WORDS: &[&str] = &[
+    "mm", "mmm", "mhm", "mmhm", "hm", "hmm", "uh", "huh", "uhhuh", "aha", "ah", "oh", "yeah", "yep", "yes", "ok", "okay",
+    "right", "sure", "i", "see", "got", "it", "cool", "nice", "great",
+];
+
+/// `text` only says "go on" (a nod: "mm-hm", "yeah, right").
+fn just_a_nod(text: &str, language: &str) -> bool {
+    let words = words_of(&text.replace('-', ""));
+    let answers = fsc_core::lang::find(language).map(|l| (l.answers.consent, l.answers.filler));
+    let theirs = |w: &str| answers.is_some_and(|(c, f)| c.iter().chain(f).any(|x| x.eq_ignore_ascii_case(w)));
+    !words.is_empty() && words.iter().all(|w| w.chars().count() == 1 || NOD_WORDS.contains(&w.as_str()) || theirs(w))
+}
+
+/// Words said to stop it, in any language FSC knows, besides its `deny` words.
+const STOP_WORDS: &[&str] = &["stop", "wait", "hold on", "hang on", "pause", "quiet", "enough", "shut up", "cancel"];
+
+/// The words in `text`, lower case, punctuation left out.
+fn words_of(text: &str) -> Vec<String> {
+    text.to_lowercase()
+        .split(|c: char| !(c.is_alphanumeric() || c == '\''))
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// `text` says to stop: one of the language's no-words or `STOP_WORDS`.
+fn says_stop(text: &str, language: &str) -> bool {
+    let deny = fsc_core::lang::find(language).map_or(&[][..], |l| l.answers.deny);
+    let joined = format!(" {} ", words_of(text).join(" "));
+    // Without spaces between words, any of them anywhere.
+    let spaceless = matches!(language, "zh" | "ja" | "th");
+    STOP_WORDS.iter().chain(deny).any(|w| {
+        let w = w.to_lowercase();
+        if spaceless { text.contains(&w) } else { joined.contains(&format!(" {w} ")) }
+    })
+}
+
+/// Most of `heard` is words from `spoken`: our own voice coming back.
+fn sounds_like_ours(heard: &str, spoken: &[&str]) -> bool {
+    let heard = words_of(heard);
+    let ours: std::collections::HashSet<String> = spoken.iter().flat_map(|s| words_of(s)).collect();
+    if heard.len() < 3 || ours.is_empty() {
+        return false;
+    }
+    let same = heard.iter().filter(|w| ours.contains(*w)).count();
+    same as f32 >= BARGE_ECHO * heard.len() as f32
+}
+
 /// Learning the user's voice: the mic, and what of it was speech.
 struct Learning {
     /// Said with its events.
@@ -451,6 +568,9 @@ struct WakeDetector {
     /// what the whole segment turned out to be.
     spot_heard: String,
     drop_heard: String,
+    /// While set, every chunk fed is copied here with its VAD probability
+    /// (for `Barge`, which shares the VAD).
+    tap: Option<Vec<(f32, Vec<f32>)>>,
 }
 
 #[derive(Default, PartialEq)]
@@ -528,6 +648,9 @@ impl WakeDetector {
         while self.pending.len() >= CHUNK {
             let chunk: Vec<f32> = self.pending.drain(..CHUNK).collect();
             let p = vad.prob(&chunk).unwrap_or(0.0);
+            if let Some(tap) = self.tap.as_mut() {
+                tap.push((p, chunk.clone()));
+            }
             match self.seg.as_mut() {
                 None => {
                     self.preroll.extend(&chunk);
@@ -883,6 +1006,10 @@ struct Speaking {
     dry: (u32, Duration),
     /// For the log: how loud the mic was meanwhile, and without our speech.
     echo: (Level, Level),
+    /// The latest sentences given to the voice, and when each begins (or
+    /// will: they're made ahead). For telling our own voice from the user's
+    /// and saying where a reply was cut off.
+    said: VecDeque<(Instant, String)>,
 }
 
 impl Speaking {
@@ -898,7 +1025,13 @@ impl Speaking {
             dry_since: None,
             dry: (0, Duration::ZERO),
             echo: Default::default(),
+            said: VecDeque::new(),
         }
+    }
+
+    /// The sentence playing at `t`, if it's known.
+    fn playing_at(&self, t: Instant) -> Option<&str> {
+        self.said.iter().rev().find(|(from, _)| *from <= t).map(|(_, text)| text.as_str())
     }
 
     /// There's more to say than the player has.
@@ -940,8 +1073,11 @@ struct Engine<F> {
     /// The UI was told the phrase was spotted (`WakeSpotted`), and hasn't
     /// yet had the `Wake` or `WakeDropped` that settles it.
     spotted: bool,
-    /// Our speech is paused: the phrase was spotted over it, or just heard.
+    /// Our speech is paused: the phrase was spotted over it, or just heard,
+    /// or someone is talking over it (`barge`).
     paused: Option<Instant>,
+    /// Talking over our speech in a conversation.
+    barge: Barge,
     /// Takes our speech out of what the mic hears, and when it last did.
     echo: Option<(Echo, Instant)>,
     analyzer: Analyzer,
@@ -1007,6 +1143,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             said_phrase: Vec::new(),
             spotted: false,
             paused: None,
+            barge: Barge::default(),
             echo: None,
             analyzer: Analyzer::default(),
             last_spectrum: Instant::now(),
@@ -1185,35 +1322,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                     }
                 };
                 match opened {
-                    Ok(mic) => {
-                        if let Some(v) = self.vad.as_mut() {
-                            v.reset();
-                        }
-                        self.listening = Some(Listening {
-                            mic,
-                            follow_up,
-                            live: reused.then(Instant::now),
-                            pcm: {
-                                let mut pcm = Vec::with_capacity(MIC_RATE as usize * 10);
-                                pcm.extend_from_slice(&early);
-                                pcm
-                            },
-                            pending: early,
-                            speech_start: None,
-                            last_speech: 0,
-                            onset: Onset::default(),
-                            gate: Gate::new(self.cfg.ignore_quieter_by, if follow_up { self.user } else { near::Voice::default() }),
-                            anyone: !follow_up,
-                            going_on: 0,
-                            pause: 0,
-                            told_quiet: false,
-                            started: Instant::now(),
-                            ahead: None,
-                            dictate,
-                        });
-                        (self.emit)(if reused { AudioEvent::MicLive } else { AudioEvent::MicWaiting });
-                        self.analyzer.reset();
-                    }
+                    Ok(mic) => self.begin_listening(mic, follow_up, early, reused, dictate),
                     Err(e) => {
                         match e.downcast_ref::<io::MicMissing>() {
                             // Said every time it's asked for, not just the first.
@@ -1673,6 +1782,14 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                         self.user.is(gate.said(), !self.conversation);
                     }
                 }
+                // In a conversation the wake phrase isn't needed, but people
+                // say it anyway (or talk over a reply with it): it's not part
+                // of the question.
+                let language = stt.language();
+                let text = match wake::match_wake_after(&text, &self.cfg.wake_phrase, wake::Lead::Fillers, &language) {
+                    Some(rest) if follow_up && !dictate && !rest.trim().is_empty() => rest,
+                    _ => text,
+                };
                 (self.emit)(answer(text));
             }
             Err(e) => {
@@ -1700,6 +1817,38 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             }
             _ => {}
         }
+    }
+
+    /// Listen for an utterance on `mic`, starting with `early` (what was
+    /// heard before). `reused`: the mic was already open, so it's live.
+    fn begin_listening(&mut self, mic: Mic, follow_up: bool, early: Vec<f32>, reused: bool, dictate: bool) {
+        if let Some(v) = self.vad.as_mut() {
+            v.reset();
+        }
+        self.listening = Some(Listening {
+            mic,
+            follow_up,
+            live: reused.then(Instant::now),
+            pcm: {
+                let mut pcm = Vec::with_capacity(MIC_RATE as usize * 10);
+                pcm.extend_from_slice(&early);
+                pcm
+            },
+            pending: early,
+            speech_start: None,
+            last_speech: 0,
+            onset: Onset::default(),
+            gate: Gate::new(self.cfg.ignore_quieter_by, if follow_up { self.user } else { near::Voice::default() }),
+            anyone: !follow_up,
+            going_on: 0,
+            pause: 0,
+            told_quiet: false,
+            started: Instant::now(),
+            ahead: None,
+            dictate,
+        });
+        (self.emit)(if reused { AudioEvent::MicLive } else { AudioEvent::MicWaiting });
+        self.analyzer.reset();
     }
 
     fn wake_active(&self) -> bool {
@@ -1752,7 +1901,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         }
         // The UI stops the speech once the phrase is heard. If it didn't
         // (the popup was closed, say), it carries on.
-        if !self.spotted && self.paused.is_some_and(|t| t.elapsed() > PAUSED_MAX) {
+        if !self.spotted && self.barge.over.is_none() && self.paused.is_some_and(|t| t.elapsed() > PAUSED_MAX) {
             self.resume();
         }
         if !self.wake_active() {
@@ -1796,7 +1945,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             return;
         }
         let mut det = std::mem::take(&mut w.det);
-        let hit = self.hear_wake(&mut det, &fresh);
+        let hit = self.hear_wake(&mut det, &fresh, true);
         let (said, _) = det.said;
         if let Some(w) = self.watching.as_mut() {
             w.det = det;
@@ -1815,8 +1964,9 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     /// Listen for the wake phrase in what the mic just heard, and tell the UI
     /// how that goes. Over our own speech too: with that taken out (`Echo`),
     /// and paused once the phrase is spotted. Otherwise, on speakers, there's
-    /// no telling when the user has finished.
-    fn hear_wake(&mut self, det: &mut WakeDetector, fresh: &[f32]) -> Option<(String, String)> {
+    /// no telling when the user has finished. Without `wake` (muted), only
+    /// the echo is taken out and the VAD run, for `Barge`.
+    fn hear_wake(&mut self, det: &mut WakeDetector, fresh: &[f32], wake: bool) -> Option<(String, String)> {
         let ours = self.speech_audible(ECHO_GUARD);
         let mut clean = None;
         if let Some(s) = self.speaking.as_mut() {
@@ -1842,6 +1992,9 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         let known = self.known.clone().filter(|_| self.cfg.only_my_voice == OnlyMyVoice::All);
         let hit = detect_wake(det, fresh, vad, stt, &self.cfg, margin, known);
         let news = det.take_news();
+        if !wake {
+            return None;
+        }
         if news.spotted && !self.own_voice() {
             self.spotted = true;
             if ours && let Some(s) = &self.speaking {
@@ -1939,7 +2092,10 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         }
         // Talking over a reply: the UI stops it and takes the mic.
         let mut det = std::mem::take(&mut h.det);
-        let hit = if wake { self.hear_wake(&mut det, &fresh) } else { None };
+        det.tap = self.barge_wanted().then(Vec::new);
+        // Muted, it still listens for the user talking over a reply.
+        let hit = if wake || det.tap.is_some() { self.hear_wake(&mut det, &fresh, wake) } else { None };
+        let tapped = det.tap.take().unwrap_or_default();
         let (said, len) = det.said;
         if let Some(h) = self.held.as_mut() {
             h.det = det;
@@ -1956,6 +2112,9 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             }
             return;
         }
+        if self.step_barge(tapped) {
+            return; // interrupted: the mic is listening now
+        }
         let Some(h) = self.held.as_mut() else { return };
         if self.conversation {
             return; // the line stays open until the conversation ends
@@ -1970,6 +2129,180 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             }
             self.idle_player();
         }
+    }
+
+    /// Whether talking over our speech is to be listened for now: in a
+    /// conversation, while a reply plays (and not while the wake phrase is
+    /// being made sure of, which has paused it), or while that's being done.
+    fn barge_wanted(&self) -> bool {
+        let playing = self.speaking.as_ref().is_some_and(|s| s.active) && self.paused.is_none() && !self.spotted;
+        self.conversation && self.cfg.interrupt && (playing || self.barge.over.is_some())
+    }
+
+    /// What the mic heard over our speech (`tapped`: the chunks with their
+    /// VAD probability). True once the user has interrupted: the mic is
+    /// then listening to them, and `held` is gone.
+    fn step_barge(&mut self, tapped: Vec<(f32, Vec<f32>)>) -> bool {
+        // The wake phrase took over, or the speech was stopped.
+        if self.barge.over.is_some() && (self.spotted || !self.speaking.as_ref().is_some_and(|s| s.active)) {
+            self.barge.over = None;
+        }
+        if !self.barge_wanted() {
+            self.barge.pre.clear();
+            self.barge.onset.reset();
+            (self.barge.floor, self.barge.heard) = (0.0, 0);
+            return false;
+        }
+        for (p, chunk) in tapped {
+            let b = &mut self.barge;
+            match b.over.as_mut() {
+                Some(o) => {
+                    o.audio.extend_from_slice(&chunk);
+                    if p >= VAD_ON {
+                        (o.talked, o.gap) = (o.talked + CHUNK, 0);
+                        o.level.add(near::power(&chunk));
+                    } else {
+                        o.gap += CHUNK;
+                    }
+                }
+                None => {
+                    b.pre.extend(&chunk);
+                    let excess = b.pre.len().saturating_sub(PREROLL);
+                    b.pre.drain(..excess);
+                    let power = near::power(&chunk);
+                    let onset = b.onset.step(p);
+                    let floor = b.floor;
+                    // The floor follows what's heard over the last 2 s or so.
+                    b.heard += 1;
+                    b.floor += (power - b.floor) / b.heard.min(FLOOR_CHUNKS) as f32;
+                    if !onset {
+                        continue;
+                    }
+                    b.onset.reset();
+                    // How loud its start was (too little for a `Level`).
+                    let start: Vec<f32> = b.pre.iter().rev().take(CHUNK * ONSET_CHUNKS as usize).copied().collect();
+                    let loud = near::db(near::power(&start));
+                    let above = loud - near::db(floor);
+                    if std::env::var_os("FSC_TRACE_BARGE").is_some() {
+                        eprintln!("TRACE barge onset {above:.1} dB above the floor ({} chunks)", b.heard);
+                    }
+                    if b.heard < FLOOR_CHUNKS / 4 || above < BARGE_ABOVE_FLOOR {
+                        continue;
+                    }
+                    // Much quieter than the user: someone else (a TV), or
+                    // what's left of our own voice.
+                    if let Some(quieter) = self.user.above_db(loud)
+                        && quieter > self.cfg.ignore_quieter_by
+                    {
+                        continue;
+                    }
+                    let mut level = Level::default();
+                    level.add_all(&start);
+                    let Some(s) = self.speaking.as_ref() else { continue };
+                    let now = Instant::now();
+                    let cut = s.playing_at(now).map(str::to_string);
+                    s.player.pause(true);
+                    self.paused = Some(now);
+                    let b = &mut self.barge;
+                    b.over = Some(Over {
+                        since: now,
+                        audio: b.pre.drain(..).collect(),
+                        talked: CHUNK * ONSET_CHUNKS as usize,
+                        gap: 0,
+                        level,
+                        cut,
+                        check: None,
+                        short: false,
+                    });
+                }
+            }
+        }
+        let Some(o) = self.barge.over.as_mut() else { return false };
+        if o.since.elapsed() > BARGE_MAX {
+            eprintln!("fsc: talked over the reply, but couldn't tell in time what it was; carrying on");
+            return self.barge_resume();
+        }
+        if o.check.is_none() && (o.talked >= BARGE_GOING_ON || o.gap >= BARGE_ENDED) {
+            let Some(stt) = self.stt.clone() else { return self.barge_resume() };
+            o.short = o.talked < BARGE_GOING_ON;
+            let (tx, rx) = mpsc::channel();
+            let wanted = Wanted::default();
+            let stop = wanted.stop();
+            let audio = o.audio.clone();
+            let known = self.known.clone().filter(|_| self.cfg.only_my_voice != OnlyMyVoice::Off);
+            let run = move || {
+                let text = stt.hear(Listen::Said, &audio, &stop).unwrap_or_default();
+                let voice = known.and_then(|k| k.like(&audio));
+                let _ = tx.send((text, voice));
+            };
+            if std::thread::Builder::new().name("fsc-barge".into()).spawn(run).is_err() {
+                return self.barge_resume();
+            }
+            o.check = Some((rx, wanted));
+        }
+        let Some((rx, _)) = o.check.as_ref() else { return false };
+        let (text, voice) = match rx.try_recv() {
+            Ok(r) => r,
+            Err(mpsc::TryRecvError::Empty) => return false,
+            Err(mpsc::TryRecvError::Disconnected) => return self.barge_resume(),
+        };
+        let secs = o.talked as f32 / MIC_RATE as f32;
+        let spoken: Vec<&str> = match self.speaking.as_ref() {
+            // What it was saying then, and just before.
+            Some(s) => s.said.iter().filter(|(from, _)| *from <= o.since + ECHO_GUARD).rev().take(2).map(|(_, t)| t.as_str()).collect(),
+            None => Vec::new(),
+        };
+        let language = self.stt.as_ref().map(|s| s.language()).unwrap_or_default();
+        let verdict = if voice.is_some_and(|v| v < speaker::SAME) {
+            Err(format!("a voice that isn't the user's ({:.2} like theirs)", voice.unwrap_or_default()))
+        } else if words_of(&text).is_empty() && !text.chars().any(char::is_alphanumeric) {
+            Err("no words in it".to_string())
+        } else if sounds_like_ours(&text, &spoken) {
+            Err("our own voice coming back".to_string())
+        } else if !says_stop(&text, &language) && just_a_nod(&text, &language) && o.talked < 2 * BARGE_GOING_ON {
+            Err(format!("a nod, {:?}", first_words(&text, 4)))
+        } else if o.short && !says_stop(&text, &language) && words_of(&text).len() < BARGE_SHORT_WORDS {
+            // A nod: what it was is in the log, as for a dropped wake phrase.
+            Err(format!("a short {:?}", first_words(&text, 4)))
+        } else {
+            Ok(())
+        };
+        // Just "stop": that isn't the question, so it's left out of it.
+        let keep = !(o.short && says_stop(&text, &language) && words_of(&text).len() < BARGE_SHORT_WORDS);
+        match verdict {
+            Ok(()) => {
+                eprintln!("fsc: the user talked over the reply ({secs:.1}s of speech): stopped it to listen");
+                self.barge_in(keep)
+            }
+            Err(why) => {
+                eprintln!("fsc: talked over the reply ({secs:.1}s), but it was {why}: carrying on");
+                self.barge_resume()
+            }
+        }
+    }
+
+    /// It wasn't the user interrupting: our speech carries on.
+    fn barge_resume(&mut self) -> bool {
+        self.barge.over = None;
+        self.resume();
+        false
+    }
+
+    /// The user interrupted: stop speaking, and listen to them, starting
+    /// with what they've said so far (with `keep`).
+    fn barge_in(&mut self, keep: bool) -> bool {
+        let Some(o) = self.barge.over.take() else { return false };
+        (self.emit)(AudioEvent::Interrupted { cut: o.cut });
+        self.stop_speaking();
+        let Some(h) = self.held.take() else { return true };
+        if self.listening.is_some() {
+            self.held = Some(h);
+            return true;
+        }
+        self.user.follow(o.level);
+        let early = if keep { o.audio } else { Vec::new() };
+        self.begin_listening(h.mic, true, early, true, false);
+        true
     }
 
     /// Make sure an output stream is open (idle until speech is queued).
@@ -2054,6 +2387,10 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             {
                 s.making = true;
                 s.mentions = wake::mentions(&text, &self.cfg.wake_phrase);
+                s.said.push_back((Instant::now() + Duration::from_secs_f32(left), text.clone()));
+                if s.said.len() > SAID_KEPT {
+                    s.said.pop_front();
+                }
                 voice.make(text, left);
             }
             if s.active && s.making && left == 0.0 {
@@ -2109,6 +2446,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             (s.making, s.asked, s.dry_since, s.dry) = (false, None, None, Default::default());
             s.player.clear();
             self.paused = None;
+            self.barge.over = None;
             s.echo = Default::default();
             // Cut off before it got to the wake phrase.
             self.said_phrase.retain(|t| *t <= Instant::now());
@@ -2440,6 +2778,68 @@ mod tests {
 
     /// Only the user's voice wakes it, once it's learned: Piper's ryan is the
     /// user, learned from reading a passage; kristin and alan (and ryan over
+    #[test]
+    fn talking_over_a_reply_is_read_right() {
+        assert!(says_stop("Stop, stop.", "en"));
+        assert!(says_stop("Hold on a second", "en"));
+        assert!(says_stop("Nein.", "de"));
+        assert!(!says_stop("Notably, yes", "en"));
+        assert!(!says_stop("Okay.", "en"));
+        assert!(just_a_nod("Mm-hm.", "en"));
+        assert!(just_a_nod("M.M.H.M.", "en"));
+        assert!(just_a_nod("Yeah, right.", "en"));
+        assert!(!just_a_nod("Yeah, but what about Friday?", "en"));
+        assert!(!just_a_nod("", "en"));
+        let spoken = ["On Tuesday the plumber comes between two and four.", "So someone needs to be home."];
+        assert!(sounds_like_ours("the plumber comes between two", &spoken));
+        assert!(!sounds_like_ours("what about the plumber on Friday?", &spoken));
+        assert!(!sounds_like_ours("plumber", &spoken));
+    }
+
+    /// Short words said over a reply: a "stop" must stop it, a nod mustn't.
+    /// As heard in `step_barge`, with the silence either side it has there.
+    /// `cargo test -p fsc-audio --release -- --ignored --nocapture short_words`
+    #[test]
+    #[ignore]
+    fn short_words_over_speech() {
+        let cfg = test_cfg();
+        let env = test_env();
+        let stt = Arc::new(Stt::load(&models::speech_models(&cfg), &cfg.spoken().whisper, cfg.gpu, &cfg.wake_phrase).unwrap());
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let (mut wrong, mut missed) = (Vec::new(), 0);
+        for name in ["en_US-ryan-high", "en_US-kristin-medium", "en_GB-alan-medium", "en_GB-cori-high"] {
+            let mut tts = match Tts::load(env, &models::piper_path(name), &models::piper_config_path(name), 1.0) {
+                Ok(t) => t,
+                Err(e) => {
+                    println!("{name}: {e:#}");
+                    continue;
+                }
+            };
+            for (text, stops) in [
+                ("Stop.", true), ("Stop!", true), ("Stop, stop.", true), ("Wait.", true), ("No.", true), ("Hold on.", true),
+                ("Mm-hm.", false), ("Yeah.", false), ("Okay.", false), ("Right.", false), ("Uh-huh.", false), ("I see.", false),
+            ] {
+                let pcm = tts.synth(text).unwrap();
+                let mut rs = io::Resampler::new(tts.sample_rate(), MIC_RATE);
+                let mut audio = vec![0.0; PREROLL];
+                rs.push(&pcm, &mut audio);
+                audio.extend(std::iter::repeat_n(0.0, BARGE_ENDED));
+                let said = stt.hear(Listen::Said, &audio, &stop).unwrap_or_default();
+                let bare = stt.hear(Listen::Unprompted, &audio, &stop).unwrap_or_default();
+                let (got, nod) = (says_stop(&said, "en"), just_a_nod(&said, "en"));
+                println!("{name:22} {text:12} said {said:24?} bare {bare:24?} stop: {got} nod: {nod}");
+                // A missed "stop" is a nuisance (Esc stops it); a nod that
+                // stops the reply is worse.
+                if got && !stops {
+                    wrong.push(format!("{name} {text} -> {said:?}"));
+                }
+                missed += usize::from(stops && !got);
+            }
+        }
+        println!("{missed} stops missed");
+        assert!(wrong.is_empty(), "nods taken for a stop: {wrong:#?}");
+    }
+
     /// kristin talking 10 dB quieter) say the phrase too. Needs those voices
     /// and the speaker model:
     /// `cargo test -p fsc-audio --release -- --ignored --nocapture only_my_voice`

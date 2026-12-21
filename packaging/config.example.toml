@@ -88,6 +88,7 @@ max_utterance_secs = 30
 ignore_quieter_by = 9                    # in a conversation, ignore a voice this many dB quieter than yours (a TV, someone across the room): less ignores more, 0 nobody
 only_my_voice = "all"                    # once your voice is learned (fsc my-voice learn): "all" means only it wakes FSC and goes on with a conversation, "follow-ups" lets anyone wake it, "off" anyone both
 cancel_echo = true                       # take FSC's own voice out of what the mic hears, so you can talk over it on speakers
+interrupt = true                         # in a conversation, talk over a spoken reply to stop it and say something new ("mm-hm" lets it go on)
 hold_mic_while_speaking = true           # needed for Bluetooth headsets
 conversation = true                      # keep listening after spoken replies until the popup closes
 hang_up_after_secs = 60                  # end a conversation after this much silence (0 = never)

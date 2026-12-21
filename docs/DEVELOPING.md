@@ -146,6 +146,23 @@ silence makes all voices look alike.
 - The log's *like theirs* lines give every score: ask for them if it ignores someone, or
   lets the TV through.
 
+## Talking over a reply
+
+In a conversation, `Barge` (fsc-audio) watches the held mic while a reply plays, on the
+same echo-cancelled audio and VAD as the wake phrase (`WakeDetector::tap`). A voice
+onset pauses the player at once, if it starts at least `BARGE_ABOVE_FLOOR` (10 dB) above
+the floor (the mean of what's left of our own voice over about 2 s) and isn't much
+quieter than the user. Then, from how long they talk (`BARGE_GOING_ON`, 1.2 s), the
+transcript (nods, stop words, at least 3 words for a short remark, our own words coming
+back) and the voice print, it either resumes or stops the reply and hands the mic to a
+follow-up `Listening` that starts with what was said (`AudioEvent::Interrupted`).
+
+Measured in the virtual-mic rig with FSC's speech played through a room impulse response
+into the fake mic (as in the echo rig): onsets from the echo were up to 8 dB above the
+floor, the user's 13 to 18 dB, in a room where the speaker is as loud as the user and
+one 6 dB louder. `short_words_over_speech` (ignored; needs Piper voices) checks that no
+nod is read as a stop. Set `FSC_TRACE_BARGE=1` to log each onset's level above the floor.
+
 ## Releasing
 
 First run `packaging/release/check.py`. It checks whether anything the app depends on has

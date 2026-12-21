@@ -35,7 +35,7 @@ pub fn power(chunk: &[f32]) -> f32 {
     chunk.iter().map(|x| x * x).sum::<f32>() / chunk.len().max(1) as f32
 }
 
-fn db(power: f32) -> f32 {
+pub fn db(power: f32) -> f32 {
     10.0 * power.max(1e-12).log10()
 }
 
@@ -89,6 +89,11 @@ impl Voice {
     /// How much quieter than the user `said` was, in dB.
     pub fn above(&self, said: Level) -> Option<f32> {
         Some(self.0? - said.db()?)
+    }
+
+    /// How much quieter than the user something `db` loud is.
+    pub fn above_db(&self, db: f32) -> Option<f32> {
+        Some(self.0? - db)
     }
 }
 

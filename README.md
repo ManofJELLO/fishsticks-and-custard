@@ -336,8 +336,16 @@ knows how loud you are from the wake phrase and your first question. If it ignor
 popup says **IGNORING A QUIET VOICE**: speak up, or press the talk key, which makes it
 listen to anyone. Someone as loud as you, or right beside you, is still heard.
 
-**Interrupt it:** say the wake phrase while it's thinking or talking (*"Fishsticks and
-custard, actually…"*), or press the talk key. It stops talking as soon as it hears the
+**Interrupt it:** in a conversation, just start talking while it's speaking. It pauses
+the moment you start; if you go on talking, it stops the reply and takes what you say as
+your next question, and the agent is told where it was cut off. A nod (*"mm-hm"*,
+*"yeah"*) lets it carry on from where it paused, and so do a cough, its own voice coming
+back from your speakers, and (once it has [learned your voice](#recognising-your-voice))
+anyone else. A short *"stop"* or *"wait"* stops it without asking anything. To turn this
+off, set `interrupt = false` under `[voice]`.
+
+Outside a conversation, say the wake phrase while it's thinking or talking (*"Fishsticks
+and custard, actually…"*), or press the talk key. It stops talking as soon as it hears the
 phrase, and carries on if it misheard. On speakers it takes its own voice out of what the
 mic hears, but a speaker much louder than you, right by the mic, can still drown you out:
 turn it down or move it away. **Ctrl+C** in the popup stops a reply.
@@ -778,6 +786,7 @@ Some settings you might want to change:
 | `[voice] end_silence_ms` | How long a pause ends what you're saying. Raise it if it cuts you off mid-thought. |
 | `[voice] conversation` | Set it to `false` to stop listening again after each spoken reply. |
 | `[voice] cancel_echo` | Takes its own voice out of what the mic hears, so you can talk over a reply on speakers. On by default. |
+| `[voice] interrupt` | In a conversation, talking over a spoken reply stops it and takes what you say as the next question (a nod lets it go on). On by default. |
 | `[voice] ignore_quieter_by` | In a conversation, how much quieter than you (in decibels, `9` by default) a voice must be to be ignored. Lower it if a TV still gets through, raise it if you're ignored, `0` turns it off. |
 | `[voice] only_my_voice` | Once it has learned your voice (see [Recognising your voice](#recognising-your-voice)): `"all"` (default) means only your voice wakes it and goes on with a conversation, `"follow-ups"` lets anyone wake it, and `"off"` lets anyone do both. |
 | `[voice] hang_up_after_secs` | Seconds of silence before a voice conversation hangs up. |

@@ -321,9 +321,13 @@ fn voice_menu(m: &MenuState) -> Item {
         keys.push(m.voice.clone()); // set by hand in config.toml
     }
     let fetching = |key: &str| m.fetching.as_ref().filter(|(v, _)| v == key).map(|(_, pct)| *pct);
-    let label = |key: &str| -> String {
+    // In the list, what a voice's licence limits it to (the title has no room).
+    let label = |key: &str, terms: bool| -> String {
         let info = fsc_core::voices::find(key);
-        let name = info.map(|v| v.label.to_string()).unwrap_or_else(|| key.to_string());
+        let mut name = info.map(|v| v.label.to_string()).unwrap_or_else(|| key.to_string());
+        if let Some(v) = info.filter(|v| terms && !v.terms.is_empty()) {
+            name = format!("{name} · {}", v.terms);
+        }
         match (fetching(key), info) {
             (Some(pct), _) => format!("{name} · downloading {pct}%"),
             (None, Some(v)) if !fsc_core::models::has_voice(key) => format!("{name} · {} MB", v.mb),
@@ -331,8 +335,8 @@ fn voice_menu(m: &MenuState) -> Item {
         }
     };
     let selected = keys.iter().position(|k| *k == m.voice).unwrap_or(0);
-    let options = keys.iter().map(|k| Opt::new(label(k), Command::Voice { name: Some(k.clone()) })).collect();
-    choice(format!("Voice: {}", label(&m.voice)), "audio-speakers-symbolic", Some(selected), options)
+    let options = keys.iter().map(|k| Opt::new(label(k, true), Command::Voice { name: Some(k.clone()) })).collect();
+    choice(format!("Voice: {}", label(&m.voice, false)), "audio-speakers-symbolic", Some(selected), options)
 }
 
 /// My voice ▸ Learn my voice… / Forget it: always both, the second greyed

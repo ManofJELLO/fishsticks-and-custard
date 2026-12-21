@@ -202,6 +202,9 @@ pub struct VoiceConfig {
     /// Take FSC's own voice out of what the mic hears, so the wake phrase is
     /// heard over a reply on speakers.
     pub cancel_echo: bool,
+    /// In a conversation, talking over a spoken reply stops it and takes
+    /// what's said as the next question (a nod, "mm-hm", lets it go on).
+    pub interrupt: bool,
     /// Keep the mic open until the spoken reply finishes. Needed for
     /// Bluetooth headsets, whose output device changes when the mic closes.
     pub hold_mic_while_speaking: bool,
@@ -246,6 +249,7 @@ impl Default for VoiceConfig {
             ignore_quieter_by: 9.0,
             only_my_voice: OnlyMyVoice::All,
             cancel_echo: true,
+            interrupt: true,
             hold_mic_while_speaking: true,
             conversation: true,
             hang_up_after_secs: 60,

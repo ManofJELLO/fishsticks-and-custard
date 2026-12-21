@@ -252,6 +252,9 @@ struct State {
     /// Tell the agent about a language change with the next prompt (its
     /// session started with the old one).
     language_note: Option<String>,
+    /// The user talked over the spoken reply: the sentence it was cut off
+    /// in, for the agent with the next prompt.
+    cut_off: Option<String>,
     model: String,
     /// The agent answering, and which are installed (`AgentKind::ALL` order).
     agent: AgentKind,
@@ -447,6 +450,7 @@ impl Controller {
                 downloads: Vec::new(),
                 sample_for: None,
                 language_note: None,
+                cut_off: None,
                 model,
                 agent,
                 agents,
@@ -1052,6 +1056,7 @@ impl Controller {
             AudioEvent::WakeSpotted => self.on_wake_spotted(),
             AudioEvent::WakeDropped => self.on_wake_dropped(),
             AudioEvent::Wake { command } => self.on_wake(command),
+            AudioEvent::Interrupted { cut } => self.on_interrupted(cut),
             AudioEvent::MicMissing(name) => {
                 let was = std::mem::replace(&mut self.st.mic_missing, name.is_some());
                 match name {
@@ -1386,6 +1391,13 @@ impl Controller {
         }
         if let Some(note) = self.st.language_note.take() {
             sent.push_str(&format!("({note})\n\n"));
+        }
+        if let Some(cut) = self.st.cut_off.take() {
+            sent.push_str(&format!(
+                "(The user talked over your spoken reply, which stopped it while it was saying: \"{}\". \
+                 They haven't heard the rest.)\n\n",
+                cut.trim()
+            ));
         }
         sent.push_str(text);
         self.claude.ask(fsc_core::agent::Prompt { text: sent, images: image.into_iter().collect() });
@@ -1913,7 +1925,8 @@ impl Controller {
                 .map(|v| {
                     let mark = if v.key == current { "*" } else { " " };
                     let have = if fsc_core::models::has_voice(v.key) { String::new() } else { format!(", {} MB to download", v.mb) };
-                    format!("{mark} {}  ({}{have})", v.key, v.label)
+                    let terms = if v.terms.is_empty() { String::new() } else { format!(", {}", v.terms) };
+                    format!("{mark} {}  ({}{terms}{have})", v.key, v.label)
                 })
                 .collect();
             if fsc_core::voices::find(&current).is_none() {
@@ -2408,6 +2421,19 @@ impl Controller {
         }
     }
 
+    /// In a conversation, the user talked over the reply: it's stopped (the
+    /// agent's turn too, if it's still going), and what they're saying is
+    /// already being listened to.
+    fn on_interrupted(&mut self, cut: Option<String>) {
+        self.interrupt();
+        if !self.st.conversation {
+            return;
+        }
+        self.st.cut_off = cut;
+        self.st.empty_follow_ups = 0;
+        self.listen_inner(true);
+    }
+
     /// Send now, or, if a turn is still winding down, interrupt it and send
     /// when it ends. Spoken prompts are never thrown away as "busy".
     fn ask_or_queue(&mut self, text: String, voice: bool) {
@@ -2831,6 +2857,7 @@ impl Controller {
     /// finishes as text (with a notification, since the popup is hidden).
     fn end_conversation(&mut self) {
         let st = &mut self.st;
+        st.cut_off = None;
         let was = st.conversation;
         st.conversation = false;
         st.follow_up = false;
