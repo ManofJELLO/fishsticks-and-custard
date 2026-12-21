@@ -27,6 +27,12 @@ pub enum Command {
     /// Push-to-talk key released: end the recording if one is running (a
     /// quick tap keeps listening). Never interrupts a reply.
     Release,
+    /// Dictate: what the user says is typed into the app they're in (no
+    /// agent). Pressed again while dictating, it ends; let go after a hold
+    /// (`Release`), too.
+    Dictate,
+    /// Read the text selected in any app aloud, or stop reading it.
+    Read,
     /// Send a prompt without opening the text field.
     Ask { text: String },
     /// Answer the oldest open permission question. `always`: and save a

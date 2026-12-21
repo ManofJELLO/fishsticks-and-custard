@@ -30,4 +30,10 @@ post_upgrade() {
     echo "    with fsc setup-keys, run it again to add it. On Hyprland, Sway and niri"
     echo "    it needs grim and slurp: sudo pacman -S grim slurp"
   fi
+  if [ "$(vercmp "$2" 0.23.0)" -lt 0 ]; then
+    echo "    0.23.0 adds dictation (Alt+Shift+D types what you say into the app you're"
+    echo "    in) and Alt+Shift+S, to read the text you selected aloud. If you bound your"
+    echo "    keys with fsc setup-keys, run it again to add them. On Hyprland, Sway and"
+    echo "    niri, typing needs wtype: sudo pacman -S wtype wl-clipboard"
+  fi
 }

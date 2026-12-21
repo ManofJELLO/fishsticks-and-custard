@@ -72,7 +72,8 @@ fn setup(args: Args) -> Result<ExitCode> {
     let plan = match (args.what, args.remove) {
         (What::Keys, false) => {
             let cfg = Config::load()?;
-            let keys = Keys::from_config(&cfg.keys.type_key, &cfg.keys.talk, &cfg.keys.look)?;
+            let k = &cfg.keys;
+            let keys = Keys::from_config(&k.type_key, &k.talk, &k.look, &k.dictate, &k.read)?;
             binding(desktop, &env, &keys)?
         }
         (What::Autostart, false) => autostart_on(desktop, &env)?,
@@ -457,10 +458,15 @@ pub struct Keys {
     pub type_key: Option<Combo>,
     pub talk: Option<Combo>,
     pub look: Option<Combo>,
+    /// Held, or tapped twice, like talk.
+    pub dictate: Option<Combo>,
+    pub read: Option<Combo>,
 }
 
+const NAMES: [&str; 5] = ["type", "talk", "look", "dictate", "read"];
+
 impl Keys {
-    fn from_config(type_key: &str, talk: &str, look: &str) -> Result<Keys> {
+    fn from_config(type_key: &str, talk: &str, look: &str, dictate: &str, read: &str) -> Result<Keys> {
         let one = |what: &str, spec: &str| -> Result<Option<Combo>> {
             if spec.trim().is_empty() {
                 return Ok(None);
@@ -472,13 +478,21 @@ impl Keys {
                 )
             })
         };
-        let keys = Keys { type_key: one("type", type_key)?, talk: one("talk", talk)?, look: one("look", look)? };
+        let keys = Keys {
+            type_key: one("type", type_key)?,
+            talk: one("talk", talk)?,
+            look: one("look", look)?,
+            dictate: one("dictate", dictate)?,
+            read: one("read", read)?,
+        };
         if keys.list().is_empty() {
             bail!("[keys] in fsc's settings has no keys to bind (all are \"\")");
         }
-        for (a, b) in [("type", "talk"), ("type", "look"), ("talk", "look")] {
-            if keys.get(a).is_some() && keys.get(a) == keys.get(b) {
-                bail!("[keys] {a} and {b} are the same key");
+        for (i, a) in NAMES.iter().enumerate() {
+            for b in &NAMES[i + 1..] {
+                if keys.get(a).is_some() && keys.get(a) == keys.get(b) {
+                    bail!("[keys] {a} and {b} are the same key");
+                }
             }
         }
         Ok(keys)
@@ -488,12 +502,14 @@ impl Keys {
         match name {
             "type" => self.type_key.as_ref(),
             "talk" => self.talk.as_ref(),
-            _ => self.look.as_ref(),
+            "look" => self.look.as_ref(),
+            "dictate" => self.dictate.as_ref(),
+            _ => self.read.as_ref(),
         }
     }
 
     fn list(&self) -> Vec<&Combo> {
-        self.type_key.iter().chain(self.talk.iter()).chain(self.look.iter()).collect()
+        NAMES.iter().filter_map(|n| self.get(n)).collect()
     }
 }
 
@@ -513,7 +529,7 @@ fn runs_fsc(command: &str) -> bool {
         .filter(|w| !w.is_empty())
         .collect();
     words.windows(2).any(|w| {
-        Path::new(w[0]).file_name().is_some_and(|n| n == "fsc") && matches!(w[1], "type" | "listen" | "release" | "look")
+        Path::new(w[0]).file_name().is_some_and(|n| n == "fsc") && matches!(w[1], "type" | "listen" | "release" | "look" | "dictate" | "read")
     })
 }
 
@@ -736,6 +752,9 @@ fn binding(desktop: Desktop, env: &Env, keys: &Keys) -> Result<Plan> {
             desktop.name()
         ));
     }
+    if keys.dictate.is_some() && !desktop.has_release() {
+        plan.notes.push("Dictating works by tapping too: tap the key, talk, and tap it again.".into());
+    }
     Ok(plan)
 }
 
@@ -768,7 +787,7 @@ fn removal(desktop: Desktop, env: &Env) -> Result<Plan> {
         }
         Desktop::Gnome => {
             let state = env.gnome()?;
-            let ours = [gnome_path("fsc-type"), gnome_path("fsc-talk"), gnome_path("fsc-look")];
+            let ours = gnome_ours();
             if state.list.iter().any(|p| ours.contains(p)) {
                 let kept: Vec<String> = state.list.iter().filter(|p| !ours.contains(p)).cloned().collect();
                 plan.changes.push(gsettings_said(
@@ -783,7 +802,7 @@ fn removal(desktop: Desktop, env: &Env) -> Result<Plan> {
             }
         }
         Desktop::Kde => {
-            for name in ["type", "talk", "look"] {
+            for name in NAMES {
                 plan.changes.push(Change::Remove { path: kde_file(env, name) });
             }
             plan.changes.push(Change::Run { program: "kbuildsycoca6".into(), args: vec![], needed: false, what: None });
@@ -896,6 +915,13 @@ fn hyprland(env: &Env, keys: &Keys) -> Result<Plan> {
             if let Some(k) = &keys.look {
                 lines.push(format!("bind = {}, exec, {}", hyprlang(k), shell_cmd(&env.fsc, "look")));
             }
+            if let Some(k) = &keys.dictate {
+                lines.push(format!("bind = {}, exec, {}", hyprlang(k), shell_cmd(&env.fsc, "dictate")));
+                lines.push(format!("bindr = {}, exec, {}", hyprlang(k), shell_cmd(&env.fsc, "release")));
+            }
+            if let Some(k) = &keys.read {
+                lines.push(format!("bind = {}, exec, {}", hyprlang(k), shell_cmd(&env.fsc, "read")));
+            }
             bail!(
                 "this Hyprland reads hyprland.conf, which setup-keys doesn't edit. Add these lines to it:\n{}",
                 lines.join("\n")
@@ -928,6 +954,18 @@ fn hyprland(env: &Env, keys: &Keys) -> Result<Plan> {
     }
     if let Some(k) = &keys.look {
         text += &format!("-- Pick a part of the screen to ask about.\nhl.bind(\"{}\", {})\n", k.hyprland(), exec("look"));
+    }
+    if let Some(k) = &keys.dictate {
+        text += &format!(
+            "-- Dictate into the app you're in: hold, or tap, talk, and tap again.\n\
+             hl.bind(\"{0}\", {1})\nhl.bind(\"{0}\", {2}, {{ release = true }})\n",
+            k.hyprland(),
+            exec("dictate"),
+            exec("release")
+        );
+    }
+    if let Some(k) = &keys.read {
+        text += &format!("-- Read the selected text aloud.\nhl.bind(\"{}\", {})\n", k.hyprland(), exec("read"));
     }
     text += &format!(
         "\n-- The popup (ui.surface = \"window\") floats, top-centre, on every workspace.\n\
@@ -999,6 +1037,18 @@ fn sway(env: &Env, keys: &Keys) -> Result<Plan> {
     }
     if let Some(k) = &keys.look {
         text += &format!("# Pick a part of the screen to ask about.\nbindsym {} exec {}\n", k.sway(), shell_cmd(&env.fsc, "look"));
+    }
+    if let Some(k) = &keys.dictate {
+        text += &format!(
+            "# Dictate into the app you're in: hold, or tap, talk, and tap again.\n\
+             bindsym {0} exec {1}\nbindsym --release {0} exec {2}\n",
+            k.sway(),
+            shell_cmd(&env.fsc, "dictate"),
+            shell_cmd(&env.fsc, "release")
+        );
+    }
+    if let Some(k) = &keys.read {
+        text += &format!("# Read the selected text aloud.\nbindsym {} exec {}\n", k.sway(), shell_cmd(&env.fsc, "read"));
     }
     text += &format!(
         "\n# The popup (ui.surface = \"window\") floats on every workspace.\n\
@@ -1096,6 +1146,16 @@ fn niri(env: &Env, keys: &Keys) -> Result<Plan> {
     }
     if let Some(k) = &keys.look {
         text += &format!("    {} hotkey-overlay-title=\"Fishsticks & Custard: look\" {{ {} }}\n", k.niri(), spawn("look"));
+    }
+    if let Some(k) = &keys.dictate {
+        text += &format!(
+            "    // Tap, talk, and tap again.\n    {} hotkey-overlay-title=\"Fishsticks & Custard: dictate\" {{ {} }}\n",
+            k.niri(),
+            spawn("dictate")
+        );
+    }
+    if let Some(k) = &keys.read {
+        text += &format!("    {} hotkey-overlay-title=\"Fishsticks & Custard: read aloud\" {{ {} }}\n", k.niri(), spawn("read"));
     }
     text += &format!(
         "}}\n\n// The popup (ui.surface = \"window\") opens floating.\nwindow-rule {{\n    \
@@ -1204,9 +1264,14 @@ fn gsettings_said(args: &[&str], what: &str) -> Change {
     }
 }
 
+/// The paths of fsc's custom shortcuts in GNOME's settings.
+fn gnome_ours() -> Vec<String> {
+    NAMES.iter().map(|n| gnome_path(&format!("fsc-{n}"))).collect()
+}
+
 fn gnome(env: &Env, keys: &Keys) -> Result<Plan> {
     let state = env.gnome()?;
-    let ours = [gnome_path("fsc-type"), gnome_path("fsc-talk"), gnome_path("fsc-look")];
+    let ours = gnome_ours();
     let mut plan = Plan::default();
     for (place, accel) in &state.bound {
         if ours.iter().any(|p| place.contains(p.as_str())) {
@@ -1226,6 +1291,8 @@ fn gnome(env: &Env, keys: &Keys) -> Result<Plan> {
         ("fsc-type", "Fishsticks & Custard: type", &keys.type_key, "type"),
         ("fsc-talk", "Fishsticks & Custard: talk", &keys.talk, "listen"),
         ("fsc-look", "Fishsticks & Custard: look", &keys.look, "look"),
+        ("fsc-dictate", "Fishsticks & Custard: dictate", &keys.dictate, "dictate"),
+        ("fsc-read", "Fishsticks & Custard: read aloud", &keys.read, "read"),
     ] {
         let Some(key) = key else { continue };
         let path = gnome_path(name);
@@ -1288,6 +1355,8 @@ fn kde(env: &Env, keys: &Keys) -> Result<Plan> {
         ("type", "Fishsticks & Custard: type", &keys.type_key, "type"),
         ("talk", "Fishsticks & Custard: talk", &keys.talk, "listen"),
         ("look", "Fishsticks & Custard: look", &keys.look, "look"),
+        ("dictate", "Fishsticks & Custard: dictate", &keys.dictate, "dictate"),
+        ("read", "Fishsticks & Custard: read aloud", &keys.read, "read"),
     ] {
         let path = kde_file(env, name);
         match key {
@@ -1373,6 +1442,12 @@ fn cosmic(env: &Env, keys: &Keys) -> Result<Plan> {
     }
     if let Some(k) = &keys.look {
         kept.push(format!("{}: {}", k.cosmic(), spawn("look")));
+    }
+    if let Some(k) = &keys.dictate {
+        kept.push(format!("{}: {}", k.cosmic(), spawn("dictate")));
+    }
+    if let Some(k) = &keys.read {
+        kept.push(format!("{}: {}", k.cosmic(), spawn("read")));
     }
     plan.changes.push(Change::Edit {
         path: custom_path,

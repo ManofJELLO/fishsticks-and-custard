@@ -88,6 +88,9 @@ pub enum AudioEvent {
     Learned(u64, Result<f32, String>),
     /// Capture ended; whisper is running.
     Transcribing,
+    /// What was dictated (`AudioHandle::dictate`), as heard. Empty if
+    /// nothing intelligible was.
+    Dictated(String),
     /// Final text. Empty if nothing intelligible was heard.
     Transcript(String),
     /// A conversation follow-up waited `hang_up_after_secs` and nobody
@@ -117,7 +120,7 @@ pub enum AudioEvent {
 enum Cmd {
     /// `follow_up`: part of an ongoing conversation; wait for speech
     /// indefinitely instead of giving up after `no_speech_timeout_ms`.
-    Listen { follow_up: bool },
+    Listen { follow_up: bool, dictate: bool },
     /// While on, the mic stays open between utterances (headset stays in
     /// its two-way profile), like a phone call.
     Conversation(bool),
@@ -151,10 +154,15 @@ pub struct AudioHandle {
 
 impl AudioHandle {
     pub fn listen(&self) {
-        let _ = self.tx.send(Cmd::Listen { follow_up: false });
+        let _ = self.tx.send(Cmd::Listen { follow_up: false, dictate: false });
     }
     pub fn listen_follow_up(&self) {
-        let _ = self.tx.send(Cmd::Listen { follow_up: true });
+        let _ = self.tx.send(Cmd::Listen { follow_up: true, dictate: false });
+    }
+    /// Hear what the user dictates: answered with `Dictated`, not
+    /// `Transcript`. `finish` ends it.
+    pub fn dictate(&self) {
+        let _ = self.tx.send(Cmd::Listen { follow_up: false, dictate: true });
     }
     pub fn set_conversation(&self, on: bool) {
         let _ = self.tx.send(Cmd::Conversation(on));
@@ -259,7 +267,16 @@ struct Listening {
     /// What was said so far, being transcribed while the pause after it
     /// shows whether that was all.
     ahead: Option<Ahead>,
+    /// Dictation: longer pauses, a longer limit, and the text goes back as
+    /// `Dictated`.
+    dictate: bool,
 }
+
+/// Dictating, a pause this long ends it (the key ends it sooner): people
+/// stop to think.
+const DICTATE_PAUSE: Duration = Duration::from_secs(4);
+/// The most that's dictated at once.
+const DICTATE_MAX: Duration = Duration::from_secs(300);
 
 /// The pause after what was said, in samples.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
@@ -1122,7 +1139,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                     self.idle_player();
                 }
             }
-            Cmd::Listen { follow_up } => {
+            Cmd::Listen { follow_up, dictate } => {
                 if self.learning.is_some() {
                     self.end_learning(Err("stopped".into()));
                 }
@@ -1130,6 +1147,10 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 // an answer to it yet.
                 let quiet = !self.speech_audible(ECHO_GUARD);
                 self.stop_speaking();
+                if dictate && let Some(l) = self.listening.take() {
+                    // Not a question after all.
+                    self.park_mic(l.mic);
+                }
                 if let Some(l) = self.listening.as_mut() {
                     // The talk key, while it waits for a follow-up: whoever
                     // pressed it is who to listen to, however quiet.
@@ -1139,9 +1160,10 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                     }
                     return;
                 }
+                let nothing = move || if dictate { AudioEvent::Dictated(String::new()) } else { AudioEvent::Transcript(String::new()) };
                 if self.vad.is_none() || self.stt.is_none() {
                     (self.emit)(AudioEvent::Error("speech models not loaded (run `fsc fetch-models`)".into()));
-                    (self.emit)(AudioEvent::Transcript(String::new()));
+                    (self.emit)(nothing());
                     return;
                 }
                 // Reuse an open mic: it's already live (no Bluetooth switch wait).
@@ -1187,6 +1209,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                             told_quiet: false,
                             started: Instant::now(),
                             ahead: None,
+                            dictate,
                         });
                         (self.emit)(if reused { AudioEvent::MicLive } else { AudioEvent::MicWaiting });
                         self.analyzer.reset();
@@ -1197,7 +1220,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                             Some(m) => (self.emit)(AudioEvent::MicMissing(Some(m.0.clone()))),
                             None => (self.emit)(AudioEvent::Error(format!("microphone: {e:#}"))),
                         }
-                        (self.emit)(AudioEvent::Transcript(String::new()));
+                        (self.emit)(nothing());
                     }
                 }
             }
@@ -1373,8 +1396,12 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             // The length cap counts from when speech started, not from when
             // listening started (a follow-up may wait a long time first).
             Some(start) => {
-                silence > self.cfg.end_silence_ms as usize * rate / 1000
-                    || l.pcm.len() - start > self.cfg.max_utterance_secs as usize * rate
+                let (pause, most) = if l.dictate {
+                    (DICTATE_PAUSE.as_millis() as usize, DICTATE_MAX.as_secs() as usize)
+                } else {
+                    (self.cfg.end_silence_ms as usize, self.cfg.max_utterance_secs as usize)
+                };
+                silence > pause * rate / 1000 || l.pcm.len() - start > most * rate
             }
             // A follow-up waits for the other side of the "call" to speak,
             // but not forever.
@@ -1419,7 +1446,9 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             if l.ahead.as_ref().is_some_and(|a| a.of != of) {
                 l.ahead = None; // they carried on
             }
-            if l.ahead.is_none() && silence >= stt.ahead_after() {
+            // Dictating, not at every pause to think: near the end of one.
+            let after = if l.dictate { stt.ahead_after().max(DICTATE_PAUSE.as_millis() as usize * rate / 2000) } else { stt.ahead_after() };
+            if l.ahead.is_none() && silence >= after {
                 l.ahead = Ahead::start(stt, &l.pcm, of);
             }
         }
@@ -1592,9 +1621,12 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     }
 
     fn finish(&mut self, l: Listening) {
-        let Listening { mic, mut pcm, speech_start, last_speech, follow_up, gate, ahead, .. } = l;
+        let Listening { mic, mut pcm, speech_start, last_speech, follow_up, gate, ahead, dictate, .. } = l;
         pcm.extend(mic.drain());
-        if self.conversation || (self.cfg.hold_mic_while_speaking && speech_start.is_some()) {
+        if dictate {
+            // Nothing to answer: the mic goes back to the wake phrase.
+            self.park_mic(mic);
+        } else if self.conversation || (self.cfg.hold_mic_while_speaking && speech_start.is_some()) {
             self.held = Some(Held::new(mic));
             if speech_start.is_some() {
                 // Open the output now, while the headset is already in its
@@ -1604,8 +1636,9 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         } else {
             self.park_mic(mic);
         }
+        let answer = move |text: String| if dictate { AudioEvent::Dictated(text) } else { AudioEvent::Transcript(text) };
         let Some(start) = speech_start else {
-            (self.emit)(AudioEvent::Transcript(String::new()));
+            (self.emit)(answer(String::new()));
             return;
         };
         let Some(stt) = self.stt.as_ref() else { return };
@@ -1619,15 +1652,18 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         let (heard, took) = ahead.unwrap_or_else(|| (stt.transcribe(&pcm[a..b]), t0.elapsed()));
         match heard {
             Ok(text) => {
+                // What's dictated may be anything (an address, a password):
+                // only how much.
+                let shown = if dictate { format!("dictated, {} words", text.split_whitespace().count()) } else { format!("{text:?}") };
                 eprintln!(
-                    "fsc: transcribed {:.1}s of audio in {:.2}s: {text:?}",
+                    "fsc: transcribed {:.1}s of audio in {:.2}s: {shown}",
                     (b - a) as f32 / MIC_RATE as f32,
                     took.as_secs_f32()
                 );
                 if let Some(w) = waited {
                     eprintln!("fsc: begun in the pause, so that held it up for {:.2}s", w.as_secs_f32());
                 }
-                if !text.trim().is_empty() {
+                if !text.trim().is_empty() && !dictate {
                     if let Some(db) = self.user.above(gate.said()).filter(|_| follow_up) {
                         eprintln!("fsc: that was {:.0} dB {} than the user's voice so far", db.abs(), if db < 0.0 { "louder" } else { "quieter" });
                     }
@@ -1637,11 +1673,11 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                         self.user.is(gate.said(), !self.conversation);
                     }
                 }
-                (self.emit)(AudioEvent::Transcript(text));
+                (self.emit)(answer(text));
             }
             Err(e) => {
                 (self.emit)(AudioEvent::Error(format!("transcription: {e:#}")));
-                (self.emit)(AudioEvent::Transcript(String::new()));
+                (self.emit)(answer(String::new()));
             }
         }
     }

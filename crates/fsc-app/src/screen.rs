@@ -44,7 +44,7 @@ pub async fn capture(area: Area) -> Result<Option<Vec<u8>>> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Desktop {
+pub(crate) enum Desktop {
     Hyprland,
     Sway,
     Niri,
@@ -76,7 +76,7 @@ fn method() -> Method {
 }
 
 /// The desktops where grim and slurp work (wlr-screencopy, layer shell).
-fn wlr_desktop() -> Option<Desktop> {
+pub(crate) fn wlr_desktop() -> Option<Desktop> {
     let current = std::env::var("XDG_CURRENT_DESKTOP")
         .unwrap_or_default()
         .to_lowercase();
@@ -88,7 +88,7 @@ fn wlr_desktop() -> Option<Desktop> {
     })
 }
 
-fn on_path(program: &str) -> bool {
+pub(crate) fn on_path(program: &str) -> bool {
     std::env::var_os("PATH")
         .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(program).is_file()))
 }
@@ -396,7 +396,7 @@ pub fn outside() -> (Option<Window>, Option<String>) {
 }
 
 /// Run a quick command on a thread, giving up after half a second.
-fn quick(program: &str, args: &[&str]) -> Option<Vec<u8>> {
+pub(crate) fn quick(program: &str, args: &[&str]) -> Option<Vec<u8>> {
     let (program, args) = (
         program.to_string(),
         args.iter().map(|a| a.to_string()).collect::<Vec<_>>(),
@@ -462,7 +462,7 @@ fn active_window() -> Option<Window> {
     (!w.app.is_empty() || !w.title.is_empty()).then_some(w)
 }
 
-fn sway_focused(node: &serde_json::Value) -> Option<&serde_json::Value> {
+pub(crate) fn sway_focused(node: &serde_json::Value) -> Option<&serde_json::Value> {
     if node["focused"].as_bool() == Some(true) && node["pid"].is_number() {
         return Some(node);
     }

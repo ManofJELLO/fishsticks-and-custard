@@ -25,6 +25,7 @@ use crate::AppEvent;
 use crate::draw::{Canvas, Frame, dotfont, panel, viz::Viz};
 use crate::history::{Card, History, Kind};
 use crate::icon::IconState;
+use crate::outside;
 use crate::platform::notify;
 use crate::speech_text::SentenceBuffer;
 use crate::style::{self, Palette, Rgb, SystemColors, ThemeMode};
@@ -56,6 +57,10 @@ const STATUS_DOT: f64 = 1.15;
 /// A push-to-talk release sooner than this after the press counts as a
 /// tap: keep listening and let the VAD decide when you've finished.
 const TAP: Duration = Duration::from_millis(350);
+/// How long the marker shows a short note ("NOTHING SELECTED"), and one to
+/// act on ("COPIED · CTRL+V PASTES").
+const MARKER_NOTE: Duration = Duration::from_secs(2);
+const MARKER_LONG: Duration = Duration::from_secs(5);
 /// Follow-ups in a row that hear nothing before a conversation hangs up.
 const MAX_EMPTY_FOLLOW_UPS: u32 = 3;
 /// Spoken answers to a permission question that can't be understood before
@@ -96,6 +101,15 @@ pub enum Effect {
     /// Show the saved conversations in the conversation's place: the list
     /// (empty), or the one in this file.
     Past(String),
+    /// The marker (dictating, reading aloud) says this; "" hides it.
+    /// `live`: the mic is recording.
+    Marker { text: String, live: bool },
+    /// Windows, macOS: keep what's on the clipboard, then have the copy keys
+    /// pressed (`Controller::press_copy`).
+    SaveClipboard,
+    /// Windows, macOS: take what the copy keys put on the clipboard, put
+    /// back what was there, and read it (`Controller::selection`).
+    TakeCopied { serial: i64, allowed: bool },
 }
 
 /// A timer the controller set, come due (`AppEvent::Timer`).
@@ -111,7 +125,21 @@ pub enum Timer {
     UpdateCheck,
     /// `CHECKING_AFTER` has passed for this group's question.
     Checking(u64),
+    /// A message in the marker has shown long enough (unless replaced).
+    Marker(u64),
 }
+
+/// Dictating into another app.
+struct Dictation {
+    started: Instant,
+    /// The window it began in (`outside::focused`): it's typed only there.
+    target: Option<String>,
+    /// It's been heard, and is being made into text.
+    heard: bool,
+}
+
+/// `State::reading` when it's the selected text being read aloud.
+const SELECTION: u64 = u64::MAX;
 
 /// A permission question on screen.
 /// Learning the user's voice (`fsc my-voice learn`).
@@ -251,9 +279,12 @@ struct State {
     conversation: bool,
     /// Speech handed to the engine that hasn't finished playing yet.
     speech_pending: bool,
-    /// The reply being read aloud because its speaker was clicked. Other
-    /// speech waits until it's done or stopped.
+    /// The reply being read aloud because its speaker was clicked, or
+    /// `SELECTION`. Other speech waits until it's done or stopped.
     reading: Option<u64>,
+    dictating: Option<Dictation>,
+    /// Counts the marker's messages (`Timer::Marker`).
+    marker_gen: u64,
     /// Stops sent to the audio engine and not yet carried out. Until they
     /// are, its speaking events are about the speech being cut off.
     stops_out: u32,
@@ -299,9 +330,14 @@ struct State {
 impl State {
     fn phase(&self) -> Phase {
         // Learning the user's voice records them too: the tray's red dot.
-        if self.listening.is_some() || self.spot == Spot::Hearing || self.learning.as_ref().is_some_and(|l| !l.fetching) {
+        let dictating = self.dictating.as_ref().map(|d| d.heard);
+        if self.listening.is_some()
+            || self.spot == Spot::Hearing
+            || self.learning.as_ref().is_some_and(|l| !l.fetching)
+            || dictating == Some(false)
+        {
             Phase::Listening
-        } else if self.transcribing || self.spot == Spot::Finishing {
+        } else if self.transcribing || self.spot == Spot::Finishing || dictating == Some(true) {
             Phase::Transcribing
         } else if self.speaking {
             Phase::Speaking
@@ -428,6 +464,8 @@ impl Controller {
                 conversation: false,
                 speech_pending: false,
                 reading: None,
+                dictating: None,
+                marker_gen: 0,
                 stops_out: 0,
                 follow_up: false,
                 empty_follow_ups: 0,
@@ -519,6 +557,9 @@ impl Controller {
             AppEvent::Audio(e) => self.audio_event(e),
             AppEvent::VoiceFetch { voice, progress } => self.voice_fetch(voice, progress),
             AppEvent::SpeakerFetch(progress) => self.speaker_fetch(progress),
+            AppEvent::Dictation(outcome, text) => self.dictation_done(outcome, text),
+            AppEvent::Selection(r) => self.selection(r),
+            AppEvent::Copied { serial, allowed } => self.effects.push(Effect::TakeCopied { serial, allowed }),
             AppEvent::Update(e) => self.update_event(e),
             AppEvent::Theme(mode) => self.set_theme(mode),
             AppEvent::Accent(c) => {
@@ -544,6 +585,11 @@ impl Controller {
                 if n == self.st.meta_gen {
                     self.st.meta_flashing = false;
                     self.restore_meta();
+                }
+            }
+            Timer::Marker(n) => {
+                if n == self.st.marker_gen {
+                    self.marker("", false);
                 }
             }
             Timer::HangUp => {
@@ -590,6 +636,8 @@ impl Controller {
             Command::Listen => self.listen(),
             Command::Stop => self.stop(),
             Command::Release => self.release(),
+            Command::Dictate => self.dictate(),
+            Command::Read => self.read(),
             Command::Ask { text } => {
                 if !self.ask(&text, false) {
                     return Reply::err("busy: a reply is still in progress (fsc stop to interrupt)");
@@ -841,7 +889,22 @@ impl Controller {
     }
 
     fn audio_event(&mut self, e: AudioEvent) {
+        // Dictating: the popup isn't part of it, only the marker.
+        if let Some(d) = self.st.dictating.as_mut() {
+            match e {
+                AudioEvent::MicWaiting => return self.marker("WAITING FOR MIC…", true),
+                AudioEvent::MicLive => return self.marker("DICTATING", true),
+                AudioEvent::Transcribing => {
+                    d.heard = true;
+                    self.marker("TYPING…", false);
+                    return self.refresh();
+                }
+                AudioEvent::Spectrum(_) | AudioEvent::SpeechStarted | AudioEvent::TooQuiet | AudioEvent::OtherVoice => return,
+                _ => {}
+            }
+        }
         match e {
+            AudioEvent::Dictated(text) => self.dictated(text),
             AudioEvent::Ready { stt, tts, missing_models, cpu_fallback } => {
                 self.st.voice = Voice { stt, tts, loaded: true };
                 let voice = self.st.voice_name.clone();
@@ -1071,6 +1134,160 @@ impl Controller {
         for part in parts {
             self.speak(part);
         }
+    }
+
+    // --- dictation and reading aloud (`outside`) --------------------------
+
+    /// The dictate key: start dictating into the app in use, or (pressed
+    /// again) end it.
+    fn dictate(&mut self) {
+        if let Some(d) = &self.st.dictating {
+            if !d.heard {
+                self.audio.finish();
+            }
+            return;
+        }
+        let voice = self.st.voice;
+        if !voice.loaded {
+            return self.marker_for("VOICE MODELS STILL LOADING", MARKER_NOTE);
+        }
+        if !voice.stt {
+            return self.marker_for("NO SPEECH MODEL · FSC FETCH-MODELS", MARKER_NOTE);
+        }
+        if self.st.learning.is_some() {
+            return;
+        }
+        // Not a question, nor an answer to one; and its own voice mustn't
+        // be what's dictated. A reply on its way still arrives, as text.
+        self.cancel_listen();
+        if self.st.conversation {
+            self.end_conversation();
+        }
+        self.stop_speaking();
+        self.st.sentences.clear();
+        self.st.speech_pending = false;
+        self.st.dictating = Some(Dictation { started: Instant::now(), target: outside::focused(), heard: false });
+        self.audio.dictate();
+        self.marker("DICTATING", true);
+        self.refresh();
+    }
+
+    /// The dictation, as heard: typed where the user is, off this thread.
+    fn dictated(&mut self, text: String) {
+        let Some(d) = self.st.dictating.take() else { return }; // stopped meanwhile
+        self.refresh();
+        if text.trim().is_empty() {
+            return self.marker_for("DIDN'T CATCH THAT", MARKER_NOTE);
+        }
+        let same = d.target.is_none() || outside::focused() == d.target;
+        let tx = self.events.clone();
+        std::thread::spawn(move || {
+            let outcome = outside::deliver(&text, same);
+            let _ = tx.send_blocking(AppEvent::Dictation(outcome, text));
+        });
+    }
+
+    fn dictation_done(&mut self, outcome: outside::Outcome, text: String) {
+        let paste = if cfg!(target_os = "macos") { "CMD+V" } else { "CTRL+V" };
+        match outcome {
+            outside::Outcome::Typed => {
+                // A newer dictation's marker stays.
+                if self.st.dictating.is_none() {
+                    self.marker("", false);
+                }
+            }
+            outside::Outcome::Copied(why) | outside::Outcome::CopyHere(why) => {
+                if matches!(outcome, outside::Outcome::CopyHere(_)) {
+                    self.effects.push(Effect::Copy(text));
+                }
+                eprintln!("fsc: dictation copied, not typed: {why}");
+                self.marker_for(&format!("COPIED · {paste} PASTES"), MARKER_LONG);
+                if !outside::has_marker() {
+                    notify(&format!("Dictation copied ({why}): paste it with {}.", paste.replace("CTRL", "Ctrl").replace("CMD", "Cmd")));
+                }
+            }
+            outside::Outcome::Failed(e) => {
+                eprintln!("fsc: dictation: {e}");
+                self.marker_for("COULDN'T TYPE OR COPY IT", MARKER_LONG);
+                if !outside::has_marker() {
+                    notify(&format!("Dictation: {e}"));
+                }
+            }
+        }
+    }
+
+    /// The read key: read the selected text aloud, or stop reading it.
+    fn read(&mut self) {
+        if self.st.reading == Some(SELECTION) {
+            return self.stop_speaking();
+        }
+        if !self.st.voice.tts {
+            return self.marker_for("NO VOICE · FSC FETCH-MODELS", MARKER_NOTE);
+        }
+        if cfg!(target_os = "linux") {
+            let tx = self.events.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send_blocking(AppEvent::Selection(outside::selection()));
+            });
+        } else {
+            self.effects.push(Effect::SaveClipboard);
+        }
+    }
+
+    /// Windows, macOS: the clipboard is kept (`serial`); press the copy keys
+    /// for the user, off this thread, and give them time to work.
+    pub fn press_copy(&mut self, serial: i64) {
+        let tx = self.events.clone();
+        std::thread::spawn(move || {
+            let allowed = outside::press_copy();
+            if allowed {
+                std::thread::sleep(outside::COPY_WAIT);
+            }
+            let _ = tx.send_blocking(AppEvent::Copied { serial, allowed });
+        });
+    }
+
+    /// The selected text, or why there's none: read it aloud.
+    pub fn selection(&mut self, r: Result<Option<String>, &'static str>) {
+        let text = match r {
+            Err(why) => {
+                eprintln!("fsc: can't read the selection: {why}");
+                if !outside::has_marker() {
+                    notify(&format!("Can't read the selection aloud: {why}."));
+                }
+                return self.marker_for("CAN'T READ THE SELECTION", MARKER_LONG);
+            }
+            Ok(None) => return self.marker_for("NOTHING SELECTED", MARKER_NOTE),
+            Ok(Some(text)) => outside::clip(text),
+        };
+        // Its own speech mustn't be heard as a question.
+        self.cancel_listen();
+        self.stop_speaking();
+        self.st.sentences.clear();
+        let mut buf = SentenceBuffer::default();
+        buf.set_language(self.st.spoken.language());
+        let mut parts = buf.push(&text);
+        parts.extend(buf.flush());
+        if parts.is_empty() {
+            return self.marker_for("NOTHING TO READ", MARKER_NOTE);
+        }
+        self.st.reading = Some(SELECTION);
+        self.marker("READING ALOUD", false);
+        for part in parts {
+            self.speak(part);
+        }
+    }
+
+    /// Show `text` in the marker until told otherwise ("" hides it).
+    fn marker(&mut self, text: &str, live: bool) {
+        self.st.marker_gen += 1;
+        self.effects.push(Effect::Marker { text: text.to_string(), live });
+    }
+
+    /// Show `text` in the marker for `dur`.
+    fn marker_for(&mut self, text: &str, dur: Duration) {
+        self.marker(text, false);
+        self.timer(dur, Timer::Marker(self.st.marker_gen));
     }
 
     pub fn set_entry_empty(&mut self, empty: bool) {
@@ -2261,8 +2478,10 @@ impl Controller {
 
     /// The reading (if any) is over: its speaker goes back to the start.
     fn end_reading(&mut self) {
-        if let Some(id) = self.st.reading.take() {
-            self.history.update(id, |b| b.reading = false);
+        match self.st.reading.take() {
+            Some(SELECTION) => self.marker("", false),
+            Some(id) => self.history.update(id, |b| b.reading = false),
+            None => {}
         }
     }
 
@@ -2352,6 +2571,11 @@ impl Controller {
 
     /// `fsc stop` / push-to-talk release.
     fn stop(&mut self) {
+        if self.st.dictating.take().is_some() {
+            self.audio.cancel();
+            self.marker("", false);
+            return self.refresh();
+        }
         match self.st.listening {
             // A quick tap: keep listening, the VAD ends the utterance.
             Some(t) if t.elapsed() < TAP => {}
@@ -2364,6 +2588,12 @@ impl Controller {
     /// it (you paused before letting go), the question is on its way and must
     /// not be interrupted.
     fn release(&mut self) {
+        if let Some(d) = &self.st.dictating {
+            if !d.heard && d.started.elapsed() >= TAP {
+                self.audio.finish();
+            }
+            return;
+        }
         if let Some(t) = self.st.listening
             && t.elapsed() >= TAP
         {

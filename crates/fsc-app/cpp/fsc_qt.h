@@ -4,6 +4,7 @@
 #include <QtCore/QByteArray>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QMargins>
+#include <QtCore/QMimeData>
 #include <QtCore/QObject>
 #include <QtCore/QRect>
 #include <QtCore/QString>
@@ -520,6 +521,78 @@ inline bool patch_tray_clicks()
 #else
     return false;
 #endif
+}
+
+// --- Dictation and reading aloud (src/outside.rs) ---------------------------
+
+// The window in use, to tell later whether it's still the one: Windows, its
+// handle; macOS, the frontmost app's process. 0 elsewhere.
+inline int64_t foreground_window()
+{
+#ifdef _WIN32
+    return reinterpret_cast<int64_t>(GetForegroundWindow());
+#elif defined(__APPLE__)
+    id app = mac::send(mac::send(mac::cls("NSWorkspace"), "sharedWorkspace"), "frontmostApplication");
+    return app ? reinterpret_cast<int (*)(id, SEL)>(objc_msgSend)(app, sel_registerName("processIdentifier")) : 0;
+#else
+    return 0;
+#endif
+}
+
+// A number that changes whenever something is copied. 0 where there's none.
+inline int64_t clipboard_serial()
+{
+#ifdef _WIN32
+    return static_cast<int64_t>(GetClipboardSequenceNumber());
+#elif defined(__APPLE__)
+    id board = mac::send(mac::cls("NSPasteboard"), "generalPasteboard");
+    return board ? reinterpret_cast<long (*)(id, SEL)>(objc_msgSend)(board, sel_registerName("changeCount")) : 0;
+#else
+    return 0;
+#endif
+}
+
+namespace clip {
+inline QMimeData* saved = nullptr;
+}
+
+// Keep a copy of what's on the clipboard, in every form Qt can read, to put
+// back (restore_clipboard). Returns clipboard_serial().
+inline int64_t save_clipboard()
+{
+    delete clip::saved;
+    clip::saved = new QMimeData;
+    if (QClipboard* c = QGuiApplication::clipboard()) {
+        if (const QMimeData* d = c->mimeData()) {
+            for (const QString& f : d->formats()) {
+                clip::saved->setData(f, d->data(f));
+            }
+        }
+    }
+    return clipboard_serial();
+}
+
+inline QString clipboard_text()
+{
+    QClipboard* c = QGuiApplication::clipboard();
+    return c ? c->text() : QString();
+}
+
+// Put back what save_clipboard kept (only if something was copied since:
+// otherwise it's still there).
+inline void restore_clipboard(int64_t serial)
+{
+    QMimeData* d = clip::saved;
+    clip::saved = nullptr;
+    if (!d) {
+        return;
+    }
+    QClipboard* c = QGuiApplication::clipboard();
+    if (c && clipboard_serial() != serial) {
+        c->setMimeData(d);
+    } else {
+        delete d;
+    }
 }
 
 } // namespace fsc

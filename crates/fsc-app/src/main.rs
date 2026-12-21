@@ -18,6 +18,7 @@ mod history;
 mod hotkeys;
 mod icon;
 mod log;
+mod outside;
 mod platform;
 mod qt;
 mod screen;
@@ -86,6 +87,14 @@ pub enum AppEvent {
     Flush,
     /// A screenshot is being taken (see `server`'s `capture`).
     Capture(Capture),
+    /// What became of dictated text, and the text (to copy, if it has to
+    /// be on this thread).
+    Dictation(outside::Outcome, String),
+    /// The selected text, to read aloud: none, or why it can't be had.
+    Selection(Result<Option<String>, &'static str>),
+    /// Windows, macOS: the copy keys were pressed for the user (`allowed`:
+    /// they could be), and the clipboard had this serial before.
+    Copied { serial: i64, allowed: bool },
     /// For the Qt tray (`tray_qt`), which lives on the Qt thread.
     Tray(tray_menu::TrayUpdate),
     TrayMics(Vec<fsc_audio::Microphone>),
@@ -338,6 +347,13 @@ fn run() -> Result<()> {
                     eprintln!("fscd: the tray icon failed to load ({url}); carrying on without it");
                     return;
                 }
+                // Dictation and reading aloud say what happened in
+                // notifications instead.
+                if format!("{url}").ends_with("Marker.qml") {
+                    eprintln!("fscd: the dictation marker failed to load ({url}); carrying on without it");
+                    outside::set_marker(false);
+                    return;
+                }
                 eprintln!(
                     "fscd: the popup failed to load ({url}). On Arch, check that qt6-declarative \
                      (and, for surface = \"layer\", layer-shell-qt) are installed."
@@ -355,7 +371,18 @@ fn run() -> Result<()> {
         };
         engine.as_mut().load(&QUrl::from(&format!("qrc:/qt/qml/dev/fsc/app/qml/{root}.qml")));
         if qt_tray() {
-            engine.load(&QUrl::from("qrc:/qt/qml/dev/fsc/app/qml/TrayIcon.qml"));
+            engine.as_mut().load(&QUrl::from("qrc:/qt/qml/dev/fsc/app/qml/TrayIcon.qml"));
+        }
+        // The marker that says it's dictating or reading aloud: never takes
+        // the keyboard. Linux needs layer shell for that (not on GNOME).
+        let marker = if cfg!(target_os = "linux") {
+            (!offscreen() && qt::bridge::qobject::has_layer_shell()).then_some("LayerMarker")
+        } else {
+            Some("WindowMarker")
+        };
+        if let Some(marker) = marker {
+            outside::set_marker(true);
+            engine.load(&QUrl::from(&format!("qrc:/qt/qml/dev/fsc/app/qml/{marker}.qml")));
         }
     }
     if let Some(app) = app.as_mut() {

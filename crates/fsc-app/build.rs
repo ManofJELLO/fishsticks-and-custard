@@ -39,8 +39,10 @@ fn main() {
             "qml/Block.qml",
             "qml/Caret.qml",
             "qml/Face.qml",
+            "qml/LayerMarker.qml",
             "qml/LayerPopup.qml",
             "qml/Line.qml",
+            "qml/MarkerPill.qml",
             "qml/Past.qml",
             "qml/PillButton.qml",
             "qml/Popup.qml",
@@ -49,6 +51,7 @@ fn main() {
             "qml/Shot.qml",
             "qml/SpeakerButton.qml",
             "qml/TrayIcon.qml",
+            "qml/WindowMarker.qml",
             "qml/WindowPopup.qml",
         ]);
     let mut builder = CxxQtBuilder::new_qml_module(module);

@@ -31,6 +31,11 @@ enum Cmd {
     Stop,
     /// Push-to-talk key released: finish recording (never interrupts a reply)
     Release,
+    /// Type what you say into the app you're in: run it again (or `fsc
+    /// release` after holding a key) to finish
+    Dictate,
+    /// Read the text selected in any app aloud, or stop reading it
+    Read,
     /// Send a prompt
     Ask {
         #[arg(required = true, num_args = 1..)]
@@ -314,6 +319,8 @@ fn main() -> ExitCode {
         Cmd::Listen => Command::Listen,
         Cmd::Stop => Command::Stop,
         Cmd::Release => Command::Release,
+        Cmd::Dictate => Command::Dictate,
+        Cmd::Read => Command::Read,
         Cmd::Ask { text } => Command::Ask { text: text.join(" ") },
         Cmd::Allow { always } => Command::Allow { always },
         Cmd::Deny => Command::Deny,

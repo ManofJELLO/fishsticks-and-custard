@@ -30,6 +30,7 @@ you spoke, reads the reply aloud.
 - [Getting started](#getting-started)
 - [When it asks first](#when-it-asks-first)
 - [Showing it your screen](#showing-it-your-screen)
+- [Dictation and reading aloud](#dictation-and-reading-aloud)
 - [The tray icon](#the-tray-icon)
 - [Keys and commands](#keys-and-commands)
 - [Desktops](#desktops)
@@ -127,7 +128,9 @@ microphone access again.
    so drag it onto the taskbar to keep it in sight. Press **Alt+A** to type, or hold
    **Alt+Shift+A** to talk. If it can't hear you, turn on **Let desktop apps access your
    microphone** in Settings › Privacy & security › Microphone. Showing it your screen
-   (Alt+S) is Linux-only for now.
+   (Alt+S) is Linux-only for now. **Alt+Shift+D** dictates into the app you're in, and
+   **Alt+Shift+S** reads the text you selected aloud (see
+   [Dictation and reading aloud](#dictation-and-reading-aloud)).
 
 **Without the installer:** unzip `FishsticksAndCustard-<version>-windows-x64.zip` from the
 same page to a folder you'll keep, such as one in your user folder (not Program Files: it
@@ -205,7 +208,8 @@ updates**.
    ```
 
    Each shows what it will change in your desktop's settings and asks first. The keys
-   are **Alt+A** to type and **Alt+Shift+A** to talk; to use others, change `[keys]` in
+   are **Alt+A** to type, **Alt+Shift+A** to talk, **Alt+S** to show it your screen,
+   **Alt+Shift+D** to dictate and **Alt+Shift+S** to read aloud; to use others, change `[keys]` in
    the [settings](#settings) and run `fsc setup-keys` again. On Hyprland, Sway, niri and
    COSMIC it also makes the popup float. To undo them: `fsc setup-keys --remove` and
    `fsc autostart off`. On Hyprland you can paste
@@ -251,7 +255,8 @@ too old for the popup.)
 3. **From here it's the same as Arch, steps 4 to 7:** install an agent and sign in,
    then `fsc fetch-models`, `fscd --self-test`, `fsc setup-keys`, `fsc autostart on`
    and `fscd`. On Hyprland, Sway and niri, showing it your screen needs
-   `sudo apt install grim slurp`.
+   `sudo apt install grim slurp`, and dictation types with `wtype` (installed with
+   FSC unless you skip recommended packages).
 
 ### NixOS and Nix
 
@@ -400,6 +405,38 @@ To tell the agent which window you were in, without a screenshot, set `window = 
 under `[context]`. Each question then carries the app's name and window title, and any
 text you'd selected (up to 2,000 characters; not on GNOME). It's off by default.
 
+## Dictation and reading aloud
+
+**Dictation** types what you say into the app you're in: an email, a chat, a document,
+a form. Press **Alt+Shift+D** (Mac: **Option+Shift+D**) and talk, then press it again;
+or hold it while you talk and let go. It also stops after a 4-second pause. A small
+marker at the bottom of the screen says **DICTATING** while it listens, and never takes
+the keyboard from your app. The words are typed all at once when you finish, as one
+line, and never followed by Enter, so nothing is sent before you've read it.
+
+It's heard on your computer by the same speech model, in the language you chose, and
+goes nowhere else: no agent sees it, and the log only says how many words it was. If
+another window has come up by the time it's done, or your desktop doesn't let other
+programs type, it's put on the clipboard instead, and the marker says **COPIED · CTRL+V
+PASTES**.
+
+| Desktop | Dictation |
+|---|---|
+| **Hyprland**, **Sway**, **niri** | Typed (needs `wtype`; `sudo pacman -S wtype`). |
+| **GNOME**, **KDE Plasma**, **COSMIC** | Copied to paste: they don't let other programs type yet. On GNOME a notification says so, as there's no marker. |
+| **Windows** | Typed, except into an app run as administrator, which Windows doesn't allow. |
+| **macOS** | Typed, once you allow FSC in System Settings > Privacy & Security > **Accessibility** (it asks the first time). Until then it's copied. |
+
+**Reading aloud:** select some text in any app and press **Alt+Shift+S** (Mac:
+**Option+Shift+S**); press it again to stop. It's read in the voice FSC uses. On Linux
+it reads the selection directly (not on GNOME, which doesn't allow that). On Windows and
+macOS it presses Ctrl+C (Cmd+C) for you, then puts back what was on your clipboard; on a
+Mac that needs the same **Accessibility** permission.
+
+Both keys can be changed or turned off under `[keys]` in the [settings](#settings)
+(`dictate`, `read`); on Linux, run `fsc setup-keys` after. `fsc dictate` and `fsc read`
+do the same from a script.
+
 ## The tray icon
 
 <p align="center"><img src="docs/images/tray-icons.png" alt="Tray icons: police box when ready, with a red dot while recording, dimmed when the wake word is muted; the fishbone alternative; and the fez used in the macOS menu bar" width="780"></p>
@@ -436,6 +473,8 @@ Changes made from the menu take effect straight away and are saved.
 | **Alt+A** (Mac: **Option+A**) | Opens the popup for typing. |
 | **Alt+Shift+A** (Mac: **Option+Shift+A**) | Hold to talk, or tap to talk until you stop. On GNOME, KDE, COSMIC and niri, tap it: their shortcuts can't act when a key is let go. |
 | **Alt+S** (Mac: **Option+S**) | Pick a part of the screen to ask about (see [Showing it your screen](#showing-it-your-screen)). |
+| **Alt+Shift+D** (Mac: **Option+Shift+D**) | Dictate into the app you're in: hold, or tap, talk, and tap again (see [Dictation and reading aloud](#dictation-and-reading-aloud)). |
+| **Alt+Shift+S** (Mac: **Option+Shift+S**) | Read the selected text aloud; again to stop. |
 | **Enter** | Sends your message. |
 | **Esc** | Hides the popup, and hangs up a voice conversation. A reply still in progress finishes as text, and you get a notification. |
 | **Ctrl+C** | Copies the text you highlighted in the popup. With nothing highlighted, stops the reply. |
@@ -456,6 +495,7 @@ full list.
 | `fsc ask "…"` | Asks a question without opening the text field. |
 | `fsc type` / `fsc listen` | Opens the popup for typing, or starts listening. |
 | `fsc look` | Picks a part of the screen to ask about. |
+| `fsc dictate` / `fsc read` | Dictates into the app you're in (run it again, or `fsc release`, to finish), or reads the selected text aloud. |
 | `fsc stop` / `fsc new` | Stops the reply, or starts a new conversation. |
 | `fsc allow [--always]` / `fsc deny` | Answers a permission question. |
 | `fsc status` | Prints what it's doing: `ready`, `listening`, `thinking`, and so on. |
@@ -689,6 +729,8 @@ mic) for listening: choose it in the tray's **Microphone** menu.
 - **Your voice:** speech recognition and the spoken voice both run on your computer.
   No audio is sent anywhere.
 - **The wake phrase:** it listens locally and sends nothing until it hears the phrase.
+- **Dictation:** heard on your computer and typed into your app; it never goes to the
+  agent, and the log only says how many words it was.
 - **Your voice print:** if you have it [learn your voice](#recognising-your-voice), it
   keeps a voice print in a file on your computer: 192 numbers that describe how you
   sound, not a recording. It's never sent anywhere, and `fsc my-voice forget` deletes it.
@@ -803,6 +845,9 @@ list to be asked again, or add one to `deny` to refuse it every time.
   [learn your voice](#recognising-your-voice), or change `ignore_quieter_by` in the
   `[voice]` settings. The log says how much quieter than you each ignored voice was, and
   how like yours.
+- **Dictation is copied instead of typed:** the log's *dictation copied* line says why:
+  `wtype` isn't installed, another window came up, or (on a Mac) FSC isn't allowed under
+  Accessibility.
 - **It wakes up by accident:** have it [learn your voice](#recognising-your-voice), or
   choose a longer or more unusual phrase with `fsc wake`.
 - **It ignores you after learning your voice:** have it learn your voice again
@@ -879,6 +924,11 @@ instead, take those lines out of your config first: both commands stop if they f
 Version 0.12.0 adds **Alt+S** to show it part of your screen. If you set up your keys
 with `fsc setup-keys`, run it again to add the new key. On Hyprland, Sway and niri it
 needs `grim` and `slurp` (`sudo pacman -S grim slurp`, or `sudo apt install grim slurp`).
+
+Version 0.23.0 adds dictation (**Alt+Shift+D**) and reading aloud (**Alt+Shift+S**). If
+you set up your keys with `fsc setup-keys`, run it again to add them. On Hyprland, Sway
+and niri, typing needs `wtype` (`sudo pacman -S wtype wl-clipboard`; the Debian and
+Ubuntu packages bring it with them).
 
 ---
 

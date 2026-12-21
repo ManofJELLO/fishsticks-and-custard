@@ -23,6 +23,7 @@
   grim,
   slurp,
   wl-clipboard,
+  wtype,
   libnotify,
 }:
 
@@ -169,14 +170,16 @@ rustPlatform.buildRustPackage {
     # their config's PipeWire plugin isn't found and the mic fails. (NixOS's
     # config names the plugin by its full path, so this changes nothing there.)
     "--set-default ALSA_PLUGIN_DIR ${lib.getLib pipewire}/lib/alsa-lib"
-    # Microphones (pw-dump), screenshots, screen picking, selected text and
-    # notifications. After the user's own PATH, so theirs come first.
+    # Microphones (pw-dump), screenshots, screen picking, selected text,
+    # typing dictation and notifications. After the user's own PATH, so
+    # theirs come first.
     "--suffix PATH : ${
       lib.makeBinPath [
         pipewire
         grim
         slurp
         wl-clipboard
+        wtype
         libnotify
       ]
     }"

@@ -108,6 +108,26 @@ pub mod qobject {
         /// macOS 27: keep Qt's tray from crashing on a click (see the header).
         #[namespace = "fsc"]
         fn patch_tray_clicks() -> bool;
+
+        /// The window in use (Windows), or the frontmost app (macOS); 0 on Linux.
+        #[namespace = "fsc"]
+        fn foreground_window() -> i64;
+
+        /// Changes whenever something is copied (Windows, macOS; 0 on Linux).
+        #[namespace = "fsc"]
+        fn clipboard_serial() -> i64;
+
+        /// Keep what's on the clipboard to put back; returns `clipboard_serial`.
+        #[namespace = "fsc"]
+        fn save_clipboard() -> i64;
+
+        #[namespace = "fsc"]
+        fn clipboard_text() -> QString;
+
+        /// Put back what `save_clipboard` kept, if anything was copied since
+        /// `serial`.
+        #[namespace = "fsc"]
+        fn restore_clipboard(serial: i64);
     }
 
     extern "RustQt" {
@@ -123,6 +143,10 @@ pub mod qobject {
         #[qproperty(bool, attached)]
         /// A reply is on its way (the popup keeps room for it).
         #[qproperty(bool, busy)]
+        /// The marker's message (dictating, reading aloud); "" when it's hidden.
+        #[qproperty(QString, marker)]
+        /// The marker's mic is recording.
+        #[qproperty(bool, marker_live, cxx_name = "markerLive")]
         /// A voice is loaded: replies' speakers can read them aloud.
         #[qproperty(bool, can_speak, cxx_name = "canSpeak")]
         #[qproperty(QColor, fg)]
@@ -319,6 +343,11 @@ pub mod qobject {
         #[cxx_name = "layerMargins"]
         unsafe fn layer_margins(self: Pin<&mut Backend>, layer_window: *mut QObject);
 
+        /// The marker's LayerShellQt window: off the bottom edge.
+        #[qinvokable]
+        #[cxx_name = "markerMargins"]
+        unsafe fn marker_margins(self: Pin<&mut Backend>, layer_window: *mut QObject);
+
         /// The layer popup's window is bigger than its panel, by the room for
         /// the panel's shadow: the shadow lets clicks through, and isn't
         /// blurred behind. After it's shown, resized or restyled.
@@ -389,6 +418,8 @@ pub struct BackendRust {
     past_enabled: bool,
     attached: bool,
     busy: bool,
+    marker: QString,
+    marker_live: bool,
     can_speak: bool,
     fg: QColor,
     bg: QColor,
@@ -422,6 +453,9 @@ pub struct BackendRust {
     tray: crate::tray_qt::QtTray,
     ctl: Option<Controller>,
 }
+
+/// How far the marker sits above the screen's bottom edge.
+const MARKER_MARGIN: i32 = 64;
 
 /// LayerShellQt's anchor bits (also how QML tells a bottom anchor).
 fn anchor_bits(anchor: fsc_core::config::Anchor) -> i32 {
@@ -626,6 +660,21 @@ impl qobject::Backend {
                     self.as_mut().set_past_enabled(true);
                     self.as_mut().show_past(&QString::from(&path));
                 }
+                Effect::Marker { text, live } => {
+                    self.as_mut().set_marker_live(live);
+                    self.as_mut().set_marker(QString::from(&text));
+                }
+                Effect::SaveClipboard => {
+                    let serial = qobject::save_clipboard();
+                    self.as_mut().with_ctl(|c| c.press_copy(serial));
+                }
+                Effect::TakeCopied { serial, allowed } => {
+                    let copied = qobject::clipboard_serial() != serial;
+                    let text = copied.then(|| qobject::clipboard_text().to_string()).filter(|t| !t.trim().is_empty());
+                    qobject::restore_clipboard(serial);
+                    let r = if allowed { Ok(text) } else { Err("FSC isn't allowed to press keys (Privacy & Security ▸ Accessibility)") };
+                    self.as_mut().with_ctl(|c| c.selection(r));
+                }
             }
         }
     }
@@ -754,6 +803,12 @@ impl qobject::Backend {
         let dark = ctl.palette().mode == ThemeMode::Dark;
         // SAFETY: QML passes its own window object, alive for this call.
         unsafe { qobject::float_window(window, activate, ctl.glass(), dark, ctl.panel_look().radius()) };
+    }
+
+    /// # Safety
+    /// `layer_window` is the attached `LayerShell.Window` object, from QML.
+    pub unsafe fn marker_margins(self: Pin<&mut Self>, layer_window: *mut qobject::QObject) {
+        unsafe { qobject::set_margins(layer_window, 0, 0, 0, MARKER_MARGIN) };
     }
 
     /// # Safety

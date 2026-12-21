@@ -4,7 +4,9 @@
 //! `[keys]` in the config: `type` opens the popup to type; `talk` listens
 //! while held and stops when let go (a tap listens until you stop talking),
 //! just as the Linux binds do with `fsc listen` and `fsc release`; `look`
-//! picks a part of the screen to ask about (`fsc look`).
+//! picks a part of the screen to ask about (`fsc look`); `dictate` types
+//! what's said into the app in use, held like `talk` or tapped twice
+//! (`fsc dictate`); `read` reads the selected text aloud (`fsc read`).
 
 use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
@@ -55,6 +57,7 @@ pub fn start(keys: &KeysConfig, tx: async_channel::Sender<AppEvent>) -> Option<H
     };
     let (type_id, talk_id) = (register("type", &keys.type_key), register("talk", &keys.talk));
     let look_id = register("look", &keys.look);
+    let (dictate_id, read_id) = (register("dictate", &keys.dictate), register("read", &keys.read));
     let rt = tokio::runtime::Handle::current();
     GlobalHotKeyEvent::set_event_handler(Some(move |e: GlobalHotKeyEvent| {
         if e.state == HotKeyState::Pressed && Some(e.id) == look_id {
@@ -70,6 +73,9 @@ pub fn start(keys: &KeysConfig, tx: async_channel::Sender<AppEvent>) -> Option<H
             HotKeyState::Pressed if Some(e.id) == type_id => Command::Type,
             HotKeyState::Pressed if Some(e.id) == talk_id => Command::Listen,
             HotKeyState::Released if Some(e.id) == talk_id => Command::Release,
+            HotKeyState::Pressed if Some(e.id) == dictate_id => Command::Dictate,
+            HotKeyState::Released if Some(e.id) == dictate_id => Command::Release,
+            HotKeyState::Pressed if Some(e.id) == read_id => Command::Read,
             _ => return,
         };
         let _ = tx.try_send(AppEvent::Command(cmd, None));

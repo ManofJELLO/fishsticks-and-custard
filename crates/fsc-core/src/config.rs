@@ -101,11 +101,21 @@ pub struct KeysConfig {
     pub talk: String,
     /// Pick a part of the screen to ask about (`fsc look`).
     pub look: String,
+    /// Dictate into the app in use: hold, or tap and tap again (`fsc dictate`).
+    pub dictate: String,
+    /// Read the selected text aloud (`fsc read`).
+    pub read: String,
 }
 
 impl Default for KeysConfig {
     fn default() -> Self {
-        Self { type_key: "alt+a".into(), talk: "alt+shift+a".into(), look: "alt+s".into() }
+        Self {
+            type_key: "alt+a".into(),
+            talk: "alt+shift+a".into(),
+            look: "alt+s".into(),
+            dictate: "alt+shift+d".into(),
+            read: "alt+shift+s".into(),
+        }
     }
 }
 

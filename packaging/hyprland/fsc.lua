@@ -40,6 +40,13 @@ hl.bind("ALT + A", hl.dsp.exec_cmd("fsc type"))
 -- ALT+SHIFT+A: hold to talk. A quick tap also works: it listens until you stop talking.
 hl.bind("ALT + SHIFT + A", hl.dsp.exec_cmd("fsc listen"))
 hl.bind("ALT + SHIFT + A", hl.dsp.exec_cmd("fsc release"), { release = true })
+-- ALT+S: pick a part of the screen to ask about.
+hl.bind("ALT + S", hl.dsp.exec_cmd("fsc look"))
+-- ALT+SHIFT+D: dictate into the app you're in: hold, or tap, talk, and tap again.
+hl.bind("ALT + SHIFT + D", hl.dsp.exec_cmd("fsc dictate"))
+hl.bind("ALT + SHIFT + D", hl.dsp.exec_cmd("fsc release"), { release = true })
+-- ALT+SHIFT+S: read the selected text aloud (again to stop).
+hl.bind("ALT + SHIFT + S", hl.dsp.exec_cmd("fsc read"))
 
 -- Autostart: add this line inside your existing hl.on("hyprland.start", ...) block:
 --     hl.exec_cmd("fscd")
