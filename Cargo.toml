@@ -5,7 +5,7 @@ members = ["crates/fsc-core", "crates/fsc-audio", "crates/fsc-app", "crates/fsc-
 [workspace.package]
 version = "0.23.0"
 edition = "2024"
-license = "MIT"
+license = "AGPL-3.0-only"
 
 [workspace.dependencies]
 fsc-core = { path = "crates/fsc-core" }

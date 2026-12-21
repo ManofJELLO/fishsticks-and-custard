@@ -65,6 +65,7 @@ def cask(text, version, sha):
 
 def scoop(text, version, sha):
     text = swap(text, r'^(    "version": ").*(",)$', version)
+    text = swap(text, r'^(    "license": ").*(",)$', "AGPL-3.0-only")
     text = swap(text, r'^(            "url": ").*(",)$',
                 f"https://github.com/{REPO}/releases/download/v{version}/FishsticksAndCustard-{version}-windows-x64.zip")
     return swap(text, r'^(            "hash": ").*(")$', sha)

@@ -932,8 +932,20 @@ Ubuntu packages bring it with them).
 
 ---
 
-The popup's font is [0xProto](https://github.com/0xType/0xProto) with the icons of
-[Nerd Fonts](https://www.nerdfonts.com), under the
+## Licence
+
+Fishsticks & Custard is free software under the
+[GNU Affero General Public License, version 3 only](LICENSE): use it, change it and
+share it, at home or at work. What you share, or offer to others over a network, stays
+under the same licence, with its source. A [commercial licence](COMMERCIAL.md) is
+planned for those who can't do that. Versions 0.23.0 and earlier were released under the
+MIT licence, and stay under it. To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+It's built on eSpeak NG, whisper.cpp, ONNX Runtime, Qt and more, and downloads speech
+models and voices with licences of their own. [THIRD-PARTY.md](THIRD-PARTY.md) lists
+them. Some voices are for non-commercial use only: for use in a business, it says which
+to pick. The popup's font is [0xProto](https://github.com/0xType/0xProto) with the icons
+of [Nerd Fonts](https://www.nerdfonts.com), under the
 [SIL Open Font License](crates/fsc-app/fonts/OFL.txt).
 
 To build from source, run `cd packaging/arch && makepkg -si`. For working on the code, see

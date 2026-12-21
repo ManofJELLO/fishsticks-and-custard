@@ -21,6 +21,8 @@ $app = "$Out\FishsticksAndCustard"
 if (Test-Path $app) { Remove-Item -Recurse -Force $app }
 New-Item -ItemType Directory -Force $app | Out-Null
 Copy-Item "$release\fscd.exe", "$release\fsc.exe" $app
+# The licence, and the parts' licences (espeak-ng's GPL asks for them).
+Copy-Item "$root\LICENSE", "$root\THIRD-PARTY.md" $app
 
 # whisper's CPU code for several kinds of processor, beside fscd, which picks
 # one (crates/fsc-audio/src/cpu.rs). From whisper.cpp as the crate has it.

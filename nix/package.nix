@@ -229,7 +229,7 @@ rustPlatform.buildRustPackage {
   meta = {
     description = "Voice desktop assistant for Wayland desktops on Claude, Codex, Antigravity or OpenCode";
     homepage = "https://github.com/ManofJELLO/fishsticks-and-custard";
-    license = lib.licenses.mit;
+    license = lib.licenses.agpl3Only;
     mainProgram = "fsc";
     platforms = [
       "x86_64-linux"

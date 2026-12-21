@@ -10,7 +10,7 @@ pkgrel=1
 pkgdesc="Voice desktop assistant for Wayland desktops on Claude, Codex, Antigravity or OpenCode (wake word, push-to-talk, tray)"
 arch=(x86_64)
 url="https://github.com/ManofJELLO/fishsticks-and-custard"
-license=(MIT)
+license=(AGPL-3.0-only)
 depends=(
   gcc-libs glibc qt6-base qt6-declarative qt6-wayland wayland layer-shell-qt
   pipewire alsa-lib vulkan-icd-loader
@@ -66,6 +66,7 @@ package() {
   # whisper's CPU code for several kinds of processor; fscd picks one.
   install -Dm755 target/cpu-code/*.so -t "$pkgdir/usr/lib/$pkgname/"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 THIRD-PARTY.md "$pkgdir/usr/share/licenses/$pkgname/THIRD-PARTY.md"
   install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
   install -Dm644 packaging/config.example.toml "$pkgdir/usr/share/$pkgname/config.example.toml"
   install -Dm644 packaging/hyprland/fsc.lua "$pkgdir/usr/share/$pkgname/hyprland/fsc.lua"

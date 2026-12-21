@@ -35,6 +35,8 @@ rm -rf "$iconset"
 # espeak-ng's phoneme data, which the voices need (fsc-audio looks in
 # Resources first).
 cp -R "$(brew --prefix espeak-ng)/share/espeak-ng-data" "$app/Contents/Resources/"
+# The licence, and the parts' licences (espeak-ng's GPL asks for them).
+cp "$root/LICENSE" "$root/THIRD-PARTY.md" "$app/Contents/Resources/"
 
 # Qt's frameworks and the QML modules the popup and menu bar import.
 macdeployqt "$app" -qmldir="$root/crates/fsc-app/qml" -always-overwrite -verbose=1

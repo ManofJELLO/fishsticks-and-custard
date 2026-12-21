@@ -30,6 +30,7 @@ for lib in "$work"/cpu-code/*.so; do
     install -Dm644 "$lib" -t "$stage/usr/lib/$pkg/"
 done
 install -Dm644 "$root/LICENSE" "$share/doc/$pkg/copyright"
+install -Dm644 "$root/THIRD-PARTY.md" "$share/doc/$pkg/THIRD-PARTY.md"
 install -Dm644 "$root/README.md" -t "$share/doc/$pkg/"
 install -Dm644 "$root/packaging/config.example.toml" -t "$share/$pkg/"
 install -Dm644 "$root/packaging/hyprland/fsc.lua" -t "$share/$pkg/hyprland/"
