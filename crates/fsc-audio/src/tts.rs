@@ -313,7 +313,13 @@ impl Tts {
         let t = Instant::now();
         let n = ids.len();
         let inf = &self.voice.inference;
-        let scales = vec![inf.noise_scale, inf.length_scale / self.rate, inf.noise_w];
+        let (noise_scale, noise_w) = (inf.noise_scale, inf.noise_w);
+        // The voice's noise is random each time, so the same words never
+        // sound quite the same; paced tests (`FSC_TEST_PACED`), which must
+        // come out the same every time, go without.
+        #[cfg(test)]
+        let (noise_scale, noise_w) = if std::env::var_os("FSC_TEST_PACED").is_some() { (0.0, 0.0) } else { (noise_scale, noise_w) };
+        let scales = vec![noise_scale, inf.length_scale / self.rate, noise_w];
         let input = Tensor::from_array(([1usize, n], ids))?;
         let lengths = Tensor::from_array(([1usize], vec![n as i64]))?;
         let scales = Tensor::from_array(([3usize], scales))?;

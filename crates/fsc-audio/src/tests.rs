@@ -15,6 +15,40 @@ fn test_cfg() -> VoiceConfig {
     }
 }
 
+/// Whisper with `cfg`'s models. Paced (`FSC_TEST_PACED`), nothing goes by how
+/// quick this PC was, which differs from run to run, and so would the words:
+/// each run counts as 0.32 s, and a small model on the CPU goes through the
+/// least of its window, as on a slow PC.
+fn load_stt(cfg: &VoiceConfig) -> Stt {
+    let mut stt = Stt::load(&models::speech_models(cfg), &cfg.spoken().whisper, cfg.gpu, &cfg.wake_phrase).unwrap();
+    if paced().is_some() {
+        // As quick as `paced` has the answers come.
+        stt::pin_took(320);
+        if !cfg.gpu && models::is_small(&models::whisper_path(cfg)) {
+            stt.set_short_window(Some(stt::LEAST_WINDOW));
+        }
+    }
+    stt
+}
+
+/// The voice tests' models, for CI: what `test_cfg` uses, the voices they
+/// speak with, and the voice-print model, each checked against its SHA-256.
+/// `FSC_TEST_MODEL=small-q8_0 cargo test -p fsc-audio --release -- --ignored fetch_voice_test_models`
+#[test]
+#[ignore]
+fn fetch_voice_test_models() {
+    let mut files = models::required(&test_cfg());
+    for voice in ["en_GB-alan-medium", "en_GB-cori-high", "en_US-kristin-medium", "en_US-ryan-high", "en_US-lessac-high"] {
+        files.extend(models::voice_files(voice));
+    }
+    files.push(models::speaker_file());
+    for m in files.iter().filter(|m| !models::verified(m)) {
+        eprintln!("fetching {}", m.path.display());
+        models::download(m, |_, _| {}).unwrap();
+        assert!(models::verified(m), "{} doesn't check out", m.path.display());
+    }
+}
+
 /// Each language's voice says a few things; whisper, set to that
 /// language, must hear them back, and the answers must read right. Then
 /// the English wake phrase with a German question. Downloads the voices.
@@ -85,7 +119,7 @@ fn languages_round_trip() {
         let mut det = WakeDetector::default();
         let mut hit = None;
         for c in audio.chunks(MIC_RATE as usize / 50) {
-            std::thread::sleep(Duration::from_millis(20));
+            tick();
             if let Some(h) = detect_wake(&mut det, c, &mut vad, &stt, &cfg, cfg.ignore_quieter_by, None) {
                 hit = Some(h);
                 break;
@@ -93,7 +127,7 @@ fn languages_round_trip() {
         }
         let t = Instant::now();
         while hit.is_none() && t.elapsed() < Duration::from_secs(20) && !det.jobs.is_empty() {
-            std::thread::sleep(Duration::from_millis(20));
+            tick();
             hit = det.poll(&cfg.wake_phrase, "de");
         }
         eprintln!("wake (de): {hit:?}");
@@ -245,7 +279,7 @@ fn talking_over_a_reply_is_read_right() {
 fn short_words_over_speech() {
     let cfg = test_cfg();
     let env = test_env();
-    let stt = Arc::new(Stt::load(&models::speech_models(&cfg), &cfg.spoken().whisper, cfg.gpu, &cfg.wake_phrase).unwrap());
+    let stt = Arc::new(load_stt(&cfg));
     let stop = std::sync::atomic::AtomicBool::new(false);
     let (mut wrong, mut missed) = (Vec::new(), 0);
     for name in ["en_US-ryan-high", "en_US-kristin-medium", "en_GB-alan-medium", "en_GB-cori-high"] {
@@ -290,7 +324,7 @@ fn short_words_over_speech() {
 fn commands_over_speech() {
     let cfg = test_cfg();
     let env = test_env();
-    let stt = Arc::new(Stt::load(&models::speech_models(&cfg), &cfg.spoken().whisper, cfg.gpu, &cfg.wake_phrase).unwrap());
+    let stt = Arc::new(load_stt(&cfg));
     let stop = std::sync::atomic::AtomicBool::new(false);
     use commands::SpokenCommand as C;
     let words: &[(&str, Option<C>)] = &[
@@ -349,10 +383,11 @@ fn commands_over_speech() {
 #[test]
 #[ignore]
 fn only_my_voice_wakes_it() {
+    let _paced = pace_if_asked();
     let cfg = test_cfg();
     let env = test_env();
     let mut vad = Vad::load(env, &models::vad_path()).unwrap();
-    let stt = Arc::new(Stt::load(&models::speech_models(&cfg), &cfg.spoken().whisper, cfg.gpu, &cfg.wake_phrase).unwrap());
+    let stt = Arc::new(load_stt(&cfg));
     let voice = |name: &str| Tts::load(env, &models::piper_path(name), &models::piper_config_path(name), 1.0).unwrap();
     let (mut user, mut kristin, mut alan) = (voice("en_US-ryan-high"), voice("en_US-kristin-medium"), voice("en_GB-alan-medium"));
     let say = |tts: &mut Tts, text: &str| {
@@ -379,7 +414,7 @@ fn only_my_voice_wakes_it() {
         let mut spotted = false;
         let t = Instant::now();
         for c in audio.chunks(MIC_RATE as usize / 50) {
-            std::thread::sleep(Duration::from_millis(20));
+            tick();
             let hit = detect_wake(&mut det, c, vad, &stt, &cfg, cfg.ignore_quieter_by, Some(known.clone()));
             spotted |= det.take_news().spotted;
             if hit.is_some() {
@@ -387,7 +422,7 @@ fn only_my_voice_wakes_it() {
             }
         }
         while t.elapsed() < Duration::from_secs(20) && !det.jobs.is_empty() {
-            std::thread::sleep(Duration::from_millis(20));
+            tick();
             let hit = det.poll(&cfg.wake_phrase, "en");
             spotted |= det.take_news().spotted;
             if hit.is_some() {
@@ -425,12 +460,13 @@ fn only_my_voice_wakes_it() {
 #[test]
 #[ignore]
 fn wake_detector_end_to_end() {
+    let _paced = pace_if_asked();
     let cfg = test_cfg();
     let env = test_env();
     let mut vad = Vad::load(env, &models::vad_path()).unwrap();
     let voice = cfg.voice();
     let mut tts = Tts::load(env, &models::piper_path(&voice), &models::piper_config_path(&voice), 1.0).unwrap();
-    let stt = Arc::new(Stt::load(&models::speech_models(&cfg), &cfg.spoken().whisper, cfg.gpu, &cfg.wake_phrase).unwrap());
+    let stt = Arc::new(load_stt(&cfg));
     let say = |tts: &mut Tts, text: &str| {
         let pcm = tts.synth(text).unwrap();
         let mut rs = io::Resampler::new(tts.sample_rate(), MIC_RATE);
@@ -451,7 +487,7 @@ fn wake_detector_end_to_end() {
             }
         };
         for c in audio.chunks(MIC_RATE as usize / 50) {
-            std::thread::sleep(Duration::from_millis(20));
+            tick();
             let hit = detect_wake(&mut det, c, vad, &stt, &cfg, cfg.ignore_quieter_by, None);
             news(&mut det);
             if hit.is_some() {
@@ -461,7 +497,7 @@ fn wake_detector_end_to_end() {
         }
         // Let the last transcriptions finish.
         while t.elapsed() < Duration::from_secs(20) && !det.jobs.is_empty() {
-            std::thread::sleep(Duration::from_millis(20));
+            tick();
             let hit = det.poll(&cfg.wake_phrase, "en");
             news(&mut det);
             if hit.is_some() {
@@ -502,6 +538,27 @@ fn wake_detector_end_to_end() {
     assert!(run(&mut vad, &c).is_none());
 }
 
+/// `FSC_TEST_PACED` set (as in CI): answers from the background come as on a
+/// quick PC, exactly (the turn model 0.1 s, transcriptions 0.3 s), nothing
+/// waits in real time, and the voices leave out their random noise (`tts`): the same
+/// result every time, on any machine, however slow.
+fn paced() -> Option<later::Pace> {
+    std::env::var_os("FSC_TEST_PACED").is_some().then_some((|name: &str| if name == "fsc-turn" { 3 } else { 10 }) as later::Pace)
+}
+
+/// Paced for the rest of the test, if `paced` says so.
+fn pace_if_asked() -> Unpace {
+    later::pace(paced());
+    Unpace
+}
+
+/// A step of real time (20 ms), unless paced.
+fn tick() {
+    if paced().is_none() {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// Back to threads, however the test ends.
 struct Unpace;
 impl Drop for Unpace {
@@ -520,7 +577,7 @@ fn turn_ends_when_they_sound_done() {
     let cfg = test_cfg();
     let env = test_env();
     let mut vad = Vad::load(env, &models::vad_path()).unwrap();
-    let stt = Arc::new(Stt::load(&models::speech_models(&cfg), &cfg.spoken().whisper, cfg.gpu, &cfg.wake_phrase).unwrap());
+    let stt = Arc::new(load_stt(&cfg));
     let model: turn::Shared = Arc::new(std::sync::Mutex::new(turn::Turn::load(env).unwrap()));
     let voices = std::env::var("FSC_TEST_VOICES").unwrap_or_else(|_| "en_GB-alan-medium,en_US-ryan-high,en_US-lessac-high".into());
     let quiet = |s: f32| vec![0.0f32; (s * MIC_RATE as f32) as usize];
@@ -551,14 +608,14 @@ fn turn_ends_when_they_sound_done() {
             }
         }
         while t.elapsed() < Duration::from_secs(20) && !det.jobs.is_empty() {
-            std::thread::sleep(Duration::from_millis(20));
+            tick();
             if let Some((_, rest)) = det.poll(&cfg.wake_phrase, "en") {
                 return (rest, (finished.unwrap_or(fed) as f32 - spoken as f32) / MIC_RATE as f32);
             }
         }
         (String::new(), f32::NAN)
     };
-    let run = |vad: &mut Vad, audio: &[f32], spoken: usize, turn: Option<turn::Shared>| run_late(vad, audio, spoken, turn, None);
+    let run = |vad: &mut Vad, audio: &[f32], spoken: usize, turn: Option<turn::Shared>| run_late(vad, audio, spoken, turn, paced());
     let (mut sooner, mut was) = (Vec::new(), Vec::new());
     for voice in voices.split(',') {
         let mut tts = Tts::load(env, &models::piper_path(voice), &models::piper_config_path(voice), 1.0).unwrap();
@@ -666,7 +723,7 @@ fn the_phrase_is_heard_without_the_prompt() {
     let env = test_env();
     let voice = cfg.voice();
     let mut tts = Tts::load(env, &models::piper_path(&voice), &models::piper_config_path(&voice), 1.0).unwrap();
-    let stt = Stt::load(&models::speech_models(&cfg), &cfg.spoken().whisper, cfg.gpu, &cfg.wake_phrase).unwrap();
+    let stt = load_stt(&cfg);
     let hit = |heard: &str| wake::match_wake_after(heard, &cfg.wake_phrase, wake::Lead::Fillers, "en").is_some();
     let (mut takes, mut spotted, mut unprompted) = (0, 0, 0);
     for text in [
@@ -828,7 +885,7 @@ fn false_wake_probe() {
     let env = test_env();
     let voice = cfg.voice();
     let mut tts = Tts::load(env, &models::piper_path(&voice), &models::piper_config_path(&voice), 1.0).unwrap();
-    let stt = Stt::load(&models::speech_models(&cfg), &cfg.spoken().whisper, cfg.gpu, &cfg.wake_phrase).unwrap();
+    let stt = load_stt(&cfg);
     let say = |tts: &mut Tts, text: &str| {
         let pcm = tts.synth(text).unwrap();
         let mut rs = io::Resampler::new(tts.sample_rate(), MIC_RATE);
@@ -1019,7 +1076,7 @@ fn reply_without_pauses() {
     let voice = cfg.voice();
     let tts = Tts::load(test_env(), &models::piper_path(&voice), &models::piper_config_path(&voice), 1.0).unwrap();
     eprintln!("{:.1} times as fast as it's said", tts.speed());
-    let stt = Arc::new(Stt::load(&models::speech_models(&cfg), &cfg.spoken().whisper, cfg.gpu, &cfg.wake_phrase).unwrap());
+    let stt = Arc::new(load_stt(&cfg));
     for listening in [false, true] {
         let tts = Tts::load(test_env(), &models::piper_path(&voice), &models::piper_config_path(&voice), 1.0).unwrap();
         let player = Player::silent(tts.sample_rate());

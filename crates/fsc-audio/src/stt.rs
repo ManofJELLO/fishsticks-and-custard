@@ -111,6 +111,16 @@ const AHEAD_AFTER: usize = 16_000 * 2 / 5;
 const AHEAD_AFTER_SLOW: usize = 16_000 * 4 / 5;
 const AHEAD_QUICK_MS: u32 = 1500;
 
+/// Tests: every run takes this long (ms), whatever the clock says, so what
+/// goes by how quick whisper is (`ahead_after`) is the same on any machine.
+#[cfg(test)]
+static TOOK: AtomicU32 = AtomicU32::new(0);
+
+#[cfg(test)]
+pub(crate) fn pin_took(ms: u32) {
+    TOOK.store(ms, Ordering::Relaxed);
+}
+
 /// The language the wake phrase is said in: English for the usual one,
 /// else the language spoken (a phrase of your own is in your language).
 /// Whisper set to one language leaves out speech in another, so the phrase
@@ -615,7 +625,13 @@ impl Model {
         STOPPED.set(false);
         ran.map_err(|e| anyhow!("{e}"))?;
         if glance.is_none() {
-            self.took.store(t.elapsed().as_millis() as u32, Ordering::Relaxed);
+            let took = t.elapsed().as_millis() as u32;
+            #[cfg(test)]
+            let took = match TOOK.load(Ordering::Relaxed) {
+                0 => took,
+                pinned => pinned,
+            };
+            self.took.store(took, Ordering::Relaxed);
         }
 
         let mut text = String::new();

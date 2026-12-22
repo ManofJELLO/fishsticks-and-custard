@@ -1,0 +1,94 @@
+# The voice tests, which plain `cargo test` skips: speech made with Piper's
+# voices, heard by the real models (whisper, the VAD, the end-of-turn and
+# voice-print models). On the CPU, with the model a PC without a fast GPU
+# gets, and paced (FSC_TEST_PACED): every answer from the background comes
+# as on a quick PC, so the result is the same however slow the runner is.
+#
+# Apart from ci.yml, so releases needn't wait for it (it takes a while):
+# for changes to how FSC hears, once a week, and by hand.
+
+name: voice
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "crates/fsc-audio/**"
+      - "crates/fsc-core/src/commands.rs"
+      - "crates/fsc-core/src/turn_words.rs"
+      - "crates/fsc-core/src/model_hashes.rs"
+      - "Cargo.lock"
+      - ".github/workflows/voice.yml"
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: voice-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  voice:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      # Debian keeps Qt's own tools out of PATH; cxx-qt finds the rest from qmake.
+      QMAKE: /usr/lib/qt6/bin/qmake
+    steps:
+      - name: Build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git build-essential \
+            pkg-config clang libclang-dev cmake libssl-dev \
+            libvulkan-dev glslc libpipewire-0.3-dev libspa-0.2-dev libasound2-dev libpcaudio-dev libsonic-dev \
+            espeak-ng-data
+
+      - name: Rust (stable)
+        run: |
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/checkout@v7
+
+      # whisper.cpp compiles for the build machine's own CPU (-march=native),
+      # which crashes on older ones ("Illegal instruction"), unless
+      # SOURCE_DATE_EPOCH is set (the Arch package gets it from makepkg).
+      - name: Build for any CPU
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$PWD"
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          key: debian13-voice
+
+      - name: Voice models
+        uses: actions/cache@v6.1.0
+        with:
+          path: ${{ runner.temp }}/voice-data/fsc/models
+          key: voice-models-${{ hashFiles('crates/fsc-core/src/model_hashes.rs') }}
+          restore-keys: voice-models-
+
+      - name: Voice tests
+        shell: bash
+        env:
+          XDG_DATA_HOME: ${{ runner.temp }}/voice-data
+          PIPER_ESPEAKNG_DATA_DIRECTORY: /usr/lib/x86_64-linux-gnu
+          FSC_TEST_MODEL: small-q8_0
+          FSC_TEST_PACED: "1"
+        run: |
+          cargo test --release --locked -p fsc-audio -- --ignored fetch_voice_test_models
+          # wake_detector_end_to_end isn't here: the small model misses the
+          # phrase after a hesitation ("um... fishsticks"), which the GPU's
+          # model hears.
+          cargo test --release --locked -p fsc-audio -- --ignored --test-threads 1 --nocapture \
+            short_words_over_speech commands_over_speech the_phrase_is_heard_without_the_prompt \
+            a_short_pause_hears_the_phrase_as_well only_my_voice_wakes_it turn_ends_when_they_sound_done

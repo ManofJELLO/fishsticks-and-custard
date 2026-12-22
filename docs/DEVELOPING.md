@@ -167,6 +167,22 @@ after so many looks (one a 32 ms chunk), by the thread's name ("fsc-turn", "fsc-
 `turn_ends` does that for the end of a turn: whisper 1 s and 2 s late with the turn model
 quick, and everything 1 s late. `FSC_TRACE_TURN=1` prints what each pause was decided on.
 
+`FSC_TEST_PACED=1` paces the voice tests the same way, as on a quick PC, and takes out
+the rest of what changes from run to run: Piper's voices leave out their random noise,
+whisper counts every run as 0.32 s, and a small model on the CPU goes through the least
+of its window. The same test then hears the same words every time, on any machine. The
+`voice` workflow (`.github/workflows/voice.yml`) runs them that way on CI's CPU with
+`small-q8_0`, the model a PC without a fast GPU gets, for changes to how FSC hears and
+once a week; `fetch_voice_test_models` downloads what they need. Locally:
+
+```sh
+FSC_TEST_MODEL=small-q8_0 FSC_TEST_PACED=1 cargo test -p fsc-audio --release -- \
+  --ignored --test-threads 1 fetch_voice_test_models turn_ends only_my_voice_wakes_it
+```
+
+`wake_detector_end_to_end` is left out there: the small model misses the phrase after a
+hesitation ("um… fishsticks"), which the GPU's model hears.
+
 ## Measuring on another computer
 
 `fsc report` times hearing and speaking on the computer it runs on, says a reply of half
