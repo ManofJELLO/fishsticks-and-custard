@@ -1653,6 +1653,8 @@ impl Controller {
         }
         st.memory_saving |= save && st.memory_on;
         st.session_dirty = false;
+        // Where the old session's reply was cut off isn't the new one's.
+        st.cut_off = None;
         st.saved = None;
         st.last_activity = None;
     }
@@ -2425,11 +2427,22 @@ impl Controller {
     /// agent's turn too, if it's still going), and what they're saying is
     /// already being listened to.
     fn on_interrupted(&mut self, cut: Option<String>) {
-        self.interrupt();
+        // Something read aloud isn't the agent's reply.
+        let reading = self.st.reading.is_some();
+        if self.st.asks.is_empty() {
+            self.interrupt();
+        } else {
+            // Talking over a permission question answers it: the turn waits.
+            self.stop_speaking();
+            self.st.sentences.clear();
+            self.st.speech_pending = false;
+        }
         if !self.st.conversation {
+            // Ended meanwhile: the engine is listening for nobody.
+            self.audio.cancel();
             return;
         }
-        self.st.cut_off = cut;
+        self.st.cut_off = cut.filter(|_| !reading && self.st.asks.is_empty());
         self.st.empty_follow_ups = 0;
         self.listen_inner(true);
     }
@@ -2737,6 +2750,7 @@ impl Controller {
         let id = self.history.insert_card(reply, &format!("󰒓  {} · ALLOW?", ask.tool.to_uppercase()), card);
         self.effects.push(Effect::HistoryShown(true));
         self.st.asks.push(OpenAsk { ask: ask.clone(), card: id });
+        self.audio.set_asking(true);
         if let Some(w) = &mut self.st.wait {
             w.asks(true, Instant::now());
         }
@@ -2830,6 +2844,9 @@ impl Controller {
         let open = self.st.asks.remove(i);
         self.st.answer_tries = 0;
         let none_left = self.st.asks.is_empty();
+        if none_left {
+            self.audio.set_asking(false);
+        }
         if let Some(w) = &mut self.st.wait {
             w.asks(!none_left, Instant::now());
         }

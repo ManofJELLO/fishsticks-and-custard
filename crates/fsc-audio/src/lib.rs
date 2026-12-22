@@ -149,6 +149,8 @@ enum Cmd {
     Learn(Option<u64>),
     /// Forget the user's voice: anyone's goes again.
     ForgetVoice,
+    /// A permission question is open (or isn't any more).
+    Asking(bool),
 }
 
 #[derive(Clone)]
@@ -213,6 +215,11 @@ impl AudioHandle {
     }
     pub fn forget_voice(&self) {
         let _ = self.tx.send(Cmd::ForgetVoice);
+    }
+    /// A permission question is open, so "yes" or "no" said over our speech
+    /// answers it.
+    pub fn set_asking(&self, on: bool) {
+        let _ = self.tx.send(Cmd::Asking(on));
     }
 }
 
@@ -402,13 +409,21 @@ struct Barge {
     /// to be well above it to count. And how many chunks that's from.
     floor: f32,
     heard: usize,
+    /// After a voice that let it carry on: no new one pauses it until then,
+    /// nor (someone else, a TV) one no louder than that one (dB) until the
+    /// second time, so it doesn't stutter on every word they say.
+    hush: Option<Instant>,
+    not_above: Option<(f32, Instant)>,
 }
 
 /// A voice over our speech, being found out.
 struct Over {
     since: Instant,
-    /// What was heard, from just before it started (echo taken out).
+    /// What was heard, from just before it started (echo taken out); the
+    /// first `pre` samples of it were before its onset (and have more of our
+    /// own voice in them).
     audio: Vec<f32>,
+    pre: usize,
     /// Samples of speech since it started, and since the last of it.
     talked: usize,
     gap: usize,
@@ -416,10 +431,20 @@ struct Over {
     level: Level,
     /// The sentence that was playing.
     cut: Option<String>,
-    /// What was said and whose voice it was, being found out; and whether
-    /// it was short (over before `BARGE_GOING_ON`) when that began.
-    check: Option<(mpsc::Receiver<Overheard>, Wanted)>,
+    /// What was said and whose voice it was, being found out, since when;
+    /// and whether it was short (over before `BARGE_GOING_ON`) when that began.
+    check: Option<(mpsc::Receiver<Overheard>, Wanted, Instant)>,
     short: bool,
+}
+
+/// Why a voice over our speech let it carry on: for how long no other
+/// voice pauses it, and whether one no louder is let by for longer.
+#[derive(Clone, Copy, PartialEq)]
+enum Passed {
+    /// A nod, a short word, or it couldn't tell.
+    Brief,
+    /// Someone else, our own voice, or no words.
+    NotTheUser,
 }
 
 /// What was said over our speech, and how like the user's voice it was.
@@ -436,6 +461,14 @@ const BARGE_SHORT_WORDS: usize = 3;
 const BARGE_ENDED: usize = MIC_RATE as usize / 2;
 /// Not found out by then: carry on speaking.
 const BARGE_MAX: Duration = Duration::from_secs(4);
+/// What was said not known this long after asking (a slow computer): if they
+/// went on talking it's taken for the user, or else it carries on.
+const BARGE_CHECK_MAX: Duration = Duration::from_secs(8);
+/// After a voice that let it carry on, no other pauses it for this long; or
+/// after someone else's, one no louder (`BARGE_LOUDER` dB) for `BARGE_NOT_ABOVE`.
+const BARGE_HUSH: (Duration, Duration) = (Duration::from_secs(1), Duration::from_secs(3));
+const BARGE_NOT_ABOVE: Duration = Duration::from_secs(15);
+const BARGE_LOUDER: f32 = 3.0;
 /// The floor (`Barge::floor`) is the mean of about this many chunks (2 s).
 const FLOOR_CHUNKS: usize = 62;
 /// A voice must start this far (dB) above the floor to pause our speech.
@@ -456,14 +489,39 @@ const NOD_WORDS: &[&str] = &[
 
 /// `text` only says "go on" (a nod: "mm-hm", "yeah, right").
 fn just_a_nod(text: &str, language: &str) -> bool {
+    let answers = fsc_core::lang::find(language).map(|l| &l.answers);
+    if spaceless(language) {
+        // "对对对", "好的好的", "不错": nothing left once those are taken out.
+        let nods = answers.iter().flat_map(|a| a.consent.iter().chain(a.filler).chain(a.agree)).chain(NOD_WORDS);
+        return text.chars().any(char::is_alphanumeric) && !strip(text, nods).chars().any(char::is_alphanumeric);
+    }
     let words = words_of(&text.replace('-', ""));
-    let answers = fsc_core::lang::find(language).map(|l| (l.answers.consent, l.answers.filler));
-    let theirs = |w: &str| answers.is_some_and(|(c, f)| c.iter().chain(f).any(|x| x.eq_ignore_ascii_case(w)));
+    let theirs = |w: &str| answers.is_some_and(|a| a.consent.iter().chain(a.filler).any(|x| x.eq_ignore_ascii_case(w)));
     !words.is_empty() && words.iter().all(|w| w.chars().count() == 1 || NOD_WORDS.contains(&w.as_str()) || theirs(w))
 }
 
 /// Words said to stop it, in any language FSC knows, besides its `deny` words.
-const STOP_WORDS: &[&str] = &["stop", "wait", "hold on", "hang on", "pause", "quiet", "enough", "shut up", "cancel"];
+const STOP_WORDS: &[&str] = &[
+    "stop", "wait", "hold on", "hang on", "pause", "quiet", "enough", "shut up", "cancel", "别说了", "等等", "等一下", "停下",
+    "安静",
+];
+
+/// A language written without spaces between words.
+fn spaceless(language: &str) -> bool {
+    matches!(language, "zh" | "ja" | "th")
+}
+
+/// `text` with every one of `words` taken out (longest first), lower case.
+fn strip<'a>(text: &str, words: impl Iterator<Item = &'a &'a str>) -> String {
+    let mut words: Vec<String> = words.map(|w| w.to_lowercase()).filter(|w| !w.is_empty()).collect();
+    words.sort_by_key(|w| std::cmp::Reverse(w.chars().count()));
+    words.iter().fold(text.to_lowercase(), |t, w| t.replace(w.as_str(), " "))
+}
+
+/// How many words `text` has; without spaces, how many letters.
+fn word_count(text: &str, language: &str) -> usize {
+    if spaceless(language) { text.chars().filter(|c| c.is_alphanumeric()).count() } else { words_of(text).len() }
+}
 
 /// The words in `text`, lower case, punctuation left out.
 fn words_of(text: &str) -> Vec<String> {
@@ -476,14 +534,34 @@ fn words_of(text: &str) -> Vec<String> {
 
 /// `text` says to stop: one of the language's no-words or `STOP_WORDS`.
 fn says_stop(text: &str, language: &str) -> bool {
+    if spaceless(language) {
+        // A no-word can be part of any other ("不错", "对不对"): only the
+        // longer stop phrases count anywhere, and they alone otherwise.
+        let text = text.to_lowercase();
+        return STOP_WORDS.iter().any(|w| w.chars().count() > 1 && !w.is_ascii() && text.contains(w)) || only_stop(&text, language);
+    }
     let deny = fsc_core::lang::find(language).map_or(&[][..], |l| l.answers.deny);
     let joined = format!(" {} ", words_of(text).join(" "));
-    // Without spaces between words, any of them anywhere.
-    let spaceless = matches!(language, "zh" | "ja" | "th");
-    STOP_WORDS.iter().chain(deny).any(|w| {
-        let w = w.to_lowercase();
-        if spaceless { text.contains(&w) } else { joined.contains(&format!(" {w} ")) }
-    })
+    STOP_WORDS.iter().chain(deny).any(|w| joined.contains(&format!(" {} ", w.to_lowercase())))
+}
+
+/// All `text` says is to stop ("stop, stop, stop", "no, wait"): there's no
+/// question in it to send.
+fn only_stop(text: &str, language: &str) -> bool {
+    let answers = fsc_core::lang::find(language).map(|l| &l.answers);
+    let stops = || STOP_WORDS.iter().chain(answers.iter().flat_map(|a| a.deny.iter()));
+    let fillers = || NOD_WORDS.iter().chain(answers.iter().flat_map(|a| a.filler.iter()));
+    let stopped = strip(text, stops());
+    // Something to stop with was there, and nothing but fillers besides.
+    let left = if spaceless(language) {
+        strip(&stopped, fillers()).chars().any(char::is_alphanumeric)
+    } else {
+        let joined = format!(" {} ", words_of(text).join(" "));
+        let found = stops().any(|w| joined.contains(&format!(" {} ", w.to_lowercase())));
+        let fill: Vec<String> = fillers().map(|w| w.to_lowercase()).collect();
+        !found || words_of(&stopped).iter().any(|w| !fill.contains(w))
+    };
+    !left && stopped.trim() != text.trim().to_lowercase()
 }
 
 /// Most of `heard` is words from `spoken`: our own voice coming back.
@@ -1078,6 +1156,12 @@ struct Engine<F> {
     paused: Option<Instant>,
     /// Talking over our speech in a conversation.
     barge: Barge,
+    /// A permission question is open: a short "yes" or "no" over our speech
+    /// is the answer, not a nod or a stop.
+    asking: bool,
+    /// When our speech was paused (by the wake phrase or a voice over it),
+    /// to know how far behind its sentences' times now are.
+    paused_from: Option<Instant>,
     /// Takes our speech out of what the mic hears, and when it last did.
     echo: Option<(Echo, Instant)>,
     analyzer: Analyzer,
@@ -1144,6 +1228,8 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             spotted: false,
             paused: None,
             barge: Barge::default(),
+            asking: false,
+            paused_from: None,
             echo: None,
             analyzer: Analyzer::default(),
             last_spectrum: Instant::now(),
@@ -1345,6 +1431,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                     self.end_learning(Err("stopped".into()));
                 }
             }
+            Cmd::Asking(on) => self.asking = on,
             Cmd::ForgetVoice => {
                 if let Some(path) = speaker::print_path() {
                     match std::fs::remove_file(&path) {
@@ -1904,6 +1991,11 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         if !self.spotted && self.barge.over.is_none() && self.paused.is_some_and(|t| t.elapsed() > PAUSED_MAX) {
             self.resume();
         }
+        // A voice over our speech was being found out, and the mic it was on
+        // is gone (it failed, or it's listening now).
+        if self.barge.over.is_some() && self.held.is_none() {
+            self.barge_resume(Passed::Brief);
+        }
         if !self.wake_active() {
             self.watching = None;
             return;
@@ -2000,6 +2092,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             if ours && let Some(s) = &self.speaking {
                 s.player.pause(true);
                 self.paused = Some(Instant::now());
+                self.paused_from.get_or_insert_with(Instant::now);
             }
             (self.emit)(AudioEvent::WakeSpotted);
         }
@@ -2030,12 +2123,18 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         hit
     }
 
-    /// Our speech carries on from where it was paused.
+    /// Our speech carries on from where it was paused, its sentences that
+    /// were still to come now that much later.
     fn resume(&mut self) {
+        let from = self.paused_from.take();
         if self.paused.take().is_some()
-            && let Some(s) = &self.speaking
+            && let Some(s) = self.speaking.as_mut()
         {
             s.player.pause(false);
+            if let Some(from) = from {
+                let late = from.elapsed();
+                s.said.iter_mut().filter(|(t, _)| *t > from).for_each(|(t, _)| *t += late);
+            }
         }
     }
 
@@ -2189,9 +2288,16 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                     if b.heard < FLOOR_CHUNKS / 4 || above < BARGE_ABOVE_FLOOR {
                         continue;
                     }
+                    let now = Instant::now();
+                    // Just let one by, or this one is no louder than someone
+                    // else who was.
+                    if b.hush.is_some_and(|t| now < t) || b.not_above.is_some_and(|(db, t)| now < t && loud < db + BARGE_LOUDER) {
+                        continue;
+                    }
                     // Much quieter than the user: someone else (a TV), or
                     // what's left of our own voice.
-                    if let Some(quieter) = self.user.above_db(loud)
+                    if self.cfg.ignore_quieter_by > 0.0
+                        && let Some(quieter) = self.user.above_db(loud)
                         && quieter > self.cfg.ignore_quieter_by
                     {
                         continue;
@@ -2199,13 +2305,14 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                     let mut level = Level::default();
                     level.add_all(&start);
                     let Some(s) = self.speaking.as_ref() else { continue };
-                    let now = Instant::now();
                     let cut = s.playing_at(now).map(str::to_string);
                     s.player.pause(true);
                     self.paused = Some(now);
+                    self.paused_from.get_or_insert(now);
                     let b = &mut self.barge;
                     b.over = Some(Over {
                         since: now,
+                        pre: b.pre.len().saturating_sub(CHUNK * ONSET_CHUNKS as usize),
                         audio: b.pre.drain(..).collect(),
                         talked: CHUNK * ONSET_CHUNKS as usize,
                         gap: 0,
@@ -2218,33 +2325,47 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             }
         }
         let Some(o) = self.barge.over.as_mut() else { return false };
-        if o.since.elapsed() > BARGE_MAX {
-            eprintln!("fsc: talked over the reply, but couldn't tell in time what it was; carrying on");
-            return self.barge_resume();
+        match &o.check {
+            None if o.since.elapsed() > BARGE_MAX => {
+                eprintln!("fsc: talked over the reply, but couldn't tell in time what it was; carrying on");
+                return self.barge_resume(Passed::Brief);
+            }
+            // Slow to hear: someone who went on talking is taken at their word.
+            Some((_, _, asked)) if asked.elapsed() > BARGE_CHECK_MAX => {
+                let secs = o.talked as f32 / MIC_RATE as f32;
+                if o.short {
+                    eprintln!("fsc: talked over the reply ({secs:.1}s), but couldn't tell in time what it was; carrying on");
+                    return self.barge_resume(Passed::Brief);
+                }
+                eprintln!("fsc: the user talked over the reply ({secs:.1}s of speech; not heard in time): stopped it to listen");
+                return self.barge_in(true);
+            }
+            _ => {}
         }
         if o.check.is_none() && (o.talked >= BARGE_GOING_ON || o.gap >= BARGE_ENDED) {
-            let Some(stt) = self.stt.clone() else { return self.barge_resume() };
+            let Some(stt) = self.stt.clone() else { return self.barge_resume(Passed::Brief) };
             o.short = o.talked < BARGE_GOING_ON;
             let (tx, rx) = mpsc::channel();
             let wanted = Wanted::default();
             let stop = wanted.stop();
-            let audio = o.audio.clone();
+            let (audio, pre) = (o.audio.clone(), o.pre);
             let known = self.known.clone().filter(|_| self.cfg.only_my_voice != OnlyMyVoice::Off);
             let run = move || {
                 let text = stt.hear(Listen::Said, &audio, &stop).unwrap_or_default();
-                let voice = known.and_then(|k| k.like(&audio));
+                // Whose voice: from its onset, without what was before.
+                let voice = known.and_then(|k| k.like(&audio[pre.min(audio.len())..]));
                 let _ = tx.send((text, voice));
             };
             if std::thread::Builder::new().name("fsc-barge".into()).spawn(run).is_err() {
-                return self.barge_resume();
+                return self.barge_resume(Passed::Brief);
             }
-            o.check = Some((rx, wanted));
+            o.check = Some((rx, wanted, Instant::now()));
         }
-        let Some((rx, _)) = o.check.as_ref() else { return false };
+        let Some((rx, _, _)) = o.check.as_ref() else { return false };
         let (text, voice) = match rx.try_recv() {
             Ok(r) => r,
             Err(mpsc::TryRecvError::Empty) => return false,
-            Err(mpsc::TryRecvError::Disconnected) => return self.barge_resume(),
+            Err(mpsc::TryRecvError::Disconnected) => return self.barge_resume(Passed::Brief),
         };
         let secs = o.talked as f32 / MIC_RATE as f32;
         let spoken: Vec<&str> = match self.speaking.as_ref() {
@@ -2253,37 +2374,50 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             None => Vec::new(),
         };
         let language = self.stt.as_ref().map(|s| s.language()).unwrap_or_default();
+        let not_them = |why: String| Err((why, Passed::NotTheUser));
+        let brief = |why: String| Err((why, Passed::Brief));
+        let stop = says_stop(&text, &language);
         let verdict = if voice.is_some_and(|v| v < speaker::SAME) {
-            Err(format!("a voice that isn't the user's ({:.2} like theirs)", voice.unwrap_or_default()))
+            not_them(format!("a voice that isn't the user's ({:.2} like theirs)", voice.unwrap_or_default()))
         } else if words_of(&text).is_empty() && !text.chars().any(char::is_alphanumeric) {
-            Err("no words in it".to_string())
+            not_them("no words in it".to_string())
         } else if sounds_like_ours(&text, &spoken) {
-            Err("our own voice coming back".to_string())
-        } else if !says_stop(&text, &language) && just_a_nod(&text, &language) && o.talked < 2 * BARGE_GOING_ON {
-            Err(format!("a nod, {:?}", first_words(&text, 4)))
-        } else if o.short && !says_stop(&text, &language) && words_of(&text).len() < BARGE_SHORT_WORDS {
+            not_them("our own voice coming back".to_string())
+        } else if self.asking {
+            Ok(()) // a "yes" or "no" to the question being asked
+        } else if !stop && just_a_nod(&text, &language) && o.talked < 2 * BARGE_GOING_ON {
+            brief(format!("a nod, {:?}", first_words(&text, 4)))
+        } else if o.short && !stop && word_count(&text, &language) < BARGE_SHORT_WORDS {
             // A nod: what it was is in the log, as for a dropped wake phrase.
-            Err(format!("a short {:?}", first_words(&text, 4)))
+            brief(format!("a short {:?}", first_words(&text, 4)))
         } else {
             Ok(())
         };
-        // Just "stop": that isn't the question, so it's left out of it.
-        let keep = !(o.short && says_stop(&text, &language) && words_of(&text).len() < BARGE_SHORT_WORDS);
+        // Just "stop": that isn't a question, so it's left out (but it is
+        // the answer to one).
+        let keep = self.asking || !only_stop(&text, &language);
         match verdict {
             Ok(()) => {
                 eprintln!("fsc: the user talked over the reply ({secs:.1}s of speech): stopped it to listen");
                 self.barge_in(keep)
             }
-            Err(why) => {
+            Err((why, passed)) => {
                 eprintln!("fsc: talked over the reply ({secs:.1}s), but it was {why}: carrying on");
-                self.barge_resume()
+                if passed == Passed::NotTheUser {
+                    let db = self.barge.over.as_ref().and_then(|o| o.level.db());
+                    self.barge.not_above = db.map(|db| (db, Instant::now() + BARGE_NOT_ABOVE));
+                }
+                self.barge_resume(passed)
             }
         }
     }
 
-    /// It wasn't the user interrupting: our speech carries on.
-    fn barge_resume(&mut self) -> bool {
+    /// It wasn't the user interrupting: our speech carries on, and for a
+    /// moment no other voice pauses it.
+    fn barge_resume(&mut self, passed: Passed) -> bool {
         self.barge.over = None;
+        let hush = if passed == Passed::Brief { BARGE_HUSH.0 } else { BARGE_HUSH.1 };
+        self.barge.hush = Some(Instant::now() + hush);
         self.resume();
         false
     }
@@ -2446,6 +2580,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             (s.making, s.asked, s.dry_since, s.dry) = (false, None, None, Default::default());
             s.player.clear();
             self.paused = None;
+            self.paused_from = None;
             self.barge.over = None;
             s.echo = Default::default();
             // Cut off before it got to the wake phrase.
@@ -2794,6 +2929,22 @@ mod tests {
         assert!(sounds_like_ours("the plumber comes between two", &spoken));
         assert!(!sounds_like_ours("what about the plumber on Friday?", &spoken));
         assert!(!sounds_like_ours("plumber", &spoken));
+        // There's a question in it, or only "stop".
+        assert!(only_stop("Stop, stop, stop!", "en"));
+        assert!(only_stop("No, wait.", "en"));
+        assert!(only_stop("Oh, stop it.", "en"));
+        assert!(!only_stop("Wait, what about Friday?", "en"));
+        assert!(!only_stop("Okay.", "en"));
+        // Chinese: no spaces, and 不 is in many words that aren't "no".
+        assert!(says_stop("停！", "zh"));
+        assert!(says_stop("别说了", "zh"));
+        assert!(!says_stop("不错", "zh"));
+        assert!(!says_stop("对不对？", "zh"));
+        assert!(only_stop("停停停", "zh"));
+        assert!(just_a_nod("对对对", "zh"));
+        assert!(just_a_nod("不错。", "zh"));
+        assert!(!just_a_nod("明天呢？", "zh"));
+        assert!(word_count("明天呢？", "zh") >= BARGE_SHORT_WORDS);
     }
 
     /// Short words said over a reply: a "stop" must stop it, a nod mustn't.
