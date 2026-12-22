@@ -106,6 +106,11 @@ impl History {
         self.blocks.iter().find(|b| b.id == id)
     }
 
+    /// The latest reply with something in it.
+    pub fn last_reply(&self) -> Option<u64> {
+        self.blocks.iter().rev().find(|b| b.kind == Kind::Reply && !b.text.trim().is_empty()).map(|b| b.id)
+    }
+
     fn insert_at(&mut self, i: usize, b: Block) -> u64 {
         let id = b.id;
         self.blocks.insert(i, b.clone());

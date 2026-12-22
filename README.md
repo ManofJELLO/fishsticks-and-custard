@@ -341,8 +341,28 @@ the moment you start; if you go on talking, it stops the reply and takes what yo
 your next question, and the agent is told where it was cut off. A nod (*"mm-hm"*,
 *"yeah"*) lets it carry on from where it paused, and so do a cough, its own voice coming
 back from your speakers, and (once it has [learned your voice](#recognising-your-voice))
-anyone else. A short *"stop"* or *"wait"* stops it without asking anything. To turn this
-off, set `interrupt = false` under `[voice]`.
+anyone else. A short *"stop"* stops it without asking anything. To turn this off, set
+`interrupt = false` under `[voice]`.
+
+**Spoken commands:** a few short things are done by the assistant itself, straight away,
+and never sent to the agent. Say them over a reply, as a follow-up in a conversation, or
+after the wake phrase (*"Fishsticks and custard, louder"*):
+
+| Say | It |
+|---|---|
+| *"stop"* | stops the reply (with nothing to stop, it ends the conversation) |
+| *"wait"*, *"hold on"* | holds the reply where it is; *"go on"* carries on |
+| *"say that again"* | reads the last reply again |
+| *"louder"*, *"quieter"* | changes how loud its voice is (saved as `volume`) |
+| *"faster"*, *"slower"* | changes how fast it talks (saved as `speech_rate`) |
+| *"new conversation"* | starts a new conversation |
+| *"goodbye"*, *"hang up"* | ends the conversation |
+| *"mute"* | mutes the wake word |
+
+Only the whole of what you say counts: *"how do I stop a timer?"* goes to the agent.
+Each works in every language FSC speaks (*"lauter"*, *"plus fort"*, *"大声点"*), and in
+English whatever the language. A single word is sometimes misheard: if so, say it again,
+or press **Esc**. To turn these off, set `commands = false` under `[voice]`.
 
 Outside a conversation, say the wake phrase while it's thinking or talking (*"Fishsticks
 and custard, actually…"*), or press the talk key. It stops talking as soon as it hears the
@@ -786,6 +806,8 @@ Some settings you might want to change:
 | `[voice] end_silence_ms` | How long a pause ends what you're saying. Raise it if it cuts you off mid-thought. |
 | `[voice] conversation` | Set it to `false` to stop listening again after each spoken reply. |
 | `[voice] cancel_echo` | Takes its own voice out of what the mic hears, so you can talk over a reply on speakers. On by default. |
+| `[voice] commands` | Short spoken commands ("stop", "wait", "louder", "say that again", "new conversation"; see [Getting started](#getting-started)) are done by the assistant, not sent to the agent. On by default. |
+| `[voice] volume` | How loud its voice is: `1` as the voice comes. *"Louder"* and *"quieter"* change it. |
 | `[voice] interrupt` | In a conversation, talking over a spoken reply stops it and takes what you say as the next question (a nod lets it go on). On by default. |
 | `[voice] ignore_quieter_by` | In a conversation, how much quieter than you (in decibels, `9` by default) a voice must be to be ignored. Lower it if a TV still gets through, raise it if you're ignored, `0` turns it off. |
 | `[voice] only_my_voice` | Once it has learned your voice (see [Recognising your voice](#recognising-your-voice)): `"all"` (default) means only your voice wakes it and goes on with a conversation, `"follow-ups"` lets anyone wake it, and `"off"` lets anyone do both. |

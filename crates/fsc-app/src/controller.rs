@@ -12,6 +12,7 @@ use tokio::sync::mpsc;
 
 use fsc_audio::{AudioEvent, AudioHandle};
 use fsc_core::Phase;
+use fsc_core::commands::{self, SpokenCommand};
 use fsc_core::agent::{AgentEvent, AgentHandle, Choices, Setting, pretty_model, pretty_tool};
 use fsc_core::config::{self as config, Anchor, AgentKind, Config, OnlyMyVoice, PaletteSource, SpeakMode, Style, Surface};
 use fsc_core::ipc::{Command, Reply};
@@ -148,6 +149,25 @@ struct Learning {
     item: u64,
     /// The speaker model is downloading first.
     fetching: bool,
+}
+
+/// "Louder" and "quieter": how much each changes the voice's volume (about
+/// 3 dB), and how far it goes.
+const VOLUME_STEP: f32 = 1.4;
+const VOLUME_RANGE: (f32, f32) = (0.25, 2.5);
+/// "Faster" and "slower", likewise for how fast it talks.
+const SPEED_STEP: f32 = 1.15;
+const SPEED_RANGE: (f32, f32) = (0.5, 2.0);
+
+/// `v` for the config file: 0.87, not 0.8700000047683716.
+fn two_places(v: f32) -> f64 {
+    format!("{v:.2}").parse().unwrap_or(1.0)
+}
+
+/// `v` a step up or down, within `range`, to two places.
+fn step(v: f32, up: bool, by: f32, range: (f32, f32)) -> f32 {
+    let v = if up { v * by } else { v / by };
+    ((v * 100.0).round() / 100.0).clamp(range.0, range.1)
 }
 
 /// What the popup asks the user to read while it learns their voice.
@@ -999,6 +1019,10 @@ impl Controller {
                     self.spoken_answer(&id, &text);
                     return;
                 }
+                if let Some(c) = self.command_in(&text) {
+                    self.spoken_command(c, false);
+                    return;
+                }
                 if text.trim().is_empty() {
                     self.st.empty_follow_ups += 1;
                     let gave_up = self.st.conversation && self.st.empty_follow_ups >= MAX_EMPTY_FOLLOW_UPS;
@@ -1057,6 +1081,7 @@ impl Controller {
             AudioEvent::WakeDropped => self.on_wake_dropped(),
             AudioEvent::Wake { command } => self.on_wake(command),
             AudioEvent::Interrupted { cut } => self.on_interrupted(cut),
+            AudioEvent::Command(c) => self.spoken_command(c, true),
             AudioEvent::MicMissing(name) => {
                 let was = std::mem::replace(&mut self.st.mic_missing, name.is_some());
                 match name {
@@ -2418,9 +2443,97 @@ impl Controller {
         match command {
             // Busy? Saying the name is talking over the reply: stop it and
             // send this once it has stopped.
-            Some(c) => self.ask_or_queue(c, true),
+            Some(c) => match self.command_in(&c) {
+                Some(cmd) => self.spoken_command(cmd, false),
+                None => self.ask_or_queue(c, true),
+            },
             None => self.listen_inner(false),
         }
+    }
+
+    /// The short command `text` is, if it's one and they're on.
+    fn command_in(&self, text: &str) -> Option<SpokenCommand> {
+        self.cfg.voice.commands.then(|| commands::heard(text, self.st.spoken.language().code)).flatten()
+    }
+
+    /// A short command said to the assistant itself, not the agent. `over`:
+    /// said over its speech, which the engine has held, resumed or left
+    /// paused as the command needs.
+    fn spoken_command(&mut self, c: SpokenCommand, over: bool) {
+        eprintln!("fsc: spoken command: {c:?}");
+        self.st.empty_follow_ups = 0;
+        let speaking = self.st.speaking || self.st.speech_pending;
+        match c {
+            // Nothing to stop: it's to stop listening.
+            SpokenCommand::Stop if !speaking && !self.st.claude.busy() => return self.hang_up(),
+            SpokenCommand::Stop => {
+                self.interrupt();
+                self.flash_meta("STOPPED");
+            }
+            SpokenCommand::Pause if speaking => {
+                if !over {
+                    self.audio.hold_speech(true);
+                }
+                self.flash_meta_for("WAITING · SAY GO ON", Duration::from_secs(10));
+            }
+            SpokenCommand::Pause => self.flash_meta("NOTHING TO PAUSE"),
+            SpokenCommand::Resume => {
+                self.audio.hold_speech(false);
+                if speaking {
+                    self.flash_meta("GOING ON");
+                }
+            }
+            SpokenCommand::Repeat => match self.history.last_reply() {
+                Some(id) => {
+                    if self.st.reading == Some(id) {
+                        self.stop_speaking(); // else reading it again stops it
+                    }
+                    return self.read_aloud(id);
+                }
+                None => self.flash_meta("NOTHING TO REPEAT"),
+            },
+            SpokenCommand::Louder | SpokenCommand::Quieter => {
+                let up = c == SpokenCommand::Louder;
+                let v = step(self.cfg.voice.volume, up, VOLUME_STEP, VOLUME_RANGE);
+                self.cfg.voice.volume = v;
+                self.audio.set_volume(v);
+                if let Err(e) = Config::save_value("voice", "volume", two_places(v)) {
+                    eprintln!("fsc: volume {v} until fscd restarts (not saved: {e:#})");
+                }
+                let at_end = v == if up { VOLUME_RANGE.1 } else { VOLUME_RANGE.0 };
+                let word = match (up, at_end) {
+                    (true, true) => "AS LOUD AS IT GOES",
+                    (false, true) => "AS QUIET AS IT GOES",
+                    (true, false) => "LOUDER",
+                    (false, false) => "QUIETER",
+                };
+                self.flash_meta(&format!("VOICE {word} · {:.0}%", v * 100.0));
+                if !speaking {
+                    self.speak(self.st.spoken.language().phrases.sample.to_string());
+                }
+            }
+            SpokenCommand::Faster | SpokenCommand::Slower => {
+                let up = c == SpokenCommand::Faster;
+                let v = step(self.cfg.voice.speech_rate, up, SPEED_STEP, SPEED_RANGE);
+                self.cfg.voice.speech_rate = v;
+                self.audio.set_speed(v);
+                if let Err(e) = Config::save_value("voice", "speech_rate", two_places(v)) {
+                    eprintln!("fsc: speech rate {v} until fscd restarts (not saved: {e:#})");
+                }
+                self.flash_meta(&format!("TALKING {} · {:.0}%", if up { "FASTER" } else { "SLOWER" }, v * 100.0));
+                if !speaking {
+                    self.speak(self.st.spoken.language().phrases.sample.to_string());
+                }
+            }
+            SpokenCommand::NewConversation => self.new_conversation(),
+            SpokenCommand::HangUp => return self.hang_up(),
+            SpokenCommand::Mute => {
+                let _ = self.command(Command::Mute { on: Some(true) });
+                return self.hang_up();
+            }
+        }
+        self.refresh();
+        self.maybe_follow_up();
     }
 
     /// In a conversation, the user talked over the reply: it's stopped (the

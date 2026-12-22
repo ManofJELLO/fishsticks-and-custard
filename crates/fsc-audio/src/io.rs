@@ -484,6 +484,8 @@ struct PlayState {
     given: VecDeque<f32>,
     /// Plays silence, and keeps what's queued.
     paused: bool,
+    /// How much louder (or quieter) than made it's played; `None` is 1.
+    gain: Option<f32>,
 }
 
 /// Silences in the middle of speech because the device ran out before it
@@ -516,7 +518,11 @@ impl Holes {
 impl PlayState {
     /// The next sample of the speech.
     fn next(&mut self) -> Option<f32> {
-        if self.paused { None } else { self.queue.pop_front() }
+        if self.paused {
+            return None;
+        }
+        let v = self.queue.pop_front()?;
+        Some(self.gain.map_or(v, |g| (v * g).clamp(-1.0, 1.0)))
     }
 
     /// It goes to the device.
@@ -640,6 +646,11 @@ impl Player {
         s.audible_until = None;
         s.holes.lasts_until = None;
         s.paused = false;
+    }
+
+    /// Play louder (> 1) or quieter, from now on, what's queued too.
+    pub fn set_gain(&self, gain: f32) {
+        self.st.lock().unwrap().gain = (gain != 1.0).then_some(gain);
     }
 
     /// Stop where it is, or carry on from there.

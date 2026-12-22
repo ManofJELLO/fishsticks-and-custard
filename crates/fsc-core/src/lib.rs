@@ -1,6 +1,7 @@
 //! Shared pieces used by the `fscd` daemon/UI and the `fsc` control CLI.
 
 pub mod agent;
+pub mod commands;
 pub mod config;
 pub mod conversations;
 pub mod ipc;

@@ -163,6 +163,23 @@ floor, the user's 13 to 18 dB, in a room where the speaker is as loud as the use
 one 6 dB louder. `short_words_over_speech` (ignored; needs Piper voices) checks that no
 nod is read as a stop. Set `FSC_TRACE_BARGE=1` to log each onset's level above the floor.
 
+## Spoken commands
+
+`fsc_core::commands` holds a fixed list of phrases per language (and English's, heard in
+every language). `heard` matches only the whole utterance, after taking fillers and
+polite words off either end, so a question that mentions "stop" isn't one. The engine
+checks what's said over a reply (`step_barge`, before the nod rules) and emits
+`AudioEvent::Command`; the controller checks follow-up transcripts and what follows the
+wake phrase. "Wait" holds the reply (`Engine::held_since`, not resumed by the wake
+phrase's 2 s timeout) until "go on" or `HELD_MAX`.
+
+What's said over a reply is heard with `Listen::Over`, a prompt listing the commands and
+nods (English only; other languages' prompts get read into short answers). In
+`commands_over_speech` (ignored; four Piper voices, 68 cases) it heard 66 right against 62
+with the usual prompt, and turned no nod or noise into a command, though noise comes out
+as "Yeah." with it: so it isn't used while a permission question is open.
+`phrases_are_unambiguous` checks every language has phrases and none means two things.
+
 ## Releasing
 
 First run `packaging/release/check.py`. It checks whether anything the app depends on has

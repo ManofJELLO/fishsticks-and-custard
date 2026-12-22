@@ -14,7 +14,7 @@ use ort::value::Tensor;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Instant;
 
@@ -354,6 +354,8 @@ pub struct Voice {
     made: mpsc::Receiver<(u64, Made)>,
     /// Goes up at each `stop`: what was being made before it is dropped.
     turn: Arc<AtomicU64>,
+    /// How fast it talks (`f32` bits), from the next text on.
+    speed: Arc<AtomicU32>,
 }
 
 struct Job {
@@ -373,20 +375,27 @@ impl Voice {
         let (jobs, todo) = mpsc::channel::<Job>();
         let (tx, made) = mpsc::channel();
         let turn = Arc::new(AtomicU64::new(0));
-        let (rate, now) = (tts.sample_rate(), turn.clone());
+        let speed = Arc::new(AtomicU32::new(tts.rate.to_bits()));
+        let (rate, now, pace) = (tts.sample_rate(), turn.clone(), speed.clone());
         std::thread::Builder::new().name("fsc-voice".into()).spawn(move || {
             for job in todo {
                 let wanted = || now.load(Ordering::Relaxed) == job.turn;
                 if !wanted() {
                     continue;
                 }
+                tts.rate = f32::from_bits(pace.load(Ordering::Relaxed)).clamp(0.5, 2.0);
                 let end = tts.synth_parts(&job.text, job.buffered, |pcm| tx.send((job.turn, Made::Part(pcm))).is_ok() && wanted());
                 if tx.send((job.turn, Made::End(end))).is_err() {
                     return;
                 }
             }
         })?;
-        Ok(Self { rate, jobs, made, turn })
+        Ok(Self { rate, jobs, made, turn, speed })
+    }
+
+    /// Talk faster (> 1) or slower, from the next text on.
+    pub fn set_speed(&self, speed: f32) {
+        self.speed.store(speed.to_bits(), Ordering::Relaxed);
     }
 
     pub fn sample_rate(&self) -> u32 {

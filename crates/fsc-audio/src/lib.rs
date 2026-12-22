@@ -34,6 +34,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
+use fsc_core::commands::{self, SpokenCommand};
 use fsc_core::config::{OnlyMyVoice, VoiceConfig};
 use fsc_core::models;
 
@@ -118,6 +119,12 @@ pub enum AudioEvent {
     /// and what they're saying is already being listened to as the next
     /// question (`MicLive` follows). `cut`: the sentence it was cut off in.
     Interrupted { cut: Option<String> },
+    /// In a conversation, a short command was said over our speech
+    /// ("louder", "wait", "say that again"). Our speech carries on after
+    /// one that changes how it sounds, is held after "wait" (until "go on",
+    /// which comes too), and is left paused for the UI after the others.
+    /// "Stop" comes as `Interrupted`.
+    Command(SpokenCommand),
     Error(String),
 }
 
@@ -151,6 +158,11 @@ enum Cmd {
     ForgetVoice,
     /// A permission question is open (or isn't any more).
     Asking(bool),
+    /// Hold our speech where it is until told to carry on ("wait").
+    Hold(bool),
+    /// How loud our voice is, and how fast it talks.
+    Volume(f32),
+    Speed(f32),
 }
 
 #[derive(Clone)]
@@ -220,6 +232,18 @@ impl AudioHandle {
     /// answers it.
     pub fn set_asking(&self, on: bool) {
         let _ = self.tx.send(Cmd::Asking(on));
+    }
+    /// Hold what's being said where it is ("wait"), or carry on ("go on").
+    pub fn hold_speech(&self, on: bool) {
+        let _ = self.tx.send(Cmd::Hold(on));
+    }
+    /// How loud the voice is (1 as it comes), from now on.
+    pub fn set_volume(&self, volume: f32) {
+        let _ = self.tx.send(Cmd::Volume(volume));
+    }
+    /// How fast it talks (1 as the voice comes), from the next sentence on.
+    pub fn set_speed(&self, speed: f32) {
+        let _ = self.tx.send(Cmd::Speed(speed));
     }
 }
 
@@ -1062,6 +1086,8 @@ const HOLD_MAX_WAIT: Duration = Duration::from_secs(120);
 const OWN_VOICE_WINDOW: Duration = Duration::from_secs(30);
 /// Paused for the wake phrase, our speech waits this long for the UI to stop it.
 const PAUSED_MAX: Duration = Duration::from_secs(2);
+/// Held for the user ("wait"), it's given up after this long.
+const HELD_MAX: Duration = Duration::from_secs(300);
 /// The mic was in other hands this long: the echo canceller starts over
 /// matching what's played with what's heard.
 const ECHO_AWAY: Duration = Duration::from_millis(500);
@@ -1162,6 +1188,9 @@ struct Engine<F> {
     /// When our speech was paused (by the wake phrase or a voice over it),
     /// to know how far behind its sentences' times now are.
     paused_from: Option<Instant>,
+    /// Since when our speech has been held for the user ("wait"): it isn't
+    /// resumed until they say to (or `HELD_MAX`).
+    held_since: Option<Instant>,
     /// Takes our speech out of what the mic hears, and when it last did.
     echo: Option<(Echo, Instant)>,
     analyzer: Analyzer,
@@ -1230,6 +1259,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             barge: Barge::default(),
             asking: false,
             paused_from: None,
+            held_since: None,
             echo: None,
             analyzer: Analyzer::default(),
             last_spectrum: Instant::now(),
@@ -1432,6 +1462,24 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 }
             }
             Cmd::Asking(on) => self.asking = on,
+            Cmd::Hold(true) => self.hold(),
+            Cmd::Hold(false) => {
+                if self.held_since.take().is_some() {
+                    self.resume();
+                }
+            }
+            Cmd::Volume(v) => {
+                self.cfg.volume = v;
+                if let Some(s) = &self.speaking {
+                    s.player.set_gain(v);
+                }
+            }
+            Cmd::Speed(v) => {
+                self.cfg.speech_rate = v;
+                if let Some(t) = &self.tts {
+                    t.set_speed(v);
+                }
+            }
             Cmd::ForgetVoice => {
                 if let Some(path) = speaker::print_path() {
                     match std::fs::remove_file(&path) {
@@ -1991,6 +2039,10 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         if !self.spotted && self.barge.over.is_none() && self.paused.is_some_and(|t| t.elapsed() > PAUSED_MAX) {
             self.resume();
         }
+        if self.held_since.is_some_and(|t| t.elapsed() > HELD_MAX) {
+            eprintln!("fsc: held the reply for {} minutes; giving it up", HELD_MAX.as_secs() / 60);
+            self.stop_speaking();
+        }
         // A voice over our speech was being found out, and the mic it was on
         // is gone (it failed, or it's listening now).
         if self.barge.over.is_some() && self.held.is_none() {
@@ -2126,6 +2178,9 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     /// Our speech carries on from where it was paused, its sentences that
     /// were still to come now that much later.
     fn resume(&mut self) {
+        if self.held_since.is_some() {
+            return; // until the user says to
+        }
         let from = self.paused_from.take();
         if self.paused.take().is_some()
             && let Some(s) = self.speaking.as_mut()
@@ -2234,7 +2289,10 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     /// conversation, while a reply plays (and not while the wake phrase is
     /// being made sure of, which has paused it), or while that's being done.
     fn barge_wanted(&self) -> bool {
-        let playing = self.speaking.as_ref().is_some_and(|s| s.active) && self.paused.is_none() && !self.spotted;
+        // Held for the user, it listens for them to say to go on.
+        let playing = self.speaking.as_ref().is_some_and(|s| s.active)
+            && (self.paused.is_none() || self.held_since.is_some())
+            && !self.spotted;
         self.conversation && self.cfg.interrupt && (playing || self.barge.over.is_some())
     }
 
@@ -2350,8 +2408,11 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             let stop = wanted.stop();
             let (audio, pre) = (o.audio.clone(), o.pre);
             let known = self.known.clone().filter(|_| self.cfg.only_my_voice != OnlyMyVoice::Off);
+            // Leaning it toward commands and nods hears a lone word better,
+            // but makes noise a "yeah": not while that would answer a question.
+            let how = if self.asking { Listen::Said } else { Listen::Over };
             let run = move || {
-                let text = stt.hear(Listen::Said, &audio, &stop).unwrap_or_default();
+                let text = stt.hear(how, &audio, &stop).unwrap_or_default();
                 // Whose voice: from its onset, without what was before.
                 let voice = known.and_then(|k| k.like(&audio[pre.min(audio.len())..]));
                 let _ = tx.send((text, voice));
@@ -2385,6 +2446,9 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             not_them("our own voice coming back".to_string())
         } else if self.asking {
             Ok(()) // a "yes" or "no" to the question being asked
+        } else if let Some(c) = commands::heard(&text, &language).filter(|c| self.cfg.commands && *c != SpokenCommand::Stop) {
+            eprintln!("fsc: heard {c:?} over the reply");
+            return self.barge_command(c);
         } else if !stop && just_a_nod(&text, &language) && o.talked < 2 * BARGE_GOING_ON {
             brief(format!("a nod, {:?}", first_words(&text, 4)))
         } else if o.short && !stop && word_count(&text, &language) < BARGE_SHORT_WORDS {
@@ -2410,6 +2474,47 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 self.barge_resume(passed)
             }
         }
+    }
+
+    /// A command said over our speech.
+    fn barge_command(&mut self, c: SpokenCommand) -> bool {
+        match c {
+            // Carry on, sounding different (the UI says how).
+            SpokenCommand::Louder | SpokenCommand::Quieter | SpokenCommand::Faster | SpokenCommand::Slower => {
+                (self.emit)(AudioEvent::Command(c));
+                self.barge_resume(Passed::Brief)
+            }
+            SpokenCommand::Pause => {
+                self.barge.over = None;
+                self.hold();
+                (self.emit)(AudioEvent::Command(c));
+                false
+            }
+            // "Go on" with nothing held is a nod.
+            SpokenCommand::Resume => {
+                if self.held_since.take().is_some() {
+                    (self.emit)(AudioEvent::Command(c));
+                }
+                self.barge_resume(Passed::Brief)
+            }
+            // Left paused: the UI stops it (or, if not, it carries on).
+            _ => {
+                self.barge.over = None;
+                self.held_since = None;
+                (self.emit)(AudioEvent::Command(c));
+                false
+            }
+        }
+    }
+
+    /// Hold our speech where it is for the user ("wait").
+    fn hold(&mut self) {
+        let Some(s) = self.speaking.as_ref().filter(|s| s.active) else { return };
+        let now = Instant::now();
+        s.player.pause(true);
+        self.paused.get_or_insert(now);
+        self.paused_from.get_or_insert(now);
+        self.held_since = Some(now);
     }
 
     /// It wasn't the user interrupting: our speech carries on, and for a
@@ -2448,6 +2553,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         match Player::open(tts.sample_rate()) {
             Ok(player) => {
                 player.set_keep_alive(self.conversation);
+                player.set_gain(self.cfg.volume);
                 self.speaking = Some(Speaking::new(player))
             }
             Err(e) => (self.emit)(AudioEvent::Error(format!("audio output: {e:#}"))),
@@ -2581,6 +2687,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             s.player.clear();
             self.paused = None;
             self.paused_from = None;
+            self.held_since = None;
             self.barge.over = None;
             s.echo = Default::default();
             // Cut off before it got to the wake phrase.
@@ -2989,6 +3096,68 @@ mod tests {
         }
         println!("{missed} stops missed");
         assert!(wrong.is_empty(), "nods taken for a stop: {wrong:#?}");
+    }
+
+    /// Short commands said over a reply, heard with the usual prompt and with
+    /// `Listen::Over`'s: how many are heard right, and whether nods or noise
+    /// come out as commands. Needs Piper voices:
+    /// `cargo test -p fsc-audio --release -- --ignored --nocapture commands_over`
+    #[test]
+    #[ignore]
+    fn commands_over_speech() {
+        let cfg = test_cfg();
+        let env = test_env();
+        let stt = Arc::new(Stt::load(&models::speech_models(&cfg), &cfg.spoken().whisper, cfg.gpu, &cfg.wake_phrase).unwrap());
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        use commands::SpokenCommand as C;
+        let words: &[(&str, Option<C>)] = &[
+            ("Stop.", Some(C::Stop)), ("Wait.", Some(C::Pause)), ("Pause.", Some(C::Pause)), ("Hold on.", Some(C::Pause)),
+            ("Go on.", Some(C::Resume)), ("Louder.", Some(C::Louder)), ("Quieter.", Some(C::Quieter)), ("Faster.", Some(C::Faster)),
+            ("Slower.", Some(C::Slower)), ("Say that again.", Some(C::Repeat)), ("Goodbye.", Some(C::HangUp)),
+            ("Mm-hm.", None), ("Yeah.", None), ("Okay.", None), ("Right.", None), ("I see.", None), ("Uh-huh.", None),
+        ];
+        let mut score = [(0, 0); 2]; // (right, false commands) for each prompt
+        let mut seed = 1u32;
+        let mut noise = |len: usize, level: f32| -> Vec<f32> {
+            (0..len)
+                .map(|_| {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 17;
+                    seed ^= seed << 5;
+                    (seed as f32 / u32::MAX as f32 - 0.5) * level
+                })
+                .collect()
+        };
+        let bursts: Vec<(String, Vec<f32>)> =
+            [0.02, 0.1, 0.3].iter().map(|l| (format!("noise {l}"), noise(MIC_RATE as usize * 4 / 10, *l))).collect();
+        for name in ["en_US-ryan-high", "en_US-kristin-medium", "en_GB-alan-medium", "en_GB-cori-high"] {
+            let Ok(mut tts) = Tts::load(env, &models::piper_path(name), &models::piper_config_path(name), 1.0) else { continue };
+            let mut cases: Vec<(String, Option<C>, Vec<f32>)> = Vec::new();
+            for (text, c) in words {
+                let pcm = tts.synth(text).unwrap();
+                let mut rs = io::Resampler::new(tts.sample_rate(), MIC_RATE);
+                let mut audio = vec![0.0; PREROLL];
+                rs.push(&pcm, &mut audio);
+                cases.push((text.to_string(), *c, audio));
+            }
+            if name == "en_US-ryan-high" {
+                cases.extend(bursts.iter().map(|(t, a)| (t.clone(), None, [vec![0.0; PREROLL], a.clone()].concat())));
+            }
+            for (text, want, mut audio) in cases {
+                audio.extend(std::iter::repeat_n(0.0, BARGE_ENDED));
+                let mut line = format!("{name:22} {text:16}");
+                for (i, how) in [Listen::Said, Listen::Over].into_iter().enumerate() {
+                    let said = stt.hear(how, &audio, &stop).unwrap_or_default();
+                    let got = commands::heard(&said, "en");
+                    score[i].0 += usize::from(got == want);
+                    score[i].1 += usize::from(want.is_none() && got.is_some());
+                    line += &format!(" | {said:20?} {got:?}");
+                }
+                println!("{line}");
+            }
+        }
+        println!("usual prompt: {} right, {} false commands", score[0].0, score[0].1);
+        println!("over prompt:  {} right, {} false commands", score[1].0, score[1].1);
     }
 
     /// kristin talking 10 dB quieter) say the phrase too. Needs those voices

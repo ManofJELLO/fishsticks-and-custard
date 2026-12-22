@@ -205,6 +205,12 @@ pub struct VoiceConfig {
     /// In a conversation, talking over a spoken reply stops it and takes
     /// what's said as the next question (a nod, "mm-hm", lets it go on).
     pub interrupt: bool,
+    /// Short spoken commands ("stop", "louder", "say that again", "new
+    /// conversation") are done by the assistant itself, not sent to the agent.
+    pub commands: bool,
+    /// How loud its voice is (1 as the voice comes; "louder" and "quieter"
+    /// change it).
+    pub volume: f32,
     /// Keep the mic open until the spoken reply finishes. Needed for
     /// Bluetooth headsets, whose output device changes when the mic closes.
     pub hold_mic_while_speaking: bool,
@@ -250,6 +256,8 @@ impl Default for VoiceConfig {
             only_my_voice: OnlyMyVoice::All,
             cancel_echo: true,
             interrupt: true,
+            commands: true,
+            volume: 1.0,
             hold_mic_while_speaking: true,
             conversation: true,
             hang_up_after_secs: 60,

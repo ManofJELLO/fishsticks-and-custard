@@ -55,6 +55,9 @@ pub enum Listen {
     /// `Said` with no prompt: to check that an early spot of the wake phrase
     /// wasn't the prompt (which has it) echoed back.
     Unprompted,
+    /// Said over our speech: short, and likely one of the spoken commands or
+    /// a nod, which the prompt (in English) leans it toward.
+    Over,
 }
 
 /// Dropped, it stops the run it was made for: nobody wants what that hears.
@@ -137,6 +140,10 @@ pub(crate) fn prompt_for(language: &str, phrase: &str) -> String {
         String::new()
     }
 }
+
+/// For `Listen::Over`: the short things said over a reply, so a lone word is
+/// heard as the command it was ("Wait." not "Right.").
+const OVER_PROMPT: &str = "Stop. Wait. Go on. Louder. Quieter. Faster. Slower. Say that again. Mm-hm. Yeah.";
 
 /// whisper.cpp found a GPU but couldn't start it, so it runs on the CPU.
 static GPU_FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -453,6 +460,10 @@ impl Stt {
         match what {
             Listen::Said => self.main.run(pcm, &language, &prompt_for(&language, &phrase), stop),
             Listen::Unprompted => self.main.run(pcm, &language, "", stop),
+            Listen::Over => {
+                let prompt = if language == "en" { OVER_PROMPT.to_string() } else { prompt_for(&language, &phrase) };
+                self.main.run(pcm, &language, &prompt, stop)
+            }
             Listen::Wake => {
                 let language = wake_language(&phrase, &language);
                 self.wake.as_ref().unwrap_or(&self.main).run(pcm, &language, &prompt_for(&language, &phrase), stop)
