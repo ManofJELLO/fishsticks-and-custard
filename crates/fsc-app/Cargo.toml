@@ -4,6 +4,7 @@ description = "Fishsticks & Custard: tray icon, popup UI and assistant daemon"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
 
 [[bin]]
 name = "fscd"
@@ -22,7 +23,7 @@ cxx-qt-lib = { version = "0.10", features = ["qt_gui", "qt_qml"] }
 async-channel = "2"
 futures-util = "0.3"
 tiny-skia = "0.12"
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+jiff = "1.1.1"
 
 # The tray (StatusNotifierItem over D-Bus) and the desktop's colour scheme
 # and accent (the XDG settings portal) are Linux's. Elsewhere: see tray_none.rs.

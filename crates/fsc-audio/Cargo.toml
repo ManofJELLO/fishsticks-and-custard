@@ -4,6 +4,7 @@ description = "Fishsticks & Custard voice pipeline: mic, VAD, whisper STT, piper
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
 
 [dependencies]
 fsc-core.workspace = true

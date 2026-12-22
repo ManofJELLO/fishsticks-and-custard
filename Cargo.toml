@@ -6,6 +6,8 @@ members = ["crates/fsc-core", "crates/fsc-audio", "crates/fsc-app", "crates/fsc-
 version = "0.25.0"
 edition = "2024"
 license = "AGPL-3.0-only"
+# Not on crates.io: built and packaged from this repository.
+publish = false
 
 [workspace.dependencies]
 fsc-core = { path = "crates/fsc-core" }

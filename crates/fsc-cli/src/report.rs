@@ -64,8 +64,8 @@ fn make() -> Result<(PathBuf, bool)> {
         eprintln!("{}", messages.lines().rfind(|l| !l.trim().is_empty()).unwrap_or("fscd stopped without saying why"));
     }
 
-    let now = chrono::Local::now();
-    let mut text = format!("Fishsticks & Custard report, {}\n\n{found}\nWhat fscd said meanwhile:\n", now.format("%Y-%m-%d %H:%M"));
+    let now = jiff::ZonedDateTime::now();
+    let mut text = format!("Fishsticks & Custard report, {}\n\n{found}\nWhat fscd said meanwhile:\n", now.strftime("%Y-%m-%d %H:%M"));
     messages.lines().filter(|l| ["fsc:", "fscd:", "whisper:"].iter().any(|p| l.starts_with(p))).for_each(|l| push_line(&mut text, l));
     let log = std::fs::read(dir.join("fscd.log")).unwrap_or_default();
     let timings = timings(&String::from_utf8_lossy(&log));
@@ -75,7 +75,7 @@ fn make() -> Result<(PathBuf, bool)> {
     }
     let text = without_home(&text, paths::home().as_deref());
     std::fs::create_dir_all(&dir)?;
-    let file = dir.join(format!("report-{}.txt", now.format("%Y-%m-%d-%H%M%S")));
+    let file = dir.join(format!("report-{}.txt", now.strftime("%Y-%m-%d-%H%M%S")));
     std::fs::write(&file, if cfg!(windows) { text.replace('\n', "\r\n") } else { text }).with_context(|| format!("writing {}", file.display()))?;
     Ok((file, ok))
 }

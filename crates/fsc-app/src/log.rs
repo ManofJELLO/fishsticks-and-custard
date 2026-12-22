@@ -28,7 +28,7 @@ pub fn path() -> Option<PathBuf> {
 
 /// The local time as `fmt` (strftime) has it.
 pub fn now(fmt: &str) -> String {
-    chrono::Local::now().format(fmt).to_string()
+    jiff::ZonedDateTime::now().strftime(fmt).to_string()
 }
 
 /// The copying thread is running.
@@ -236,5 +236,18 @@ mod sys {
             let me = GetCurrentProcess();
             (DuplicateHandle(me, handle, me, &mut out, 0, 0, DUPLICATE_SAME_ACCESS) != 0).then(|| OwnedHandle::from_raw_handle(out))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn times_read_as_before() {
+        // "2026-12-22 09:05:01 -08:00": the log's start line, as chrono wrote it.
+        let started = super::now("%Y-%m-%d %H:%M:%S %:z");
+        let b = started.as_bytes();
+        assert_eq!(b.len(), 26, "{started}");
+        assert!(b[19] == b' ' && (b[20] == b'+' || b[20] == b'-') && b[23] == b':', "{started}");
+        assert_eq!(super::now("%H:%M:%S").len(), 8);
     }
 }

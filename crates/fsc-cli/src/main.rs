@@ -468,7 +468,7 @@ fn apply_update(from: &std::path::Path, to: &std::path::Path, pid: u32) -> ExitC
     }
     let log_path = state.map(|d| d.join("update.log"));
     let mut log = |line: &str| {
-        let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
+        let stamp = jiff::ZonedDateTime::now().strftime("%Y-%m-%d %H:%M:%S");
         if let Some(mut f) = log_path.as_ref().and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok()) {
             let _ = writeln!(f, "{stamp} {line}");
         }

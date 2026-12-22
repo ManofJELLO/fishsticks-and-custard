@@ -133,6 +133,13 @@ Without `fix-shaders.sh`, linking fails on missing `set_rows_*_rte` symbols wher
 The first build compiles whisper.cpp and its Vulkan shaders. On a machine that
 dislikes sustained all-core load, limit it: `CMAKE_BUILD_PARALLEL_LEVEL=4 cargo build -j 4`.
 
+CI (`ci.yml`) runs every crate's tests on Linux (Debian 13), macOS and Windows, and
+clippy (`-D warnings`) on Linux. It also runs `cargo deny check` (`deny.toml`): known
+security advisories, unmaintained direct dependencies, yanked crates, and licences that
+must suit both AGPL-3.0 and a later paid licence. espeak-ng is GPL-3, and espeak-rs-sys
+declares only MIT, so `deny.toml` names it as GPL-3 itself. A new advisory can fail CI
+with nothing changed here: update the crate, or replace it as chrono was (with jiff).
+
 Previews without running the app:
 - `fscd --dump-icons DIR` writes every tray icon variant as a PNG.
 - `FSC_VIZ_PNG=DIR cargo test -p fsc-app preview -- --ignored` renders the visualiser
