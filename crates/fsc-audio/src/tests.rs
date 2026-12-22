@@ -464,7 +464,7 @@ fn wake_detector_end_to_end() {
     let cfg = test_cfg();
     let env = test_env();
     let mut vad = Vad::load(env, &models::vad_path()).unwrap();
-    let voice = cfg.voice();
+    let voice = std::env::var("FSC_TEST_VOICE").unwrap_or_else(|_| cfg.voice());
     let mut tts = Tts::load(env, &models::piper_path(&voice), &models::piper_config_path(&voice), 1.0).unwrap();
     let stt = Arc::new(load_stt(&cfg));
     let say = |tts: &mut Tts, text: &str| {
@@ -524,6 +524,22 @@ fn wake_detector_end_to_end() {
     b.extend(&silence);
     let hit = run(&mut vad, &b).expect("wake after continuous speech");
     eprintln!("continuous: {hit:?}");
+    // On a slow PC, its whisper 2 s behind, with talk carrying on after
+    // the question (a TV): speech that's turned down late mustn't take
+    // the phrase after it along.
+    if paced().is_some() {
+        later::pace(Some(|name| if name == "fsc-turn" { 5 } else { 60 }));
+        let mut d = say(
+            &mut tts,
+            "and then we walked all the way down to the harbour to look at the boats, and the weather was lovely, \
+             Fishsticks and custard, what time is it? and after that we went back home and had tea with the neighbours \
+             and talked about the garden for a while.",
+        );
+        d.extend(&silence);
+        let hit = run(&mut vad, &d).expect("wake amid continuous speech, on a slow PC");
+        eprintln!("continuous, slow PC: {hit:?}");
+        later::pace(paced());
+    }
 
     // A slow start: the early check lands partway into the phrase (#6).
     let mut h = say(&mut tts, "Hey, um... so... hmm, okay.");
@@ -564,6 +580,173 @@ struct Unpace;
 impl Drop for Unpace {
     fn drop(&mut self) {
         later::pace(None);
+    }
+}
+
+/// How many words whisper gets wrong in plain requests, with the usual
+/// prompt and with others (`FSC_PROBE_PROMPTS`, `|` between; `{usual}` is
+/// the usual one), counted on what's sent (`without_thinking`).
+/// `FSC_TEST_MODEL=small-q8_0 FSC_TEST_PACED=1 cargo test -p fsc-audio --release -- --ignored --nocapture probe_prompt_words`
+#[test]
+#[ignore]
+fn probe_prompt_words() {
+    let cfg = test_cfg();
+    let env = test_env();
+    let stt = load_stt(&cfg);
+    let voices = std::env::var("FSC_TEST_VOICES")
+        .unwrap_or_else(|_| "en_GB-alan-medium,en_US-ryan-high,en_US-lessac-high,en_GB-cori-high,en_US-kristin-medium".into());
+    let usual = stt::prompt_for("en", &cfg.wake_phrase);
+    let mut prompts = vec![usual.clone()];
+    if let Ok(more) = std::env::var("FSC_PROBE_PROMPTS") {
+        prompts.extend(more.split('|').map(|p| p.replace("{usual}", &usual)));
+    }
+    let lines = [
+        "Set a timer for ten minutes.",
+        "What's the weather going to be like in Paris tomorrow?",
+        "Remind me to call the dentist on Thursday afternoon.",
+        "How many tablespoons are in a quarter cup?",
+        "Turn off the lights in the living room.",
+        "Can you summarise the last email from my manager?",
+        "Open the project folder and run the tests again.",
+        "Who won the football match last night?",
+        "Add eggs, milk and bread to the shopping list.",
+        "Explain how a heat pump works in simple terms.",
+        "Play something relaxing by Brian Eno.",
+        "What's twelve percent of three hundred and forty?",
+    ];
+    let words = |s: &str| -> Vec<String> {
+        s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect()
+    };
+    // Words added, missing or changed.
+    let wrong = |said: &[String], heard: &[String]| {
+        let mut row: Vec<usize> = (0..=heard.len()).collect();
+        for (i, a) in said.iter().enumerate() {
+            let mut next = vec![i + 1];
+            for (j, b) in heard.iter().enumerate() {
+                next.push((row[j] + usize::from(a != b)).min(row[j + 1] + 1).min(next[j] + 1));
+            }
+            row = next;
+        }
+        row[heard.len()]
+    };
+    let mut errors = vec![0; prompts.len()];
+    // Whole requests whose words say more is coming: they'd wait longer.
+    let mut unfinished = vec![0; prompts.len()];
+    let mut total = 0;
+    for voice in voices.split(',') {
+        let mut tts = Tts::load(env, &models::piper_path(voice), &models::piper_config_path(voice), 1.0).unwrap();
+        for line in lines {
+            let pcm = tts.synth(line).unwrap();
+            let mut rs = io::Resampler::new(tts.sample_rate(), MIC_RATE);
+            let mut audio = Vec::new();
+            rs.push(&pcm, &mut audio);
+            let said = words(line);
+            total += said.len();
+            let mut heard_all = Vec::new();
+            for (i, prompt) in prompts.iter().enumerate() {
+                let raw = stt.transcribe_wake_prompted(&audio, prompt).unwrap_or_default();
+                let ends = fsc_core::turn_words::ending(&raw, "en");
+                unfinished[i] += usize::from(ends == fsc_core::turn_words::Ending::Unfinished);
+                let heard = fsc_core::turn_words::without_thinking(&raw, "en");
+                let n = wrong(&said, &words(&heard));
+                errors[i] += n;
+                heard_all.push(format!("{n} {ends:?} {raw:?}"));
+            }
+            eprintln!("{voice:22} {}", heard_all.join(" | "));
+        }
+    }
+    for (i, prompt) in prompts.iter().enumerate() {
+        eprintln!("prompt {i} {prompt:?}: {} words wrong of {total}; {} of {} heard as unfinished", errors[i], unfinished[i], lines.len() * voices.split(',').count());
+    }
+}
+
+/// Questions that trail off on a filler ("…like, um,") and the same ones
+/// finished ("…like?"): does whisper keep the filler, so the words say more
+/// is coming, and what does the end-of-turn model make of the pause? With
+/// the usual prompt and with others (`FSC_PROBE_PROMPTS`, `|` between).
+/// `FSC_TEST_MODEL=small-q8_0 FSC_TEST_PACED=1 cargo test -p fsc-audio --release -- --ignored --nocapture probe_trailing`
+#[test]
+#[ignore]
+fn probe_trailing_fillers() {
+    use fsc_core::turn_words::{Ending, ending};
+    let cfg = test_cfg();
+    let env = test_env();
+    let stt = load_stt(&cfg);
+    let mut model = turn::Turn::load(env).unwrap();
+    let voices = std::env::var("FSC_TEST_VOICES")
+        .unwrap_or_else(|_| "en_GB-alan-medium,en_US-ryan-high,en_US-lessac-high,en_GB-cori-high,en_US-kristin-medium".into());
+    let usual = stt::prompt_for("en", &cfg.wake_phrase);
+    let mut prompts = vec![usual.clone()];
+    if let Ok(more) = std::env::var("FSC_PROBE_PROMPTS") {
+        prompts.extend(more.split('|').map(|p| p.replace("{usual}", &usual)));
+    }
+    let questions = [
+        "what's the weather going to be like",
+        "can you turn on the kitchen lights",
+        "how long should I boil an egg",
+        "what time does the shop close",
+        "remind me to call my mother",
+        "tell me a joke about cats",
+        "what's the capital of Australia",
+        "play some music by the Beatles",
+    ];
+    let quiet = |s: f32| vec![0.0f32; (s * MIC_RATE as f32) as usize];
+    // Per prompt: fillers kept, of so many; finished heard as finished.
+    let mut kept = vec![0; prompts.len()];
+    let mut finished = vec![0; prompts.len()];
+    let mut wrong = vec![0; prompts.len()];
+    let (mut trailing, mut done) = (0, 0);
+    let (mut p_trailing, mut p_done) = (Vec::new(), Vec::new());
+    for voice in voices.split(',') {
+        let mut tts = Tts::load(env, &models::piper_path(voice), &models::piper_config_path(voice), 1.0).unwrap();
+        let mut say = |text: &str| {
+            let pcm = tts.synth(text).unwrap();
+            let mut rs = io::Resampler::new(tts.sample_rate(), MIC_RATE);
+            let mut out = Vec::new();
+            rs.push(&pcm, &mut out);
+            let end = out.iter().rposition(|v| v.abs() > 0.01).map_or(0, |i| i + 1);
+            out.truncate(end);
+            out
+        };
+        for q in questions {
+            for tail in [", um,", ", uh,", ", er,", ", hmm,", "?"] {
+                let speech = say(&format!("Fishsticks and custard, {q}{tail}"));
+                let at = |s: f32| [speech.clone(), quiet(s)].concat();
+                let (p1, p2) = (model.done(&at(0.25)).unwrap(), model.done(&at(1.0)).unwrap());
+                let is_done = tail == "?";
+                if is_done {
+                    done += 1;
+                    p_done.push(p1);
+                } else {
+                    trailing += 1;
+                    p_trailing.push(p1);
+                }
+                let mut heard = Vec::new();
+                for (i, prompt) in prompts.iter().enumerate() {
+                    let text = stt.transcribe_wake_prompted(&at(0.3), prompt).unwrap_or_default();
+                    let after = wake::match_wake_after(&text, &cfg.wake_phrase, wake::Lead::Fillers, "en").unwrap_or(text.clone());
+                    let e = ending(&after, "en");
+                    match (is_done, e) {
+                        (false, Ending::Unfinished) => kept[i] += 1,
+                        (true, Ending::Finished) => finished[i] += 1,
+                        (true, Ending::Unfinished) => wrong[i] += 1,
+                        _ => {}
+                    }
+                    heard.push(format!("{e:?} {after:?}"));
+                }
+                eprintln!("{voice:22} {:44} p {p1:.2} {p2:.2} | {}", format!("{q}{tail}"), heard.join(" | "));
+            }
+        }
+    }
+    let share = |v: &[f32], f: fn(f32) -> bool| v.iter().filter(|&&p| f(p)).count();
+    eprintln!("\nend-of-turn model at 0.25 s: trailing off, sure it's done (p >= 0.5): {} of {trailing}; finished, sure: {} of {done}",
+        share(&p_trailing, |p| p >= 0.5), share(&p_done, |p| p >= 0.5));
+    for t in [0.1f32, 0.2, 0.3] {
+        let below = |v: &[f32]| v.iter().filter(|&&p| p < t).count();
+        eprintln!("  p < {t}: trailing off {} of {trailing}, finished {} of {done}", below(&p_trailing), below(&p_done));
+    }
+    for (i, prompt) in prompts.iter().enumerate() {
+        eprintln!("prompt {i} {prompt:?}: filler kept {} of {trailing}; finished heard so {} of {done}, as unfinished {}", kept[i], finished[i], wrong[i]);
     }
 }
 

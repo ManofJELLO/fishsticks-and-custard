@@ -141,8 +141,13 @@ pub fn wake_language(phrase: &str, language: &str) -> String {
 /// models; the wake matcher's fuzziness covers the spelling instead.
 pub(crate) fn prompt_for(language: &str, phrase: &str) -> String {
     if language == "en" {
+        // The thinking sounds teach it to write them, as whisper writes
+        // what its prompt looks like. They tell when someone isn't done
+        // (`turn_words::ending`); without them the small models wrote the
+        // "um" in "what's the weather like, um," 38% of the time, with
+        // them 80% (Piper's voices). They're taken out of what's sent.
         format!(
-            "Talking to my desktop assistant, {}, on {}.",
+            "Um, talking to my desktop assistant, {}, on {}. Uh, hmm, er,",
             crate::wake::spelling(phrase),
             fsc_core::system::spoken_names()
         )

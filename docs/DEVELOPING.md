@@ -172,7 +172,8 @@ the rest of what changes from run to run: Piper's voices leave out their random 
 whisper counts every run as 0.32 s, and a small model on the CPU goes through the least
 of its window. The same test then hears the same words every time, on any machine. The
 `voice` workflow (`.github/workflows/voice.yml`) runs them that way on CI's CPU with
-`small-q8_0`, the model a PC without a fast GPU gets, for changes to how FSC hears and
+`small-q8_0`, the model a PC without a fast GPU gets, and the CPU code a release ships
+(`FSC_CPU_CODE`, built by `packaging/cpu-code/build.sh`), for changes to how FSC hears and
 once a week; `fetch_voice_test_models` downloads what they need. Locally:
 
 ```sh
@@ -180,8 +181,11 @@ FSC_TEST_MODEL=small-q8_0 FSC_TEST_PACED=1 cargo test -p fsc-audio --release -- 
   --ignored --test-threads 1 fetch_voice_test_models turn_ends only_my_voice_wakes_it
 ```
 
-`wake_detector_end_to_end` is left out there: the small model misses the phrase after a
-hesitation ("um… fishsticks"), which the GPU's model hears.
+`FSC_TEST_VOICE` gives `wake_detector_end_to_end` another voice than the configured one.
+Two probes measure what whisper's English prompt does, with others to compare
+(`FSC_PROBE_PROMPTS`, `|` between, `{usual}` for the usual one): `probe_trailing_fillers`
+(whether a trailing "um" is written, and the end-of-turn model's answer) and
+`probe_prompt_words` (words wrong in plain requests, and how many sound unfinished).
 
 ## Measuring on another computer
 

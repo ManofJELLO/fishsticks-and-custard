@@ -1026,7 +1026,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                     Some(rest) if follow_up && !dictate && !rest.trim().is_empty() => rest,
                     _ => text,
                 };
-                (self.emit)(answer(text));
+                (self.emit)(answer(turn_words::without_thinking(&text, &language)));
             }
             Err(e) => {
                 (self.emit)(AudioEvent::Error(format!("transcription: {e:#}")));
@@ -1320,6 +1320,8 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             return false;
         }
         eprintln!("fsc: wake phrase heard: {heard:?}");
+        let language = self.stt.as_ref().map(|s| s.language()).unwrap_or_default();
+        let rest = turn_words::without_thinking(&rest, &language);
         (self.emit)(AudioEvent::Wake { command: (!rest.is_empty()).then_some(rest) });
         true
     }

@@ -26,8 +26,68 @@ const THINKING: &[&str] = &[
 ];
 
 /// Thinking sounds that are words elsewhere: German "er" (he), Danish and
-/// Norwegian "er" (is), Russian "ем" (I eat).
-const THINKING_IN: &[(&str, &[&str])] = &[("en", &["er", "erm"]), ("uk", &["ем"])];
+/// Norwegian "er" (is), Russian "ем" (I eat); and how whisper spells some
+/// in English ("Hum.", "Ah." after a question).
+const THINKING_IN: &[(&str, &[&str])] = &[("en", &["er", "erm", "hum", "ah"]), ("uk", &["ем"])];
+
+/// A sound made while thinking, in `language` (whisper's code), drawn out
+/// or not: "um", "Ummm", "hmmm", "uhh".
+pub fn is_thinking(word: &str, language: &str) -> bool {
+    let word = word.to_lowercase();
+    let mut short = String::new();
+    for c in word.chars() {
+        if !short.ends_with(c) {
+            short.push(c);
+        }
+    }
+    let thinking = THINKING_IN.iter().find(|(code, _)| *code == language).map_or(&[][..], |(_, w)| *w);
+    [word.as_str(), short.as_str()].iter().any(|w| THINKING.contains(w) || thinking.contains(w))
+}
+
+/// `text` without its thinking sounds, to show and send: "Um, what's the
+/// weather like, um, in Paris?" is "What's the weather like, in Paris?".
+/// Whisper writes them (its prompt asks it to), as they tell when someone
+/// isn't finished (`ending`), but nobody wants them typed or sent. Nothing
+/// is left of a transcript that's only "Um."
+pub fn without_thinking(text: &str, language: &str) -> String {
+    if language == "zh" {
+        return text.to_string();
+    }
+    let mut out: Vec<String> = Vec::new();
+    // A thinking sound began a sentence: the word after it does now.
+    let mut capital = false;
+    // The last one was a thinking sound: the comma before it ends nothing.
+    let mut ended_thinking = false;
+    for token in text.split_whitespace() {
+        let word = token.trim_matches(|c: char| !lang::is_word_char(c));
+        ended_thinking = !word.is_empty() && is_thinking(word, language);
+        if !ended_thinking {
+            let token = if std::mem::take(&mut capital) {
+                let mut c = token.chars();
+                c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
+            } else {
+                token.to_string()
+            };
+            out.push(token);
+            continue;
+        }
+        let starts = out.last().is_none_or(|w| w.ends_with(['.', '?', '!']));
+        capital |= starts && word.chars().next().is_some_and(char::is_uppercase);
+        // The mark that ended it ends the word before: "like, um?" is
+        // "like?". Not a trailing-off "um..." in the middle.
+        let mark = token.chars().last().filter(|c| matches!(c, '.' | '?' | '!')).filter(|_| !token.ends_with(".."));
+        if let (Some(mark), Some(prev)) = (mark, out.last_mut())
+            && !prev.ends_with(['.', '?', '!'])
+        {
+            *prev = format!("{}{mark}", prev.trim_end_matches([',', ';', ':', '…']));
+        }
+    }
+    let mut text = out.join(" ");
+    while ended_thinking && text.ends_with([',', ';', ':']) {
+        text.pop();
+    }
+    text
+}
 
 /// Per language, words a sentence doesn't end on: conjunctions, the
 /// prepositions and articles that never end one. Not those that are also
@@ -69,8 +129,7 @@ const ZH_DANGLING: &[&str] =
 pub fn ending(text: &str, language: &str) -> Ending {
     let t = text.trim();
     let last = t.rsplit(|c: char| !lang::is_word_char(c)).find(|w| !w.is_empty()).unwrap_or("").to_lowercase();
-    let thinking = THINKING_IN.iter().find(|(code, _)| *code == language).map_or(&[][..], |(_, w)| *w);
-    if THINKING.contains(&last.as_str()) || thinking.contains(&last.as_str()) || (language == "zh" && t.trim_end_matches(|c: char| !lang::is_word_char(c)).ends_with(['嗯', '呃'])) {
+    if is_thinking(&last, language) || (language == "zh" && t.trim_end_matches(|c: char| !lang::is_word_char(c)).ends_with(['嗯', '呃'])) {
         return Ending::Unfinished;
     }
     if t.ends_with(['?', '!', '？', '！']) {
@@ -101,6 +160,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn thinking_sounds_left_out() {
+        let w = |t: &str| without_thinking(t, "en");
+        assert_eq!(w("Um, what's the weather like, um, in Paris tomorrow?"), "What's the weather like, in Paris tomorrow?");
+        assert_eq!(w("what's the weather going to be like, um?"), "what's the weather going to be like?");
+        assert_eq!(w("Play some music by the Beatles, Hum."), "Play some music by the Beatles.");
+        assert_eq!(w("What's the weather going to be like? Ah."), "What's the weather going to be like?");
+        assert_eq!(w("Set a timer for, uhh... ten minutes."), "Set a timer for, ten minutes.");
+        assert_eq!(w("Tell me a joke, ummm"), "Tell me a joke");
+        assert_eq!(w("Um."), "");
+        assert_eq!(w("Uh, hmm, er,"), "");
+        // What's said isn't changed where there's none (a letter dictated).
+        assert_eq!(w("Dear John,"), "Dear John,");
+        // Words, not sounds.
+        assert_eq!(w("Who is the umpire? Ahmed."), "Who is the umpire? Ahmed.");
+        assert_eq!(without_thinking("Wo wohnt er?", "de"), "Wo wohnt er?");
+        assert_eq!(without_thinking("Äh, wie spät ist es?", "de"), "Wie spät ist es?");
+        assert!(is_thinking("Hmmm", "en") && is_thinking("uhh", "en") && !is_thinking("er", "de"));
+    }
+
+    #[test]
     fn endings() {
         assert_eq!(ending("Set a timer for", "en"), Ending::Unfinished);
         assert_eq!(ending("Set a timer for.", "en"), Ending::Unfinished);
@@ -108,6 +187,9 @@ mod tests {
         assert_eq!(ending("What's the weather like in, um", "en"), Ending::Unfinished);
         assert_eq!(ending("what's the weather going to be like, um?", "en"), Ending::Unfinished);
         assert_eq!(ending("It's cold, eh?", "en"), Ending::Finished);
+        assert_eq!(ending("remind me to call my mother, Hum.", "en"), Ending::Unfinished);
+        assert_eq!(ending("Can you turn on the kitchen lights? Ah.", "en"), Ending::Unfinished);
+        assert_eq!(ending("tell me a joke about cats, ummm", "en"), Ending::Unfinished);
         assert_eq!(ending("Wie spät ist es, ähm?", "de"), Ending::Unfinished);
         assert_eq!(ending("Add milk, eggs and", "en"), Ending::Unfinished);
         assert_eq!(ending("Tell me about the,", "en"), Ending::Unfinished);

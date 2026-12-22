@@ -439,10 +439,16 @@ impl WakeDetector {
                 self.check = Check::Due(seg.len() + RECHECK);
             } else {
                 // Not the wake phrase (a TV, a conversation). Carry on with
-                // just the end of it, so the phrase said over continuing
-                // background speech is still caught.
-                let keep = seg.split_off(seg.len().saturating_sub(OVERLAP));
+                // the end of what it heard and all since, so the phrase said
+                // over continuing background speech is still caught: from
+                // the end of what was heard, not of what there is now, or a
+                // slow PC (hearing it long after) skips what came between.
+                let keep = seg.split_off(job.len.saturating_sub(OVERLAP).min(seg.len()));
+                // The quiet at its end is just as quiet: a pause that was
+                // ending still ends it.
+                let pause = self.pause;
                 self.start(keep, OVERLAP + RECHECK, wake::Lead::Any(OVERLAP_LEADING_WORDS));
+                self.pause = pause;
             }
         }
         None
@@ -495,5 +501,7 @@ pub(crate) const RECHECK: usize = MIC_RATE as usize * 2;
 /// phrase to have started just before the cut.
 pub(crate) const OVERLAP: usize = MIC_RATE as usize * 2;
 
-/// Words of other speech that can come before the phrase in that overlap.
-pub(crate) const OVERLAP_LEADING_WORDS: usize = 6;
+/// Words of other speech that can come before the phrase in that overlap:
+/// some to spare (2 s is about 6), so a phrase begun just where the next
+/// look starts is caught by this one.
+pub(crate) const OVERLAP_LEADING_WORDS: usize = 8;
