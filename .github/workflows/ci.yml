@@ -1,7 +1,8 @@
-# Build and test on macOS (Apple Silicon) and Windows, and build each one's
-# app (kept 14 days as a run artifact). Linux is built and packaged by
-# package.yml for each tag. Nothing here is published: macos-app.yml and
-# windows-app.yml put the apps on a tag's release.
+# Build and test on Linux, macOS (Apple Silicon) and Windows, and build the
+# macOS and Windows apps (kept 14 days as run artifacts). Linux also gets
+# clippy, and the dependencies' advisories and licences are checked. Linux is
+# packaged by package.yml and deb.yml for each tag. Nothing here is
+# published: macos-app.yml and windows-app.yml put the apps on a tag's release.
 
 name: ci
 
@@ -28,6 +29,76 @@ env:
   QT_VERSION: "6.8.3"
 
 jobs:
+  # Every crate's tests and clippy, on Debian 13 (its Qt is new enough; the
+  # runner's Ubuntu 24.04 has Qt 6.4).
+  linux:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      # Debian keeps Qt's own tools out of PATH; cxx-qt finds the rest from qmake.
+      QMAKE: /usr/lib/qt6/bin/qmake
+    steps:
+      - name: Build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git build-essential \
+            pkg-config clang libclang-dev cmake libssl-dev \
+            qt6-base-dev qt6-base-private-dev qt6-base-dev-tools qt6-declarative-dev qt6-declarative-dev-tools libwayland-dev \
+            libvulkan-dev glslc libpipewire-0.3-dev libspa-0.2-dev libasound2-dev libpcaudio-dev libsonic-dev
+
+      - name: Rust (stable)
+        run: |
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --component clippy --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/checkout@v7
+
+      # whisper.cpp compiles for the build machine's own CPU (-march=native),
+      # which crashes on older ones ("Illegal instruction"), unless
+      # SOURCE_DATE_EPOCH is set (the Arch package gets it from makepkg).
+      - name: Build for any CPU
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$PWD"
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          key: debian13-any-cpu
+
+      # Its tests also build everything, so this comes first: clippy then
+      # only checks the workspace's own crates.
+      - name: Test
+        shell: bash
+        run: |
+          # whisper.cpp's shader generator can drop shaders and fail the link
+          # (see package.yml): on that failure only, rebuild whisper with every
+          # glslc run one at a time.
+          run() { cargo test --release --workspace --locked 2>&1 | tee "$RUNNER_TEMP/test.log"; return "${PIPESTATUS[0]}"; }
+          if ! run; then
+            grep -qE "undefined (reference to|symbol).*_cm1" "$RUNNER_TEMP/test.log" || exit 1
+            echo "::warning::whisper.cpp shaders went missing; rebuilding them one at a time"
+            mkdir -p /opt/glslc-serial
+            printf '#!/bin/sh\nexec flock /tmp/glslc.lock %s "$@"\n' "$(command -v glslc)" > /opt/glslc-serial/glslc
+            chmod 755 /opt/glslc-serial/glslc
+            cargo clean --release -p whisper-rs-sys
+            PATH="/opt/glslc-serial:$PATH" run
+          fi
+
+      - name: Clippy
+        run: cargo clippy --release --workspace --all-targets --locked -- -D warnings
+
+  # Security advisories, the dependencies' licences and their sources
+  # (deny.toml). A new advisory can fail this with no change here.
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
+
   macos:
     runs-on: macos-15
     env:
