@@ -2,7 +2,9 @@
 """Pin the speech-model downloads: write crates/fsc-core/src/model_hashes.rs
 with the upstream revisions the app downloads from and the SHA-256 of every
 file it may download (the default whisper and VAD models, every whisper.cpp
-ggml model, the speaker model, and both files of every voice in voices.rs).
+ggml model, the speaker model, both files of every voice in voices.rs, and
+the live-text models, which are downloaded whole to be hashed: ~45 MB a
+language).
 
     packaging/release/model_hashes.py            # pin to the newest revisions
     packaging/release/model_hashes.py --keep     # same revisions, re-list files
@@ -29,6 +31,13 @@ SILERO_PATH = "src/silero_vad/data/silero_vad.onnx"
 # The speaker model that knows the user's voice (3D-Speaker's CAM++, as ONNX).
 SPEAKER = "csukuangfj/speaker-embedding-models"
 SPEAKER_FILE = "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx"
+# Live text: Moonshine's streaming models, from its own download site, in
+# dated folders that don't change. A newer folder is taken by hand, after
+# testing it (`--ignored live_` in fsc-audio), as the library moves to it.
+MOONSHINE = "https://download.moonshine.ai/model"
+MOONSHINE_REV = "quantized_26_11_07"
+MOONSHINE_FILES = ["frontend.model.ort", "frontend.weights.ort", "encoder.ort", "adapter.ort", "cross_kv.ort",
+                   "decoder_kv.ort", "streaming_config.json", "tokenizer.bin"]
 
 
 def get(url, timeout=120):
@@ -87,6 +96,13 @@ def main():
         sys.exit(f"{SPEAKER_FILE}: not found at {SPEAKER}@{pins['SPEAKER_REV']}")
     hashes[SPEAKER_FILE] = speaker["lfs"]["oid"]
 
+    models = (ROOT / "crates/fsc-core/src/models.rs").read_text()
+    live = re.search(r'pub const LIVE_LANGUAGES: &\[&str\] = &\[([^\]]*)\]', models)
+    for code in re.findall(r'"(\w+)"', live.group(1) if live else ""):
+        for f in MOONSHINE_FILES:
+            name = f"tiny-streaming-{code}/{f}"
+            hashes[name] = sha_of_url(f"{MOONSHINE}/{name.split('/')[0]}/{MOONSHINE_REV}/{f}")
+
     keys = re.findall(r'key: "([^"]+)"', (ROOT / "crates/fsc-core/src/voices.rs").read_text())
     for i, key in enumerate(keys, 1):
         locale, name, quality = key.split("-", 2)
@@ -109,6 +125,7 @@ def main():
         f'pub const WHISPER_REV: &str = "{pins["WHISPER_REV"]}";',
         f'pub const SILERO_REV: &str = "{pins["SILERO_REV"]}";',
         f'pub const SPEAKER_REV: &str = "{pins["SPEAKER_REV"]}";',
+        f'pub const MOONSHINE_REV: &str = "{MOONSHINE_REV}";',
         "",
         "pub static SHA256: &[(&str, &str)] = &[",
         *[f'    ("{name}", "{sha}"),' for name, sha in sorted(hashes.items())],

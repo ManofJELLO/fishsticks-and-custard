@@ -75,6 +75,9 @@ pub enum AppEvent {
     /// The speaker model's download (to learn the user's voice) moved on, as
     /// `VoiceFetch`.
     SpeakerFetch(Result<Option<u32>, String>),
+    /// The live-text model's download (`[voice] live_text`) moved on, as
+    /// `VoiceFetch`.
+    LiveFetch(Result<Option<u32>, String>),
     /// Windows: news of looking for, or installing, a newer version.
     Update(controller::UpdateEvent),
     /// A timer the controller set is due.

@@ -482,7 +482,8 @@ FocusScope {
                 id: entry
                 Layout.fillWidth: true
                 focus: true
-                placeholderText: Backend.attached ? "Ask about the screenshot…" : "Ask anything…"
+                // While live text shows, it stands in for the placeholder.
+                placeholderText: Backend.liveText !== "" ? "" : Backend.attached ? "Ask about the screenshot…" : "Ask anything…"
                 placeholderTextColor: root.fg(0.35)
                 color: root.fg(0.95)
                 selectionColor: root.accentA(0.35)
@@ -530,6 +531,22 @@ FocusScope {
                     }
                 }
                 onTextChanged: Backend.setEntryEmpty(text.length === 0)
+
+                // What's being said, as it's said ([voice] live_text): one
+                // line in the field's own place, the start cut off so the
+                // newest words show. Nothing moves for it.
+                Text {
+                    anchors.fill: parent
+                    anchors.leftMargin: entry.leftPadding
+                    anchors.rightMargin: entry.rightPadding
+                    verticalAlignment: Text.AlignVCenter
+                    visible: entry.text.length === 0 && Backend.liveText !== ""
+                    text: Backend.liveText
+                    elide: Text.ElideLeft
+                    maximumLineCount: 1
+                    color: root.fg(0.6)
+                    font: entry.font
+                }
             }
         }
     }

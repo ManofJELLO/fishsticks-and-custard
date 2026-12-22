@@ -84,6 +84,8 @@ input_device = ""                        # the mic's name or part of it; empty =
                                          # A named mic that's unplugged is waited for, never swapped for another.
 end_silence_ms = 1500                    # pause that ends an utterance; raise it if you get cut off mid-thought
 smart_turn = true                        # end sooner when you sound finished, wait up to twice end_silence_ms when you sound mid-thought
+live_text = false                        # show what you're saying as you say it (tray: Live text, `fsc live-text`); downloads a 45 MB model:
+                                         # English, German, Spanish, Chinese, Vietnamese
 no_speech_timeout_ms = 6000
 max_utterance_secs = 30
 ignore_quieter_by = 9                    # in a conversation, ignore a voice this many dB quieter than yours (a TV, someone across the room): less ignores more, 0 nobody

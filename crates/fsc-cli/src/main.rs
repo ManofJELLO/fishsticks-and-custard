@@ -56,6 +56,13 @@ enum Cmd {
         #[arg(value_enum, default_value_t = MuteMode::Toggle)]
         mode: MuteMode,
     },
+    /// Show what you're saying as you say it, in the popup's text field
+    /// (downloads a small model: English, German, Spanish, Chinese, Vietnamese)
+    #[command(name = "live-text")]
+    LiveText {
+        #[arg(value_enum, default_value_t = MuteMode::Toggle)]
+        mode: MuteMode,
+    },
     /// Show the wake phrase, or change it (saved in config.toml)
     Wake {
         /// The new phrase, e.g. `fsc wake hey computer`
@@ -326,6 +333,13 @@ fn main() -> ExitCode {
         Cmd::Deny => Command::Deny,
         Cmd::New => Command::New,
         Cmd::Mute { mode } => Command::Mute {
+            on: match mode {
+                MuteMode::On => Some(true),
+                MuteMode::Off => Some(false),
+                MuteMode::Toggle => None,
+            },
+        },
+        Cmd::LiveText { mode } => Command::LiveText {
             on: match mode {
                 MuteMode::On => Some(true),
                 MuteMode::Off => Some(false),

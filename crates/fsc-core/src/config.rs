@@ -194,6 +194,9 @@ pub struct VoiceConfig {
     /// Tell from how the user sounds, and the words, when they've finished
     /// (the built-in end-of-turn model), rather than by the pause alone.
     pub smart_turn: bool,
+    /// Show what's being said as it's said, in the text field (downloads a
+    /// small model for the language, where there is one: `LIVE_LANGUAGES`).
+    pub live_text: bool,
     /// Give up if no speech starts within this long.
     pub no_speech_timeout_ms: u32,
     /// Hard cap on one utterance.
@@ -256,6 +259,7 @@ impl Default for VoiceConfig {
             input_device: String::new(),
             end_silence_ms: 1500,
             smart_turn: true,
+            live_text: false,
             no_speech_timeout_ms: 6000,
             max_utterance_secs: 30,
             ignore_quieter_by: 9.0,

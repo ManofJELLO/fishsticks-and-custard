@@ -44,6 +44,9 @@ pub struct MenuState {
     pub fetching: Option<(String, u32)>,
     /// The user's voice is learned (`fsc my-voice`).
     pub my_voice: bool,
+    /// `voice.live_text`, and its model's download (percent).
+    pub live_text: bool,
+    pub live_fetching: Option<u32>,
     /// Windows: where looking for a newer version has got to.
     pub update: UpdateShown,
 }
@@ -86,6 +89,8 @@ impl MenuState {
             voice: cfg.voice.voice(),
             fetching: None,
             my_voice: fsc_audio::voice_learned().is_some(),
+            live_text: cfg.voice.live_text,
+            live_fetching: None,
             update: UpdateShown::default(),
         }
     }
@@ -164,6 +169,7 @@ pub fn items(muted: bool, m: &MenuState, mics: &Mics) -> Vec<Item> {
         language_menu(m),
         voice_menu(m),
         my_voice_menu(m),
+        live_text_item(m),
         Item::Separator,
         agent_menu(m),
         choice_menu("Model", m.choices.model.as_ref(), |v| Command::Model { value: Some(v) }),
@@ -351,6 +357,17 @@ fn my_voice_menu(m: &MenuState) -> Item {
     choice(label.to_string(), "avatar-default-symbolic", None, options)
 }
 
+/// Live text, ticked when on; says when its model is coming, or when the
+/// language has none.
+fn live_text_item(m: &MenuState) -> Item {
+    let label = match m.live_fetching {
+        Some(pct) => format!("Live text (downloading {pct}%)"),
+        None if m.live_text && !fsc_core::models::LIVE_LANGUAGES.contains(&m.language) => "Live text (not in this language)".into(),
+        None => "Live text".into(),
+    };
+    Item::Check { label, checked: m.live_text, cmd: Command::LiveText { on: None } }
+}
+
 /// Speak replies ▸ When I talk / Always / Never.
 fn speak_menu(m: &MenuState) -> Item {
     let selected = SpeakMode::ALL.iter().position(|&s| s == m.speak).unwrap_or(0);
@@ -378,6 +395,8 @@ mod tests {
             voice: "en_GB-alan-medium".into(),
             fetching: None,
             my_voice: false,
+            live_text: false,
+            live_fetching: None,
             update: UpdateShown::Unchecked,
         }
     }

@@ -83,6 +83,22 @@ packaging/        Hyprland snippet, example config, Arch PKGBUILD + signing key,
   (under 0.1) choose the longer wait cut off 38%, but made 30% of finished sentences wait.
   Untried on the user's own voice. The features match Hugging Face's
   `WhisperFeatureExtractor` (`features_match_whisper`).
+- **Live text** (`live.rs`, `[voice] live_text`, off by default): Moonshine's tiny
+  streaming models (MIT; `fsc_core::models::LIVE_LANGUAGES`, the five of FSC's languages
+  it has them for; its Korean and Ukrainian are non-commercial only). Downloaded from
+  download.moonshine.ai's dated folder `MOONSHINE_REV`, checksums by `model_hashes.py`,
+  into `models/moonshine/tiny-streaming-<code>`. The C++ in Moonshine's repo
+  (`core/moonshine-streaming-model.cpp`) was ported, not linked: frontend (80 ms chunks,
+  its weights from `frontend.weights.ort` as extra inputs), encoder over a window with 96
+  frames of left context and 16 of lookahead, adapter, `cross_kv`, then the decoder from
+  the start each time, greedy. The 2026-11-07 models' encoders take a cache; given an empty
+  one they match the older encoder exactly (checked on English), so the window is fed again
+  as the published code does. A run per utterance on a thread (`LiveRun`), text again after
+  each 0.4 s of audio: 0.4 s of work for 3.6 s of speech, one thread. While listening, and
+  after the wake phrase (cut out of the text by `after_phrase`: the tiny model mishears it).
+  Whisper still makes what's sent. `--ignored live_text_as_it_comes` (with
+  `FSC_LIVE_MODEL` and `FSC_LIVE_WAV`) matches what a Python port heard, update for
+  update.
 - **A TV or a call in the background:** speech that goes on and on is checked for the wake
   phrase every 2 s. On the CPU that's a glance first (`Stt::glance`: a shorter window, no
   retries), and the usual check only if the glance is `wake::nearly` the phrase or stopped

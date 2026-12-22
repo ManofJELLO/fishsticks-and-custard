@@ -141,6 +141,8 @@ pub mod qobject {
         #[qproperty(bool, past_enabled, cxx_name = "pastEnabled")]
         /// A screenshot waits to go with the next question.
         #[qproperty(bool, attached)]
+        /// What's being said, as it's said ("" when there's none to show).
+        #[qproperty(QString, live_text, cxx_name = "liveText")]
         /// A reply is on its way (the popup keeps room for it).
         #[qproperty(bool, busy)]
         /// The marker's message (dictating, reading aloud); "" when it's hidden.
@@ -417,6 +419,7 @@ pub struct BackendRust {
     history_shown: bool,
     past_enabled: bool,
     attached: bool,
+    live_text: QString,
     busy: bool,
     marker: QString,
     marker_live: bool,
@@ -656,6 +659,7 @@ impl qobject::Backend {
                 Effect::ClearPick => self.as_mut().clear_pick(),
                 Effect::Copy(text) => qobject::set_clipboard(&QString::from(&text)),
                 Effect::Attached(on) => self.as_mut().set_attached(on),
+                Effect::LiveText(text) => self.as_mut().set_live_text(QString::from(&text)),
                 Effect::Past(path) => {
                     self.as_mut().set_past_enabled(true);
                     self.as_mut().show_past(&QString::from(&path));

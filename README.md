@@ -328,6 +328,12 @@ that sounds finished is answered about half a second after you stop. If you paus
 (*"what's the weather like, um…"*) or stop on a word that needs more (*"set a timer
 for…"*), it waits, up to 3 seconds.
 
+**See it as you say it:** tick **Live text** in the tray menu (or run `fsc live-text on`)
+and what you're saying shows in the text field as you say it. It downloads a small model
+(45 MB) for your language the first time: English, German, Spanish, Chinese and
+Vietnamese so far. What's sent is still heard properly at the end; the live text is only
+for you to watch.
+
 **Use the wake phrase:** say *"Fishsticks and custard"*, then your question. You can say
 both in one breath: *"Fishsticks and custard, how long do I boil an egg?"*
 
@@ -490,6 +496,7 @@ The menu:
 | **Speak replies** | Chooses when replies are read aloud: when you talk (the default), always, or never. |
 | **Language** / **Voice** | Chooses the language it speaks and listens in, and the voice it uses. |
 | **My voice** | Learns your voice, so only you wake it and go on with a conversation, or forgets it (see [Recognising your voice](#recognising-your-voice)). |
+| **Live text** | Shows what you're saying as you say it, in the text field (downloads a 45 MB model for your language the first time; English, German, Spanish, Chinese and Vietnamese). |
 | **Agent** | Chooses which agent answers. Agents that aren't installed are greyed out. |
 | **Model** / **Mode** | Chooses the agent's model, and how much it asks before acting. |
 | **New conversation** | Starts a new conversation. |
@@ -535,6 +542,7 @@ full list.
 | `fsc allow [--always]` / `fsc deny` | Answers a permission question. |
 | `fsc status` | Prints what it's doing: `ready`, `listening`, `thinking`, and so on. |
 | `fsc mute [on\|off]` | Mutes or unmutes the wake phrase. |
+| `fsc live-text [on\|off]` | Shows what you're saying as you say it (see **Live text** above). |
 | `fsc wake [phrase]` | Shows the wake phrase, or changes it. |
 | `fsc agent [name]` | Shows which agent answers, or switches to `claude`, `codex`, `antigravity` or `opencode`. |
 | `fsc model [id]` / `fsc mode [id]` | Lists the agent's models or modes, or switches to one. |
@@ -811,6 +819,7 @@ Some settings you might want to change:
 | `[ui] font` | The popup's font, `"0xProto Nerd Font"` by default. FSC carries that one itself, so there's nothing to install. It's also used for the icons if the font you pick has none, and in place of a font that isn't installed. |
 | `[ui] width`, `max_height` | The popup's width, and how tall the conversation gets before it scrolls (until you press EXPAND). |
 | `[voice] end_silence_ms` | How long a pause ends what you're saying (1.5 s). It ends sooner when you sound finished, and waits up to twice as long when you sound like you're thinking. Raise it if it cuts you off mid-thought. |
+| `[voice] live_text` | Shows what you're saying as you say it, in the text field. Off by default; turning it on downloads the model for your language. |
 | `[voice] smart_turn` | Hears when you've finished from how you sound and the words you end on (a small model built in). `false` goes by the pause alone. On by default. |
 | `[voice] conversation` | Set it to `false` to stop listening again after each spoken reply. |
 | `[voice] cancel_echo` | Takes its own voice out of what the mic hears, so you can talk over a reply on speakers. On by default. |

@@ -31,6 +31,7 @@ from their makers' pages.
 | [Silero VAD](https://github.com/snakers4/silero-vad) | Hears when someone is talking | MIT |
 | CAM++ ([3D-Speaker](https://github.com/modelscope/3D-Speaker), as packaged by [sherpa-onnx](https://huggingface.co/csukuangfj/speaker-embedding-models)) | Recognises your voice | Apache-2.0 |
 | [Piper voices](https://huggingface.co/rhasspy/piper-voices) | Speech | Per voice, below |
+| [Moonshine](https://github.com/moonshine-ai/moonshine) streaming models (tiny, from Moonshine AI's download site), if you turn on live text | Live text | MIT |
 
 ### The voices
 

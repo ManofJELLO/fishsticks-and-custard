@@ -99,6 +99,8 @@ pub enum Effect {
     Copy(String),
     /// A screenshot is (or isn't) waiting to go with the next question.
     Attached(bool),
+    /// What's being said, as it's said, in the text field's place ("": none).
+    LiveText(String),
     /// Show the saved conversations in the conversation's place: the list
     /// (empty), or the one in this file.
     Past(String),
@@ -262,6 +264,10 @@ struct State {
     my_voice: bool,
     /// The speaker model is downloading (`fetch_speaker`): one at a time.
     speaker_fetching: bool,
+    /// What's being said, as the live-text model hears it, while it's shown.
+    live: String,
+    /// The live-text model is being downloaded: how far.
+    live_fetching: Option<u32>,
     /// Windows: a newer version found, or being installed.
     updates: updates::Updates,
     /// Every voice download running (one per voice: two would write the
@@ -464,6 +470,8 @@ impl Controller {
                 learning: None,
                 my_voice: fsc_audio::voice_learned().is_some(),
                 speaker_fetching: false,
+                live: String::new(),
+                live_fetching: None,
                 updates: updates::Updates::default(),
                 wanted: None,
                 unsaved: None,
@@ -581,6 +589,7 @@ impl Controller {
             AppEvent::Audio(e) => self.audio_event(e),
             AppEvent::VoiceFetch { voice, progress } => self.voice_fetch(voice, progress),
             AppEvent::SpeakerFetch(progress) => self.speaker_fetch(progress),
+            AppEvent::LiveFetch(progress) => self.live_fetch(progress),
             AppEvent::Dictation(outcome, text) => self.dictation_done(outcome, text),
             AppEvent::Selection(r) => self.selection(r),
             AppEvent::Copied { serial, allowed } => self.effects.push(Effect::TakeCopied { serial, allowed }),
@@ -730,6 +739,7 @@ impl Controller {
             Command::Mode { value } => return self.set_choice(Setting::Mode, value),
             Command::Mic { name } => return self.set_mic(name),
             Command::Speak { mode } => return self.set_speak(mode),
+            Command::LiveText { on } => return self.set_live_text(on),
             Command::Palette { source } => return self.set_palette(source),
             Command::Style { name } => return self.set_style(name),
             Command::Position { anchor } => return self.set_position(anchor),
@@ -931,6 +941,7 @@ impl Controller {
             AudioEvent::Dictated(text) => self.dictated(text),
             AudioEvent::Ready { stt, tts, missing_models, cpu_fallback } => {
                 self.st.voice = Voice { stt, tts, loaded: true };
+                self.fetch_live();
                 let voice = self.st.voice_name.clone();
                 if missing_models && !fsc_core::models::has_voice(&voice) && stt {
                     // Only the voice is missing (a new language, or the
@@ -974,6 +985,13 @@ impl Controller {
                 }
             }
             AudioEvent::SpeechStarted => self.st.speech_started = true,
+            AudioEvent::Live(text) => {
+                let hearing = self.st.listening.is_some() || self.st.spot == Spot::Hearing;
+                if hearing && text != self.st.live {
+                    self.st.live = text.clone();
+                    self.effects.push(Effect::LiveText(text));
+                }
+            }
             // Or someone else is talking; the user can't tell which it took
             // them for otherwise.
             AudioEvent::TooQuiet => {
@@ -1938,6 +1956,7 @@ impl Controller {
         };
         self.flash_meta(&format!("LANGUAGE: {}", if spoken.whisper == spoken.code { lang.native.to_uppercase() } else { spoken.whisper.to_uppercase() }));
         self.apply_voice(true);
+        self.fetch_live();
         match saved {
             Ok(()) => Reply::state(what),
             Err(e) => Reply::state(format!("{what} until fscd restarts (not saved: {e:#})")),
@@ -2225,6 +2244,112 @@ impl Controller {
             self.restore_meta();
             self.refresh();
         }
+    }
+
+    /// `fsc live-text` and the tray's Live text: show what's being said as
+    /// it's said (saved as `voice.live_text`), downloading the language's
+    /// model first if need be.
+    fn set_live_text(&mut self, on: Option<bool>) -> Reply {
+        let on = on.unwrap_or(!self.cfg.voice.live_text);
+        self.cfg.voice.live_text = on;
+        let saved = Config::save_value("voice", "live_text", on);
+        let code = self.live_language();
+        let said = match code {
+            _ if !on => {
+                self.audio.set_live_text(false);
+                self.flash_meta("LIVE TEXT OFF");
+                "live text off".to_string()
+            }
+            Some(code) if fsc_core::models::has_live(code) => {
+                self.audio.set_live_text(true);
+                self.flash_meta("LIVE TEXT ON");
+                "live text on".to_string()
+            }
+            Some(_) => {
+                self.fetch_live();
+                "live text on, once its model is downloaded".to_string()
+            }
+            None => {
+                let name = self.st.spoken.language().name.to_uppercase();
+                self.flash_meta_for(&format!("NO LIVE TEXT IN {name} YET"), Duration::from_secs(6));
+                format!(
+                    "live text on, but there's none in {} yet: only English, German, Spanish, Chinese and Vietnamese",
+                    self.st.spoken.language().name
+                )
+            }
+        };
+        self.push_tray();
+        match saved {
+            Ok(()) => Reply::state(said),
+            Err(e) => Reply::state(format!("{said} until fscd restarts (not saved: {e:#})")),
+        }
+    }
+
+    /// The language live text would be in, if it can be: the one spoken
+    /// (not "auto"), where there's a model for it.
+    fn live_language(&self) -> Option<&'static str> {
+        let sp = &self.st.spoken;
+        (sp.whisper == sp.code).then_some(sp.code).filter(|c| fsc_core::models::LIVE_LANGUAGES.contains(c))
+    }
+
+    /// With live text on, download the language's model if it isn't here
+    /// (once at a time); the audio side takes it up once it's in.
+    fn fetch_live(&mut self) {
+        let Some(code) = self.live_language().filter(|c| self.cfg.voice.live_text && !fsc_core::models::has_live(c)) else { return };
+        if self.st.live_fetching.is_some() {
+            return;
+        }
+        self.st.live_fetching = Some(0);
+        self.flash_meta_for("DOWNLOADING LIVE TEXT…", Duration::from_secs(60));
+        self.push_tray();
+        let tx = self.events.clone();
+        std::thread::spawn(move || {
+            let files = fsc_core::models::live_files(code);
+            let mut result = Ok(None);
+            let mut last = u32::MAX;
+            for (i, m) in files.iter().enumerate() {
+                if m.path.exists() {
+                    continue;
+                }
+                let r = fsc_core::models::download(m, |done, total| {
+                    // Mostly the decoder: count by files, and within the big ones.
+                    let within = total.map_or(0, |t| done * 100 / t.max(1)) as usize;
+                    let pct = ((i * 100 + within) / files.len()).min(99) as u32;
+                    if pct != last && pct.is_multiple_of(5) {
+                        last = pct;
+                        let _ = tx.send_blocking(AppEvent::LiveFetch(Ok(Some(pct))));
+                    }
+                });
+                if let Err(e) = r {
+                    result = Err(format!("{e:#}"));
+                    break;
+                }
+            }
+            let _ = tx.send_blocking(AppEvent::LiveFetch(result));
+        });
+    }
+
+    fn live_fetch(&mut self, progress: Result<Option<u32>, String>) {
+        match progress {
+            Ok(Some(pct)) => {
+                self.st.live_fetching = Some(pct);
+                self.flash_meta_for(&format!("DOWNLOADING LIVE TEXT · {pct}%"), Duration::from_secs(60));
+            }
+            Ok(None) => {
+                eprintln!("fsc: downloaded the live-text model");
+                self.st.live_fetching = None;
+                self.audio.set_live_text(self.cfg.voice.live_text);
+                self.flash_meta_for("LIVE TEXT ON", Duration::from_secs(4));
+                // The language may have changed meanwhile.
+                self.fetch_live();
+            }
+            Err(e) => {
+                eprintln!("fsc: could not download the live-text model: {e}");
+                self.st.live_fetching = None;
+                self.flash_meta_for("LIVE TEXT: DOWNLOAD FAILED", Duration::from_secs(8));
+            }
+        }
+        self.push_tray();
     }
 
     /// The speaker model isn't here: download it, then start learning.
@@ -3136,6 +3261,13 @@ impl Controller {
     /// Re-derive the displayed phase and push it everywhere.
     fn refresh(&mut self) {
         self.st.viz.phase = self.st.phase();
+        // Live text shows until what was said is in the conversation.
+        let st = &self.st;
+        let still = st.listening.is_some() || st.transcribing || matches!(st.spot, Spot::Hearing | Spot::Finishing);
+        if !st.live.is_empty() && !still {
+            self.st.live.clear();
+            self.effects.push(Effect::LiveText(String::new()));
+        }
         self.push_tray();
     }
 
@@ -3194,6 +3326,8 @@ impl Controller {
             voice: st.wanted.clone().unwrap_or_else(|| st.voice_name.clone()),
             fetching: st.fetching.clone(),
             my_voice: st.my_voice,
+            live_text: self.cfg.voice.live_text,
+            live_fetching: st.live_fetching,
             update: st.updates.shown.clone(),
         };
         if st.menu_sent.as_ref() != Some(&menu) {

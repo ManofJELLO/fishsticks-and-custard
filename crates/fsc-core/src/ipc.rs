@@ -44,6 +44,9 @@ pub enum Command {
     New,
     /// Mute the wake word. `None` toggles.
     Mute { on: Option<bool> },
+    /// Show what's being said as it's said (`[voice] live_text`; downloads
+    /// the language's model). `None` toggles.
+    LiveText { on: Option<bool> },
     /// Listen for another wake phrase from now on (saved), or say which
     /// one it listens for (`None`).
     Wake { phrase: Option<String> },

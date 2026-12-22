@@ -12,7 +12,7 @@
 use std::path::PathBuf;
 
 use crate::config::VoiceConfig;
-use crate::model_hashes::{PIPER_REV, SHA256, SILERO_REV, SPEAKER_REV, WHISPER_REV};
+use crate::model_hashes::{MOONSHINE_REV, PIPER_REV, SHA256, SILERO_REV, SPEAKER_REV, WHISPER_REV};
 
 pub struct ModelFile {
     /// What it's for, shown while downloading.
@@ -30,7 +30,10 @@ impl ModelFile {
     /// voice or whisper model named in the config but not known here.
     pub fn sha256(&self) -> Option<&'static str> {
         let name = self.path.file_name()?.to_str()?;
-        SHA256.iter().find(|(n, _)| *n == name).map(|(_, sha)| *sha)
+        // A live-text model's files are named alike in each language's folder.
+        let folder = self.path.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str()).filter(|f| f.contains("-streaming-"));
+        let key = folder.map_or_else(|| name.to_string(), |f| format!("{f}/{name}"));
+        SHA256.iter().find(|(n, _)| *n == key).map(|(_, sha)| *sha)
     }
 }
 
@@ -228,6 +231,40 @@ fn sha256_of(path: &std::path::Path) -> std::io::Result<String> {
     Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// The languages live text can show (`[voice] live_text`): those of
+/// Moonshine's streaming models (MIT) that FSC speaks. Its Korean and
+/// Ukrainian models are only under a non-commercial licence.
+pub const LIVE_LANGUAGES: &[&str] = &["en", "de", "es", "zh", "vi"];
+
+/// Where a language's live-text model goes.
+pub fn live_dir(code: &str) -> PathBuf {
+    models_dir().join("moonshine").join(format!("tiny-streaming-{code}"))
+}
+
+/// The files of `code`'s live-text model (none for a language without one).
+pub fn live_files(code: &str) -> Vec<ModelFile> {
+    if !LIVE_LANGUAGES.contains(&code) {
+        return Vec::new();
+    }
+    let dir = live_dir(code);
+    let folder = format!("tiny-streaming-{code}");
+    ["frontend.model.ort", "frontend.weights.ort", "encoder.ort", "adapter.ort", "cross_kv.ort", "decoder_kv.ort", "streaming_config.json", "tokenizer.bin"]
+        .into_iter()
+        .map(|f| ModelFile {
+            label: "live text (Moonshine)",
+            url: Some(format!("https://download.moonshine.ai/model/{folder}/{MOONSHINE_REV}/{f}")),
+            path: dir.join(f),
+            optional: true,
+        })
+        .collect()
+}
+
+/// `code`'s live-text model is all there (not checked: see `verified`).
+pub fn has_live(code: &str) -> bool {
+    let files = live_files(code);
+    !files.is_empty() && files.iter().all(|m| m.path.exists())
+}
+
 /// "en_GB-alan-medium" -> ".../en/en_GB/alan/medium/en_GB-alan-medium"
 fn piper_base_url(voice: &str) -> Option<String> {
     let mut parts = voice.splitn(3, '-');
@@ -297,6 +334,9 @@ pub fn required(v: &VoiceConfig) -> Vec<ModelFile> {
     // Once the user's voice is learned, it's recognised with this.
     if crate::paths::voice_print().is_some_and(|p| p.exists()) {
         out.push(speaker_file());
+    }
+    if v.live_text {
+        out.extend(live_files(v.spoken().code));
     }
     out
 }
