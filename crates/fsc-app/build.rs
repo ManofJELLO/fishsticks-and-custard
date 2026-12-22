@@ -24,10 +24,6 @@ fn private_gui_headers() -> Option<PathBuf> {
 
 fn main() {
     println!("cargo:rerun-if-env-changed=QMAKE");
-    // fsc_qt.h asks the compositor for its protocols (has_layer_shell).
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
-        println!("cargo:rustc-link-lib=wayland-client");
-    }
     // fsc_qt.h blurs the popup's window on Windows 11 (float_window).
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         println!("cargo:rustc-link-lib=dwmapi");
@@ -72,4 +68,11 @@ fn main() {
         // compiled by packaging/release/shaders.sh, so building needs no qsb.
         .qrc_resources(["shaders/neu.frag.qsb"])
         .build();
+    // fsc_qt.h asks the compositor for its protocols (has_layer_shell), and
+    // cpp/blur.cpp for blur. Said after the build above, so the linker meets
+    // the library after the code that needs it: bfd (Nix on ARM) drops it
+    // otherwise.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+        println!("cargo:rustc-link-lib=wayland-client");
+    }
 }
