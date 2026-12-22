@@ -143,7 +143,7 @@ pub(crate) fn prompt_for(language: &str, phrase: &str) -> String {
 
 /// For `Listen::Over`: the short things said over a reply, so a lone word is
 /// heard as the command it was ("Wait." not "Right.").
-const OVER_PROMPT: &str = "Stop. Wait. Go on. Louder. Quieter. Faster. Slower. Say that again. Mm-hm. Yeah.";
+pub(crate) const OVER_PROMPT: &str = "Stop. Wait. Go on. Louder. Quieter. Faster. Slower. Say that again. Mm-hm. Yeah.";
 
 /// whisper.cpp found a GPU but couldn't start it, so it runs on the CPU.
 static GPU_FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

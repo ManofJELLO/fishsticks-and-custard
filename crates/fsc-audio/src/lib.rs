@@ -2293,7 +2293,9 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         let playing = self.speaking.as_ref().is_some_and(|s| s.active)
             && (self.paused.is_none() || self.held_since.is_some())
             && !self.spotted;
-        self.conversation && self.cfg.interrupt && (playing || self.barge.over.is_some())
+        // With interrupting off, it still listens for "go on" when held.
+        let listen = self.cfg.interrupt || (self.cfg.commands && self.held_since.is_some());
+        self.conversation && listen && (playing || self.barge.over.is_some())
     }
 
     /// What the mic heard over our speech (`tapped`: the chunks with their
@@ -2437,18 +2439,27 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         let language = self.stt.as_ref().map(|s| s.language()).unwrap_or_default();
         let not_them = |why: String| Err((why, Passed::NotTheUser));
         let brief = |why: String| Err((why, Passed::Brief));
-        let stop = says_stop(&text, &language);
+        let command = commands::heard(&text, &language).filter(|_| self.cfg.commands);
+        // Every way the commands have of saying it ("Ruhe!", "okay, stop please").
+        let stop = says_stop(&text, &language) || command == Some(SpokenCommand::Stop);
         let verdict = if voice.is_some_and(|v| v < speaker::SAME) {
             not_them(format!("a voice that isn't the user's ({:.2} like theirs)", voice.unwrap_or_default()))
         } else if words_of(&text).is_empty() && !text.chars().any(char::is_alphanumeric) {
             not_them("no words in it".to_string())
         } else if sounds_like_ours(&text, &spoken) {
             not_them("our own voice coming back".to_string())
+        } else if !self.asking && command.is_none() && sounds_like_ours(&text, &[stt::OVER_PROMPT]) {
+            // Whisper can make noise into its prompt (a command made of its
+            // words, "say that again", is one).
+            not_them(format!("the prompt echoed back, {:?}", first_words(&text, 4)))
         } else if self.asking {
             Ok(()) // a "yes" or "no" to the question being asked
-        } else if let Some(c) = commands::heard(&text, &language).filter(|c| self.cfg.commands && *c != SpokenCommand::Stop) {
+        } else if let Some(c) = command.filter(|c| *c != SpokenCommand::Stop) {
             eprintln!("fsc: heard {c:?} over the reply");
             return self.barge_command(c);
+        } else if !self.cfg.interrupt {
+            // Only listening for "go on", as it was held.
+            brief(format!("not a command, {:?}", first_words(&text, 4)))
         } else if !stop && just_a_nod(&text, &language) && o.talked < 2 * BARGE_GOING_ON {
             brief(format!("a nod, {:?}", first_words(&text, 4)))
         } else if o.short && !stop && word_count(&text, &language) < BARGE_SHORT_WORDS {
@@ -2459,7 +2470,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         };
         // Just "stop": that isn't a question, so it's left out (but it is
         // the answer to one).
-        let keep = self.asking || !only_stop(&text, &language);
+        let keep = self.asking || !(only_stop(&text, &language) || command == Some(SpokenCommand::Stop));
         match verdict {
             Ok(()) => {
                 eprintln!("fsc: the user talked over the reply ({secs:.1}s of speech): stopped it to listen");
@@ -2509,7 +2520,8 @@ impl<F: Fn(AudioEvent)> Engine<F> {
 
     /// Hold our speech where it is for the user ("wait").
     fn hold(&mut self) {
-        let Some(s) = self.speaking.as_ref().filter(|s| s.active) else { return };
+        // Not started yet, it's held before it does.
+        let Some(s) = self.speaking.as_ref().filter(|s| s.active || s.more()) else { return };
         let now = Instant::now();
         s.player.pause(true);
         self.paused.get_or_insert(now);
@@ -2613,6 +2625,8 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                         }
                         // Nothing playing and nothing left: report done so the UI moves on.
                         if !s.active && s.queue.is_empty() {
+                            (self.held_since, self.paused, self.paused_from) = (None, None, None);
+                            s.player.pause(false);
                             s.idle_since = Some(Instant::now());
                             s.asked = None;
                             (self.emit)(AudioEvent::SpeakingDone);
@@ -2652,6 +2666,9 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 _ => String::new(),
             };
             eprintln!("fsc: finished speaking (output latency {} ms{dry}{echo})", s.player.latency().as_millis());
+            // Held or paused as the last of it played: nothing is now.
+            (self.held_since, self.paused, self.paused_from) = (None, None, None);
+            s.player.pause(false);
             s.active = false;
             s.asked = None;
             s.dry = Default::default();

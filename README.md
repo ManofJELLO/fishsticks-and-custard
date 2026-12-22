@@ -350,7 +350,7 @@ after the wake phrase (*"Fishsticks and custard, louder"*):
 
 | Say | It |
 |---|---|
-| *"stop"* | stops the reply (with nothing to stop, it ends the conversation) |
+| *"stop"* | stops the reply, and the agent if it's still working |
 | *"wait"*, *"hold on"* | holds the reply where it is; *"go on"* carries on |
 | *"say that again"* | reads the last reply again |
 | *"louder"*, *"quieter"* | changes how loud its voice is (saved as `volume`) |
@@ -359,7 +359,9 @@ after the wake phrase (*"Fishsticks and custard, louder"*):
 | *"goodbye"*, *"hang up"* | ends the conversation |
 | *"mute"* | mutes the wake word |
 
-Only the whole of what you say counts: *"how do I stop a timer?"* goes to the agent.
+Only the whole of what you say counts: *"how do I stop a timer?"* goes to the agent. And
+with nothing being said, *"go on"*, *"continue"* or *"cancel"* answers the agent, as it
+would if it had just asked you something.
 Each works in every language FSC speaks (*"lauter"*, *"plus fort"*, *"大声点"*), and in
 English whatever the language. A single word is sometimes misheard: if so, say it again,
 or press **Esc**. To turn these off, set `commands = false` under `[voice]`.

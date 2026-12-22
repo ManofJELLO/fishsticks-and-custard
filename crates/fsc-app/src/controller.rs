@@ -1019,7 +1019,9 @@ impl Controller {
                     self.spoken_answer(&id, &text);
                     return;
                 }
-                if let Some(c) = self.command_in(&text) {
+                // Only where it's for FSC: "go ahead" or "cancel" with nothing
+                // playing answers the agent.
+                if let Some(c) = self.command_in(&text).filter(|c| self.takes(*c, false)) {
                     self.spoken_command(c, false);
                     return;
                 }
@@ -2443,11 +2445,23 @@ impl Controller {
         match command {
             // Busy? Saying the name is talking over the reply: stop it and
             // send this once it has stopped.
-            Some(c) => match self.command_in(&c) {
+            Some(c) => match self.command_in(&c).filter(|cmd| self.takes(*cmd, true)) {
                 Some(cmd) => self.spoken_command(cmd, false),
                 None => self.ask_or_queue(c, true),
             },
             None => self.listen_inner(false),
+        }
+    }
+
+    /// Whether a command heard as a whole transcript is one for FSC now, not
+    /// an answer to the agent: "continue" or "cancel" are only FSC's while
+    /// it's speaking (or "stop", the agent working; or after the wake phrase).
+    fn takes(&self, c: SpokenCommand, woken: bool) -> bool {
+        let speaking = self.st.speaking || self.st.speech_pending;
+        match c {
+            SpokenCommand::Resume => speaking,
+            SpokenCommand::Stop => woken || speaking || self.st.claude.busy(),
+            _ => true,
         }
     }
 
@@ -2464,8 +2478,7 @@ impl Controller {
         self.st.empty_follow_ups = 0;
         let speaking = self.st.speaking || self.st.speech_pending;
         match c {
-            // Nothing to stop: it's to stop listening.
-            SpokenCommand::Stop if !speaking && !self.st.claude.busy() => return self.hang_up(),
+            SpokenCommand::Stop if !speaking && !self.st.claude.busy() => self.flash_meta("NOTHING TO STOP"),
             SpokenCommand::Stop => {
                 self.interrupt();
                 self.flash_meta("STOPPED");
@@ -2474,7 +2487,13 @@ impl Controller {
                 if !over {
                     self.audio.hold_speech(true);
                 }
-                self.flash_meta_for("WAITING · SAY GO ON", Duration::from_secs(10));
+                // Outside a conversation nothing hears a plain "go on".
+                let say = if self.st.conversation {
+                    "WAITING · SAY GO ON".to_string()
+                } else {
+                    format!("WAITING · SAY {}, GO ON", self.st.wake_phrase.to_uppercase())
+                };
+                self.flash_meta_for(&say, Duration::from_secs(10));
             }
             SpokenCommand::Pause => self.flash_meta("NOTHING TO PAUSE"),
             SpokenCommand::Resume => {
@@ -2483,6 +2502,9 @@ impl Controller {
                     self.flash_meta("GOING ON");
                 }
             }
+            // Read again now, the rest of a reply still coming wouldn't be
+            // spoken (`reading`); over speech, that carries on.
+            SpokenCommand::Repeat if self.st.claude.busy() => self.flash_meta("STILL ANSWERING · ASK AGAIN WHEN IT'S DONE"),
             SpokenCommand::Repeat => match self.history.last_reply() {
                 Some(id) => {
                     if self.st.reading == Some(id) {
