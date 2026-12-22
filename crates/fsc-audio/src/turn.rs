@@ -95,6 +95,9 @@ pub struct Ender {
     was: usize,
     /// Said what it decided, for this pause.
     told: bool,
+    /// How the words ended, once known in this pause: a sound that isn't
+    /// quite speech can throw the transcript away mid-pause, not this.
+    words: Option<Ending>,
 }
 
 impl Default for Ender {
@@ -106,7 +109,7 @@ impl Default for Ender {
 impl Ender {
     /// Without the model, a pause of the usual length ends it, as ever.
     pub fn new(model: Option<Shared>) -> Self {
-        Self { model, asking: None, p: None, asked: 0, was: 0, told: false }
+        Self { model, asking: None, p: None, asked: 0, was: 0, told: false, words: None }
     }
 
     /// `silence`: the pause so far; `pause`: the usual pause that ends
@@ -119,6 +122,8 @@ impl Ender {
             *self = Self::new(self.model.take());
         }
         self.was = silence;
+        let words = words.or(self.words);
+        self.words = words;
         let Some(model) = self.model.clone() else { return Step { done: silence > pause, transcribe: false } };
         if let Some(rx) = &self.asking {
             match rx.try_recv() {
@@ -143,7 +148,9 @@ impl Ender {
         if silence <= pause {
             return Step { done: false, transcribe: sure };
         }
-        if self.asking.is_some() && silence <= pause + LATE {
+        // An answer still on its way only matters if the words trail off
+        // (it may then wait longer), or aren't in yet.
+        if self.asking.is_some() && words.is_none_or(|w| w == Ending::Unfinished) && silence <= pause + LATE {
             return Step { done: false, transcribe: sure };
         }
         // Longer only when the words agree: on real talk (AMI meetings), the
@@ -156,9 +163,11 @@ impl Ender {
         Step { done: true, transcribe: false }
     }
 
+    /// The last answer stands until the new one's in: on a slow PC the
+    /// second can come after the pause is over, and without the first, a
+    /// pause after "um" would end what's said.
     fn ask(&mut self, model: Shared, audio: Vec<f32>) {
         self.asked += 1;
-        self.p = None;
         let (tx, rx) = mpsc::channel();
         let run = move || {
             let mut turn = model.lock().unwrap_or_else(|e| e.into_inner());
@@ -315,7 +324,7 @@ mod tests {
     /// again), at a pause of `silence`.
     fn answered(p: f32, silence: usize) -> Ender {
         let model = Arc::new(Mutex::new(Turn::load(crate::tests::test_env()).unwrap()));
-        Ender { model: Some(model), asking: None, p: Some(p), asked: 2, was: silence, told: false }
+        Ender { model: Some(model), asking: None, p: Some(p), asked: 2, was: silence, told: false, words: None }
     }
 
     #[test]
@@ -372,5 +381,20 @@ mod tests {
         assert_eq!(e.asked, 2);
         // Its answer in or not, done by then (without words, never longer).
         assert!(e.step(PAUSE + LATE + 1, PAUSE, || tone.clone(), None).done);
+        // Trailing off ("um"): the first answer holds while the second is on
+        // its way, however late it comes.
+        let mut e = Ender::new(e.model.take());
+        e.step(ASK_AFTER, PAUSE, || tone.clone(), None);
+        while e.asking.is_some() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            e.step(ASK_AFTER + 1, PAUSE, || tone.clone(), None);
+        }
+        let um = Some(Ending::Unfinished);
+        e.step(PAUSE * 2 / 3, PAUSE, || tone.clone(), um);
+        assert_eq!(e.asked, 2);
+        assert!(!e.step(PAUSE + LATE + 1, PAUSE, || tone.clone(), um).done, "waits longer");
+        // The transcript thrown away (a sound that's almost speech): the words' say still stands.
+        assert!(!e.step(PAUSE + LATE + 2, PAUSE, || tone.clone(), None).done, "still waits");
+        assert!(e.step(2 * PAUSE + 1, PAUSE, || tone.clone(), um).done);
     }
 }

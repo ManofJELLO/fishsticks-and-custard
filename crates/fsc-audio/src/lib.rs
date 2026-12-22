@@ -416,6 +416,11 @@ struct LiveRun {
 
 /// Live text is made again after this much more audio (0.4 s).
 const LIVE_EVERY: usize = MIC_RATE as usize * 2 / 5;
+/// After the wake phrase, the end-of-turn model's "sounds finished" starts
+/// transcribing only after this much real quiet: a breath or a murmur just
+/// under speech drops what's being transcribed, and mustn't restart it at
+/// every chunk.
+const EARLY_QUIET: usize = MIC_RATE as usize / 8;
 
 impl LiveRun {
     /// Hearing from `from` in what's been listened to.
@@ -423,13 +428,16 @@ impl LiveRun {
         let (tx, audio) = mpsc::channel::<Vec<f32>>();
         let (said, rx) = mpsc::channel();
         let run = move || {
-            let mut live = model.lock().unwrap_or_else(|e| e.into_inner());
-            let mut stream = live.stream();
+            // Locked only while it works, never while it waits: a run whose
+            // utterance is over mustn't hold up the next one's.
+            let lock = || model.lock().unwrap_or_else(|e| e.into_inner());
+            let mut stream = lock().stream();
             let (mut since, mut last) = (0, String::new());
             while let Ok(first) = audio.recv() {
                 // Whatever's come meanwhile, at once.
                 let more: Vec<f32> = std::iter::once(first).chain(audio.try_iter()).flatten().collect();
                 since += more.len();
+                let mut live = lock();
                 if let Err(e) = live.hear(&mut stream, &more) {
                     eprintln!("fsc: live text stopped: {e:#}");
                     return;
@@ -922,7 +930,10 @@ impl WakeDetector {
                                 self.jobs.extend(job);
                             }
                         }
-                    } else if self.heard && self.ahead.is_none() && (self.pause.quiet >= stt.ahead_after() || step.transcribe) {
+                    } else if self.heard
+                        && self.ahead.is_none()
+                        && (self.pause.quiet >= stt.ahead_after() || (step.transcribe && self.pause.quiet >= EARLY_QUIET))
+                    {
                         let seg = seg.clone();
                         self.ahead = self.transcribe(stt, seg, true, phrase);
                     } else if let Check::Due(at) = self.check
@@ -1184,51 +1195,87 @@ fn after_phrase(text: &str, phrase: &str, language: &str) -> String {
     let phrase: Vec<String> = phrase.split_whitespace().map(plain).filter(|w| !w.is_empty()).collect();
     let words: Vec<&str> = text.split_whitespace().collect();
     let Some(last) = phrase.last() else { return text.to_string() };
+    // Chinese has no spaces to count words by: all of it, rather than none.
+    if language == "zh" {
+        return text.to_string();
+    }
     let near = words.iter().take(phrase.len() + 2).rposition(|w| plain(w) == *last);
     let skip = near.map_or(phrase.len(), |i| i + 1);
     words.get(skip..).map(|w| w.join(" ")).unwrap_or_default()
 }
 
 /// The live-text model for the language whisper is set to, loaded once (it's
-/// for the language spoken, so not for "auto"); none if live text is off,
-/// or the model isn't downloaded or doesn't check out.
-fn live_model(
-    loaded: &mut Option<(String, Arc<std::sync::Mutex<live::Live>>)>,
-    failed: &mut Option<String>,
-    cfg: &VoiceConfig,
-    stt: Option<&Stt>,
-    env: Option<&ort::environment::Environment>,
-) -> Option<Arc<std::sync::Mutex<live::Live>>> {
-    if !cfg.live_text {
-        return None;
-    }
-    let code = stt?.language();
-    if let Some((c, m)) = loaded.as_ref()
-        && *c == code
-    {
-        return Some(m.clone());
-    }
-    if failed.as_deref() == Some(code.as_str()) || !models::has_live(&code) {
-        return None;
-    }
-    let files = models::live_files(&code);
-    let fail = |failed: &mut Option<String>, why: String| {
-        eprintln!("fsc: no live text in {code}: {why}");
-        *failed = Some(code.clone());
-        None
-    };
-    if !files.iter().all(models::verified) {
-        return fail(failed, "its model doesn't check out (fsc fetch-models gets it again)".into());
-    }
-    let t = Instant::now();
-    match live::Live::load(env?, &models::live_dir(&code)) {
-        Ok(m) => {
-            eprintln!("fsc: live text in {code}, loaded in {:.2}s", t.elapsed().as_secs_f32());
-            let m = Arc::new(std::sync::Mutex::new(m));
-            *loaded = Some((code, m.clone()));
-            Some(m)
+/// for the language spoken, so not for "auto"), on a thread of its own: it
+/// takes a moment, and the engine mustn't stop listening meanwhile.
+type LiveLoad = mpsc::Receiver<Result<live::Live, String>>;
+
+#[derive(Default)]
+struct LiveModel {
+    loaded: Option<(String, Arc<std::sync::Mutex<live::Live>>)>,
+    /// The language being loaded, its model when it's in, and since when.
+    loading: Option<(String, LiveLoad, Instant)>,
+    /// The language whose model wouldn't load.
+    failed: Option<String>,
+}
+
+impl LiveModel {
+    /// The model, once it's ready; none if live text is off, or the model
+    /// isn't downloaded or doesn't check out. Starts loading it if need be.
+    fn get(&mut self, cfg: &VoiceConfig, stt: Option<&Stt>, env: Option<&ort::environment::Environment>) -> Option<Arc<std::sync::Mutex<live::Live>>> {
+        if !cfg.live_text {
+            return None;
         }
-        Err(e) => fail(failed, format!("{e:#}")),
+        let code = stt?.language();
+        if let Some((c, m)) = &self.loaded
+            && *c == code
+        {
+            return Some(m.clone());
+        }
+        if let Some((c, rx, t)) = &self.loading {
+            if *c == code {
+                let got = match rx.try_recv() {
+                    Err(mpsc::TryRecvError::Empty) => return None,
+                    Ok(got) => got,
+                    Err(mpsc::TryRecvError::Disconnected) => Err("its loader stopped".to_string()),
+                };
+                let took = t.elapsed();
+                self.loading = None;
+                return match got {
+                    Ok(m) => {
+                        eprintln!("fsc: live text in {code}, loaded in {:.2}s", took.as_secs_f32());
+                        let m = Arc::new(std::sync::Mutex::new(m));
+                        self.loaded = Some((code, m.clone()));
+                        Some(m)
+                    }
+                    Err(why) => {
+                        eprintln!("fsc: no live text in {code}: {why}");
+                        self.failed = Some(code);
+                        None
+                    }
+                };
+            }
+            // For another language: that one's no longer wanted.
+            self.loading = None;
+        }
+        if self.failed.as_deref() == Some(code.as_str()) || !models::has_live(&code) {
+            return None;
+        }
+        let env = env?.clone();
+        let (tx, rx) = mpsc::channel();
+        let lang = code.clone();
+        let load = move || {
+            let files = models::live_files(&lang);
+            let got = if !files.iter().all(models::verified) {
+                Err("its model doesn't check out (fsc fetch-models gets it again)".to_string())
+            } else {
+                live::Live::load(&env, &models::live_dir(&lang)).map_err(|e| format!("{e:#}"))
+            };
+            let _ = tx.send(got);
+        };
+        if std::thread::Builder::new().name("fsc-live-load".into()).spawn(load).is_ok() {
+            self.loading = Some((code, rx, Instant::now()));
+        }
+        None
     }
 }
 
@@ -1378,10 +1425,8 @@ struct Engine<F> {
     speaker: Option<speaker::Shared>,
     /// The end-of-turn model, unless `smart_turn` is off.
     turn: Option<turn::Shared>,
-    /// The live-text model, and the language it's for.
-    live: Option<(String, Arc<std::sync::Mutex<live::Live>>)>,
-    /// The language whose live-text model wouldn't load.
-    live_failed: Option<String>,
+    /// The live-text model (`[voice] live_text`).
+    live: LiveModel,
     /// The user's voice, once learned.
     known: Option<Arc<speaker::Known>>,
     learning: Option<Learning>,
@@ -1466,8 +1511,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             user: near::Voice::default(),
             speaker: None,
             turn: None,
-            live: None,
-            live_failed: None,
+            live: LiveModel::default(),
             known: None,
             learning: None,
             speaking: None,
@@ -1706,12 +1750,11 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             }
             Cmd::LiveText(on) => {
                 self.cfg.live_text = on;
-                self.live_failed = None;
-                if !on {
-                    self.live = None;
-                    if let Some(l) = self.listening.as_mut() {
-                        l.live_text = None;
-                    }
+                // Off: the model goes. On: one that failed is tried again
+                // (its download may have been fixed meanwhile).
+                self.live = LiveModel::default();
+                if !on && let Some(l) = self.listening.as_mut() {
+                    l.live_text = None;
                 }
             }
             Cmd::ForgetVoice => {
@@ -1904,6 +1947,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         if done && l.follow_up && l.speech_start.is_some() && let Some(below) = l.gate.distant() {
             eprintln!("fsc: ignored what a voice {below:.0} dB quieter than the user's said");
             l.start_over(Gate::new(self.cfg.ignore_quieter_by, self.user));
+            (self.emit)(AudioEvent::Live(String::new()));
             (self.emit)(AudioEvent::TooQuiet);
             return;
         }
@@ -1919,6 +1963,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 Some(like) if like < speaker::SAME => {
                     eprintln!("fsc: ignored a voice that isn't the user's ({like:.2} like theirs)");
                     l.start_over(Gate::new(self.cfg.ignore_quieter_by, self.user));
+                    (self.emit)(AudioEvent::Live(String::new()));
                     (self.emit)(AudioEvent::OtherVoice);
                     return;
                 }
@@ -1943,7 +1988,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             && !l.dictate
             && l.live_text.is_none()
             && let Some(start) = l.speech_start
-            && let Some(model) = live_model(&mut self.live, &mut self.live_failed, &self.cfg, self.stt.as_deref(), self.env.as_ref())
+            && let Some(model) = self.live.get(&self.cfg, self.stt.as_deref(), self.env.as_ref())
         {
             l.live_text = LiveRun::start(model, start.saturating_sub(PAD));
         }
@@ -2393,7 +2438,11 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         if det.turn.is_none() {
             det.turn = self.turn.clone();
         }
-        det.live_model = if wake { live_model(&mut self.live, &mut self.live_failed, &self.cfg, Some(stt.as_ref()), self.env.as_ref()) } else { None };
+        det.live_model = if wake { self.live.get(&self.cfg, Some(stt.as_ref()), self.env.as_ref()) } else { None };
+        if det.live_model.is_none() {
+            // Off, or no longer listened for (muted): its run lets go.
+            det.live = None;
+        }
         let hit = detect_wake(det, fresh, vad, stt, &self.cfg, margin, known);
         let news = det.take_news();
         if !wake {
@@ -3702,6 +3751,7 @@ mod tests {
         assert_eq!(after_phrase("Fish sticks and custard, tell me", phrase, "en"), "tell me");
         assert_eq!(after_phrase("Fish sticks in custody tell me", phrase, "en"), "custody tell me");
         assert_eq!(after_phrase("Basics and", phrase, "en"), "");
+        assert_eq!(after_phrase("费士提克斯今天天气怎么样", phrase, "zh"), "费士提克斯今天天气怎么样");
     }
 
     /// A word that trails off after the pause began doesn't hold up the end,

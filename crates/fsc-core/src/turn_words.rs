@@ -19,58 +19,44 @@ pub enum Ending {
 
 /// Sounds made while thinking, in any language: more is coming, even when
 /// whisper puts a question mark after one. ("Eh?" isn't here: it can end a
-/// question.)
+/// question.) None may be a word that ends a sentence in another language.
 const THINKING: &[&str] = &[
-    "um", "umm", "uh", "uhm", "er", "erm", "hmm", "hm", "äh", "ähm", "öhm", "euh", "heu", "em", "ehm", "eee", "yyy", "ăă", "îm",
-    "ıı", "э", "эм", "ээ", "ем", "ờ", "ừm", "उम", "अं", "음",
+    "um", "umm", "uh", "uhm", "hmm", "hm", "äh", "ähm", "öhm", "euh", "heu", "ehm", "eee", "yyy", "ăă", "îm", "ıı", "э", "эм", "ээ",
+    "ờ", "ừm", "उम", "अं", "음",
 ];
 
-/// Per language, words a sentence doesn't end on: articles, conjunctions,
-/// the prepositions that never end one, possessives. Short and sure rather than long: one wrong here makes FSC wait
-/// longer for someone who was done. Languages not here go by the model
-/// alone.
+/// Thinking sounds that are words elsewhere: German "er" (he), Danish and
+/// Norwegian "er" (is), Russian "ем" (I eat).
+const THINKING_IN: &[(&str, &[&str])] = &[("en", &["er", "erm"]), ("uk", &["ем"])];
+
+/// Per language, words a sentence doesn't end on: conjunctions, the
+/// prepositions and articles that never end one. Not those that are also
+/// pronouns or particles, which often do: German "das" ("Lösch das."),
+/// "mit" ("Kommst du mit?"), French "le" ("Fais-le."), Swedish "av" ("Stäng
+/// av."), "mine" ("To jest moje."). Short and sure rather than long: one
+/// wrong here makes FSC wait longer for someone who was done. Languages not
+/// here go by the model alone.
 const DANGLING: &[(&str, &[&str])] = &[
     ("en", &["the", "a", "an", "and", "or", "but", "because", "of", "for", "with", "from", "about", "into", "than", "if", "my", "your", "our", "their"]),
-    (
-        "de",
-        &[
-            "der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einem", "einer", "und", "oder", "aber", "weil", "dass",
-            "wenn", "mit", "von", "für", "zum", "zur", "mein", "meine", "dein", "deine",
-        ],
-    ),
-    (
-        "fr",
-        &[
-            "le", "la", "les", "l", "un", "une", "des", "du", "et", "ou", "mais", "parce", "que", "qu", "si", "de", "d", "avec", "pour",
-            "dans", "mon", "ma", "mes", "ton", "ta", "tes",
-        ],
-    ),
-    (
-        "es",
-        &[
-            "el", "la", "los", "las", "un", "una", "unos", "unas", "y", "o", "pero", "porque", "que", "si", "de", "del", "con", "para",
-            "mi", "mis", "tu", "tus", "este",
-        ],
-    ),
-    (
-        "it",
-        &["il", "lo", "la", "i", "gli", "le", "un", "uno", "una", "e", "o", "ma", "perché", "che", "se", "di", "del", "della", "con", "per", "mio", "mia"],
-    ),
-    ("pt", &["o", "a", "os", "as", "uma", "e", "ou", "mas", "porque", "que", "se", "de", "do", "da", "com", "para", "meu", "minha", "hum", "éh", "ãh"]),
-    ("nl", &["de", "het", "een", "en", "of", "maar", "omdat", "dat", "als", "van", "met", "voor", "mijn", "jouw"]),
-    ("sv", &["en", "ett", "och", "eller", "men", "för att", "att", "om", "av", "med", "min", "mitt", "öh"]),
-    ("da", &["en", "et", "og", "eller", "men", "fordi", "at", "hvis", "af", "med", "min", "mit", "øh", "øhm"]),
-    ("no", &["en", "et", "ei", "og", "eller", "men", "fordi", "at", "hvis", "av", "med", "min", "mitt", "øh"]),
-    ("pl", &["i", "a", "albo", "lub", "ale", "bo", "że", "jeśli", "z", "ze", "dla", "mój", "moja", "moje"]),
-    ("cs", &["a", "nebo", "ale", "protože", "že", "jestli", "s", "se", "z", "pro", "můj", "moje"]),
-    ("ru", &["и", "или", "но", "потому", "что", "чтобы", "если", "с", "со", "для", "мой", "моя", "моё", "мои", "ну"]),
-    ("uk", &["і", "й", "та", "або", "але", "бо", "що", "щоб", "якщо", "з", "із", "для", "мій", "моя", "моє", "мої", "ну"]),
-    ("ro", &["și", "sau", "dar", "pentru", "că", "dacă", "cu", "de", "din", "meu", "mea", "păi"]),
+    ("de", &["des", "und", "oder", "aber", "weil", "dass", "wenn", "von", "für", "zum", "zur"]),
+    ("fr", &["l", "et", "ou", "mais", "parce", "que", "qu", "de", "d", "pour", "dans", "mon", "ma", "mes", "ton", "ta", "tes"]),
+    ("es", &["el", "la", "los", "las", "y", "o", "pero", "porque", "que", "de", "del", "con", "para", "mi", "mis", "tu", "tus"]),
+    ("it", &["il", "gli", "un", "e", "o", "ma", "perché", "che", "se", "di", "del", "della", "con", "per"]),
+    ("pt", &["os", "e", "ou", "mas", "porque", "que", "se", "de", "do", "da", "com", "para", "meu", "minha", "hum", "éh", "ãh"]),
+    ("nl", &["de", "en", "of", "maar", "omdat", "als", "met", "mijn", "jouw"]),
+    ("sv", &["och", "eller", "men", "för att", "att", "min", "mitt", "öh"]),
+    ("da", &["og", "eller", "men", "fordi", "at", "hvis", "min", "mit", "øh", "øhm"]),
+    ("no", &["og", "eller", "men", "fordi", "at", "hvis", "min", "mitt", "øh"]),
+    ("pl", &["i", "a", "albo", "lub", "ale", "bo", "że", "jeśli", "z", "ze", "dla"]),
+    ("cs", &["a", "nebo", "ale", "protože", "že", "jestli", "s", "z", "pro"]),
+    ("ru", &["и", "или", "но", "потому", "что", "чтобы", "если", "с", "со", "для", "ну"]),
+    ("uk", &["і", "й", "та", "або", "але", "бо", "що", "щоб", "якщо", "з", "із", "для", "ну"]),
+    ("ro", &["și", "sau", "dar", "pentru", "că", "dacă", "cu", "de", "din", "păi"]),
     ("hu", &["a", "az", "egy", "és", "vagy", "de", "mert", "hogy", "ha", "ö"]),
     ("fi", &["ja", "tai", "mutta", "koska", "että", "jos", "öö", "tota", "niinku"]),
-    ("tr", &["ve", "veya", "ama", "çünkü", "ile", "için", "eğer", "ee", "şey"]),
+    ("tr", &["ve", "veya", "ama", "çünkü", "ile", "eğer", "ee", "şey"]),
     ("id", &["dan", "atau", "tapi", "karena", "bahwa", "kalau", "jika", "dengan", "untuk", "dari", "yang", "anu"]),
-    ("vi", &["và", "hoặc", "nhưng", "vì", "nếu", "với", "cho", "của", "à"]),
+    ("vi", &["và", "hoặc", "nhưng", "vì", "nếu", "với", "của"]),
     ("hi", &["और", "या", "लेकिन", "क्योंकि", "कि", "अगर", "के", "की", "का", "मेरा", "मेरी"]),
     ("ko", &["그리고", "그런데", "근데", "그래서", "하지만", "왜냐하면", "어", "저"]),
 ];
@@ -83,7 +69,8 @@ const ZH_DANGLING: &[&str] =
 pub fn ending(text: &str, language: &str) -> Ending {
     let t = text.trim();
     let last = t.rsplit(|c: char| !lang::is_word_char(c)).find(|w| !w.is_empty()).unwrap_or("").to_lowercase();
-    if THINKING.contains(&last.as_str()) || (language == "zh" && t.trim_end_matches(|c: char| !lang::is_word_char(c)).ends_with(['嗯', '呃'])) {
+    let thinking = THINKING_IN.iter().find(|(code, _)| *code == language).map_or(&[][..], |(_, w)| *w);
+    if THINKING.contains(&last.as_str()) || thinking.contains(&last.as_str()) || (language == "zh" && t.trim_end_matches(|c: char| !lang::is_word_char(c)).ends_with(['嗯', '呃'])) {
         return Ending::Unfinished;
     }
     if t.ends_with(['?', '!', '？', '！']) {
@@ -135,6 +122,19 @@ mod tests {
         assert_eq!(ending("Я хочу узнать, ну", "ru"), Ending::Unfinished);
         assert_eq!(ending("今天天气怎么样，还有", "zh"), Ending::Unfinished);
         assert_eq!(ending("今天天气怎么样。", "zh"), Ending::Unknown);
+        // Words that end a sentence elsewhere aren't thinking or dangling there.
+        assert_eq!(ending("Wo wohnt er?", "de"), Ending::Finished);
+        assert_eq!(ending("Ved du hvad klokken er?", "da"), Ending::Finished);
+        assert_eq!(ending("I want to, er?", "en"), Ending::Unfinished);
+        assert_eq!(ending("Я ем.", "ru"), Ending::Unknown);
+        assert_eq!(ending("Lösch das.", "de"), Ending::Unknown);
+        assert_eq!(ending("Kommst du mit", "de"), Ending::Unknown);
+        assert_eq!(ending("Dis-le.", "fr"), Ending::Unknown);
+        assert_eq!(ending("Stäng av.", "sv"), Ending::Unknown);
+        assert_eq!(ending("Ik weet het.", "nl"), Ending::Unknown);
+        assert_eq!(ending("To jest moje.", "pl"), Ending::Unknown);
+        assert_eq!(ending("Quiero este.", "es"), Ending::Unknown);
+        assert_eq!(ending("Mais si.", "fr"), Ending::Unknown);
         // A language without a list: only the marks count.
         assert_eq!(ending("Mitä kello on", "xx"), Ending::Unknown);
     }
@@ -147,6 +147,9 @@ mod tests {
                 assert_eq!(*w, w.to_lowercase(), "{code}: {w}");
                 assert!(!THINKING.contains(w), "{code}: {w} is in THINKING");
             }
+        }
+        for (code, _) in THINKING_IN {
+            assert!(lang::find(code).is_some(), "{code}");
         }
     }
 }
