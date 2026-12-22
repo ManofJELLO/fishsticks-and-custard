@@ -187,8 +187,13 @@ pub struct VoiceConfig {
     pub speak: SpeakMode,
     /// Substring of the input device name. Empty = system default.
     pub input_device: String,
-    /// Silence after speech that ends an utterance.
+    /// Silence after speech that ends an utterance. With `smart_turn`, it
+    /// ends sooner when the user sounds finished, and waits up to twice this
+    /// when they sound like they're thinking.
     pub end_silence_ms: u32,
+    /// Tell from how the user sounds, and the words, when they've finished
+    /// (the built-in end-of-turn model), rather than by the pause alone.
+    pub smart_turn: bool,
     /// Give up if no speech starts within this long.
     pub no_speech_timeout_ms: u32,
     /// Hard cap on one utterance.
@@ -250,6 +255,7 @@ impl Default for VoiceConfig {
             speak: SpeakMode::Voice,
             input_device: String::new(),
             end_silence_ms: 1500,
+            smart_turn: true,
             no_speech_timeout_ms: 6000,
             max_utterance_secs: 30,
             ignore_quieter_by: 9.0,

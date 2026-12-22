@@ -323,6 +323,11 @@ popup's **Ctrl** keys are **Cmd**.
 **Ask out loud:** hold **Alt+Shift+A**, speak, and let go. Or tap it once and just
 talk: it stops listening when you stop talking.
 
+It hears when you've finished from how you say it, not only from the pause: a question
+that sounds finished is answered about half a second after you stop. If you pause to think
+(*"what's the weather like, um…"*) or stop on a word that needs more (*"set a timer
+for…"*), it waits, up to 3 seconds.
+
 **Use the wake phrase:** say *"Fishsticks and custard"*, then your question. You can say
 both in one breath: *"Fishsticks and custard, how long do I boil an egg?"*
 
@@ -805,7 +810,8 @@ Some settings you might want to change:
 | `[ui] caret` | The text field's caret drawn in the style (on by default, as HyprCustard draws it): acrylic's is a bright line in a cool-to-warm glow, neubrutalism's a thick accent block with a hard shadow, neumorphic's the original style's glowing line, in your accent colour (Qt's, or the desktop's). In the original style it's the same glowing line in FSC's red on Linux, and acrylic's on a Mac, like the system's launcher. `false` gives a thin accent line. |
 | `[ui] font` | The popup's font, `"0xProto Nerd Font"` by default. FSC carries that one itself, so there's nothing to install. It's also used for the icons if the font you pick has none, and in place of a font that isn't installed. |
 | `[ui] width`, `max_height` | The popup's width, and how tall the conversation gets before it scrolls (until you press EXPAND). |
-| `[voice] end_silence_ms` | How long a pause ends what you're saying. Raise it if it cuts you off mid-thought. |
+| `[voice] end_silence_ms` | How long a pause ends what you're saying (1.5 s). It ends sooner when you sound finished, and waits up to twice as long when you sound like you're thinking. Raise it if it cuts you off mid-thought. |
+| `[voice] smart_turn` | Hears when you've finished from how you sound and the words you end on (a small model built in). `false` goes by the pause alone. On by default. |
 | `[voice] conversation` | Set it to `false` to stop listening again after each spoken reply. |
 | `[voice] cancel_echo` | Takes its own voice out of what the mic hears, so you can talk over a reply on speakers. On by default. |
 | `[voice] commands` | Short spoken commands ("stop", "wait", "louder", "say that again", "new conversation"; see [Getting started](#getting-started)) are done by the assistant, not sent to the agent. On by default. |
@@ -870,7 +876,9 @@ list to be asked again, or add one to `deny` to refuse it every time.
   check" after 4 seconds. The log has a line for each answer that says where the time
   went, such as `answered after 17.4s: Claude 5.1s, its tools 12.0s, fsc 0.3s`. "Its
   tools" is mostly waiting for websites.
-- **It cuts you off mid-sentence:** raise `end_silence_ms` in the `[voice]` settings.
+- **It cuts you off mid-sentence:** raise `end_silence_ms` in the `[voice]` settings. If
+  it answers before you've finished when you stop only briefly, set `smart_turn = false`.
+  In `fsc log`, *sounded finished* lines show when it ended early, and how sure it was.
 - **It doesn't hear the wake phrase while it's talking:** turn the speaker down or move it
   away from the mic. In `fsc log`, the *finished speaking* lines say how loud its own voice
   was in the mic, and how much was left once that was taken out.

@@ -109,6 +109,7 @@ rustPlatform.buildRustPackage {
       ../voice-home
       ../README.md
       ../LICENSE
+      ../THIRD-PARTY.md
     ];
   };
   cargoLock.lockFile = ../Cargo.lock;
@@ -223,7 +224,7 @@ rustPlatform.buildRustPackage {
     install -Dm644 packaging/hyprland/fsc.lua -t $out/share/fishsticks-and-custard/hyprland/
     install -Dm644 packaging/desktop/dev.fsc.FishsticksAndCustard.desktop -t $out/share/applications/
     install -Dm644 packaging/desktop/dev.fsc.FishsticksAndCustard.svg -t $out/share/icons/hicolor/scalable/apps/
-    install -Dm644 README.md -t $out/share/doc/fishsticks-and-custard/
+    install -Dm644 README.md THIRD-PARTY.md -t $out/share/doc/fishsticks-and-custard/
   '';
 
   meta = {

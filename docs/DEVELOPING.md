@@ -63,6 +63,26 @@ packaging/        Hyprland snippet, example config, Arch PKGBUILD + signing key,
   where whisper is slow), while the rest of `end_silence_ms` shows whether that was all. If
   the user carries on, the run is dropped (`Wanted` in `stt.rs`); whisper.cpp only looks at
   that between its encoder and decoder.
+- **When they've finished** (`turn.rs`, `fsc_core::turn_words`): Pipecat's Smart Turn v3.2,
+  built in (8.7 MB, `crates/fsc-audio/models`), hears it in the voice, on the last 8 s,
+  0.25 s into a pause. If it's sure (over 0.5), the pause is transcribed at once, and what
+  was said is done when the words don't end on one that needs more (`turn_words::ending`:
+  "the", "and", a thinking sound, a trailing comma). Otherwise it's asked again at 2/3 of
+  `end_silence_ms`, and if it's still not sure and the words agree, it waits up to twice
+  `end_silence_ms`. Used after the
+  wake phrase and while listening; not for dictation. Measured on Piper questions through
+  the wake detector (`turn_ends_when_they_sound_done`): done 0.65 s after the voice rather
+  than 1.53 s. Synthetic voices fool the model, though: Piper lets its pitch fall on the
+  last word of a half sentence, and "how do I change the," scored 0.97 in all six voices
+  tried; trailing "um" or "and" scored 0.01. Hence the words. On AMI meetings (real talk,
+  where nearly every pause is followed by a full stop in the transcript, so a rough label)
+  the model alone ended 48% of finished sentences early and cut into 25% of pauses
+  mid-thought. The whole rule, with the transcripts' last words for whisper's, ended 52% of
+  finished sentences early and made 4% wait the longer pause; it cut off 46% of the
+  mid-thought pauses (24 of them), against 42% by the pause alone. Letting the model alone
+  (under 0.1) choose the longer wait cut off 38%, but made 30% of finished sentences wait.
+  Untried on the user's own voice. The features match Hugging Face's
+  `WhisperFeatureExtractor` (`features_match_whisper`).
 - **A TV or a call in the background:** speech that goes on and on is checked for the wake
   phrase every 2 s. On the CPU that's a glance first (`Stt::glance`: a shorter window, no
   retries), and the usual check only if the glance is `wake::nearly` the phrase or stopped

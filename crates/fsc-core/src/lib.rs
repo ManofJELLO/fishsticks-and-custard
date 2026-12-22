@@ -15,6 +15,7 @@ pub mod permission;
 pub mod phase;
 pub mod spawn;
 pub mod system;
+pub mod turn_words;
 pub mod update;
 pub mod voices;
 
