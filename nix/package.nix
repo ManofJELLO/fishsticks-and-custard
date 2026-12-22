@@ -163,6 +163,11 @@ rustPlatform.buildRustPackage {
 
   env = {
     ORT_CACHE_DIR = "${ortCache}";
+  }
+  # On ARM, gold crashed linking fscd once the end-of-turn model was built in
+  # ("internal error in update_erratum_insn", binutils 2.46): GNU ld instead.
+  // lib.optionalAttrs stdenv.hostPlatform.isAarch64 {
+    RUSTFLAGS = "-C link-arg=-fuse-ld=bfd";
   };
 
   qtWrapperArgs = [

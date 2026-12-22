@@ -302,12 +302,13 @@ mod tests {
     }
 
     /// The model built in, on the same tone, says what ONNX Runtime from
-    /// Python says on the reference features.
+    /// Python says on the reference features (on x86; near it on ARM).
     #[test]
     fn the_model_hears_as_in_python() {
         let mut turn = Turn::load(crate::tests::test_env()).unwrap();
         let p = turn.done(&chirp()).unwrap();
-        assert!((p - 0.01296).abs() < 1e-3, "{p}");
+        // The model is int8: a Mac's ARM kernels round otherwise (0.0111).
+        assert!((p - 0.01296).abs() < 5e-3, "{p}");
     }
 
     /// An `Ender` whose model said `p` when first asked (and isn't asked
