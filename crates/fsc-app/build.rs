@@ -70,9 +70,11 @@ fn main() {
         .build();
     // fsc_qt.h asks the compositor for its protocols (has_layer_shell), and
     // cpp/blur.cpp for blur. Said after the build above, so the linker meets
-    // the library after the code that needs it: bfd (Nix on ARM) drops it
-    // otherwise.
+    // these after the code that needs them: GNU ld (Nix on ARM) drops a
+    // library it meets first. Qt Quick again for the QML types' registration,
+    // which cxx-qt-build's own list names too early for it.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+        println!("cargo:rustc-link-lib=Qt6Quick");
         println!("cargo:rustc-link-lib=wayland-client");
     }
 }
