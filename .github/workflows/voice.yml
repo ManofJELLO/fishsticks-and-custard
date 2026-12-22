@@ -1,8 +1,9 @@
 # The voice tests, which plain `cargo test` skips: speech made with Piper's
 # voices, heard by the real models (whisper, the VAD, the end-of-turn and
 # voice-print models). On the CPU, with the model a PC without a fast GPU
-# gets, and paced (FSC_TEST_PACED): every answer from the background comes
-# as on a quick PC, so the result is the same however slow the runner is.
+# gets, with the CPU code a release ships, and paced (FSC_TEST_PACED):
+# every answer from the background comes as on a quick PC, so the result
+# doesn't depend on how slow the runner is.
 #
 # Apart from ci.yml, so releases needn't wait for it (it takes a while):
 # for changes to how FSC hears, once a week, and by hand.
@@ -70,6 +71,12 @@ jobs:
         with:
           key: debian13-voice
 
+      # The CPU code a release ships, as users get it: built into fscd, whisper
+      # runs anywhere but has no AVX2, about five times slower.
+      - name: CPU code
+        shell: bash
+        run: packaging/cpu-code/build.sh "$RUNNER_TEMP/cpu-code"
+
       - name: Voice models
         uses: actions/cache@v6.1.0
         with:
@@ -84,6 +91,7 @@ jobs:
           PIPER_ESPEAKNG_DATA_DIRECTORY: /usr/lib/x86_64-linux-gnu
           FSC_TEST_MODEL: small-q8_0
           FSC_TEST_PACED: "1"
+          FSC_CPU_CODE: ${{ runner.temp }}/cpu-code
         run: |
           cargo test --release --locked -p fsc-audio -- --ignored fetch_voice_test_models
           # wake_detector_end_to_end isn't here: the small model misses the
