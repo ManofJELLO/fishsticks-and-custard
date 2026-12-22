@@ -12,6 +12,8 @@
 
 use std::sync::{Arc, Mutex, mpsc};
 
+use crate::later::Later;
+
 use anyhow::{Context, Result};
 use fsc_core::turn_words::Ending;
 use ort::session::Session;
@@ -86,7 +88,7 @@ pub struct Step {
 /// the words say more is coming.
 pub struct Ender {
     model: Option<Shared>,
-    asking: Option<mpsc::Receiver<Option<f32>>>,
+    asking: Option<Later<Option<f32>>>,
     /// What the model last said in this pause.
     p: Option<f32>,
     /// How often it was asked in this pause.
@@ -98,6 +100,8 @@ pub struct Ender {
     /// How the words ended, once known in this pause: a sound that isn't
     /// quite speech can throw the transcript away mid-pause, not this.
     words: Option<Ending>,
+    /// The tenth of a second last traced (`FSC_TRACE_TURN`).
+    was_traced: usize,
 }
 
 impl Default for Ender {
@@ -109,7 +113,7 @@ impl Default for Ender {
 impl Ender {
     /// Without the model, a pause of the usual length ends it, as ever.
     pub fn new(model: Option<Shared>) -> Self {
-        Self { model, asking: None, p: None, asked: 0, was: 0, told: false, words: None }
+        Self { model, asking: None, p: None, asked: 0, was: 0, told: false, words: None, was_traced: usize::MAX }
     }
 
     /// `silence`: the pause so far; `pause`: the usual pause that ends
@@ -125,7 +129,7 @@ impl Ender {
         let words = words.or(self.words);
         self.words = words;
         let Some(model) = self.model.clone() else { return Step { done: silence > pause, transcribe: false } };
-        if let Some(rx) = &self.asking {
+        if let Some(rx) = self.asking.as_mut() {
             match rx.try_recv() {
                 Ok(p) => {
                     self.p = p;
@@ -141,6 +145,11 @@ impl Ender {
             self.ask(model, audio());
         }
         let sure = self.p.is_some_and(|p| p >= DONE);
+        if trace() && silence / 1600 != self.was_traced {
+            // Every 0.1 s of the pause: what it has to go by.
+            self.was_traced = silence / 1600;
+            eprintln!("TRACE turn {:.1}s/{:.1}s p={:?} asking={} words={words:?}", secs(silence), secs(pause), self.p, self.asking.is_some());
+        }
         if sure && words.is_some_and(|w| w != Ending::Unfinished) {
             self.tell(format_args!("sounded finished ({:.2}), so that was all after {:.2}s", self.p.unwrap_or(0.0), secs(silence)));
             return Step { done: true, transcribe: true };
@@ -155,7 +164,9 @@ impl Ender {
         }
         // Longer only when the words agree: on real talk (AMI meetings), the
         // model alone was sure about many a finished sentence that it wasn't.
-        let longer = self.p.is_some_and(|p| p < DONE) && words == Some(Ending::Unfinished);
+        // While they're still on their way (a slow PC's whisper), it waits
+        // for them: else a pause after "um" ends what's said there.
+        let longer = self.p.is_some_and(|p| p < DONE) && words.is_none_or(|w| w == Ending::Unfinished);
         if longer && silence <= 2 * pause {
             self.tell(format_args!("sounded unfinished ({:.2}, {words:?}), so waiting longer", self.p.unwrap_or(0.0)));
             return Step { done: false, transcribe: false };
@@ -168,15 +179,11 @@ impl Ender {
     /// pause after "um" would end what's said.
     fn ask(&mut self, model: Shared, audio: Vec<f32>) {
         self.asked += 1;
-        let (tx, rx) = mpsc::channel();
         let run = move || {
             let mut turn = model.lock().unwrap_or_else(|e| e.into_inner());
-            let p = turn.done(&audio).map_err(|e| eprintln!("fsc: end-of-turn model failed: {e:#}")).ok();
-            let _ = tx.send(p);
+            turn.done(&audio).map_err(|e| eprintln!("fsc: end-of-turn model failed: {e:#}")).ok()
         };
-        if std::thread::Builder::new().name("fsc-turn".into()).spawn(run).is_ok() {
-            self.asking = Some(rx);
-        }
+        self.asking = Later::spawn("fsc-turn", run).ok();
     }
 
     fn tell(&mut self, what: std::fmt::Arguments) {
@@ -184,6 +191,12 @@ impl Ender {
             eprintln!("fsc: {what}");
         }
     }
+}
+
+/// `FSC_TRACE_TURN` set: say what each pause is decided on.
+fn trace() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("FSC_TRACE_TURN").is_some())
 }
 
 fn secs(samples: usize) -> f32 {
@@ -324,7 +337,7 @@ mod tests {
     /// again), at a pause of `silence`.
     fn answered(p: f32, silence: usize) -> Ender {
         let model = Arc::new(Mutex::new(Turn::load(crate::tests::test_env()).unwrap()));
-        Ender { model: Some(model), asking: None, p: Some(p), asked: 2, was: silence, told: false, words: None }
+        Ender { model: Some(model), asking: None, p: Some(p), asked: 2, was: silence, told: false, words: None, was_traced: usize::MAX }
     }
 
     #[test]
@@ -347,7 +360,12 @@ mod tests {
         assert!(e.step(2 * PAUSE + 1, PAUSE, quiet, Some(Ending::Unfinished)).done);
         // Sounds unfinished, but the words don't say: the usual pause.
         assert!(answered(0.2, PAUSE).step(PAUSE + 1, PAUSE, quiet, Some(Ending::Unknown)).done);
-        assert!(answered(0.2, PAUSE).step(PAUSE + 1, PAUSE, quiet, None).done);
+        // Sounds unfinished, and the words aren't in yet (a slow PC): it
+        // waits for them, up to twice as long.
+        let mut e = answered(0.2, PAUSE);
+        assert!(!e.step(PAUSE + 1, PAUSE, quiet, None).done);
+        assert!(e.step(PAUSE + 2, PAUSE, quiet, Some(Ending::Unknown)).done, "they're in, and don't say");
+        assert!(answered(0.2, PAUSE).step(2 * PAUSE + 1, PAUSE, quiet, None).done);
         // However sure it is, not without the words.
         assert!(answered(0.01, PAUSE).step(PAUSE + 1, PAUSE, quiet, Some(Ending::Unknown)).done);
         // Speaking again starts a new pause: nothing's known about it yet.
@@ -379,8 +397,11 @@ mod tests {
         assert!(e.p.is_some_and(|p| p < DONE), "{:?}", e.p);
         assert!(!e.step(PAUSE + 1, PAUSE, || tone.clone(), None).done, "waits for the second answer");
         assert_eq!(e.asked, 2);
-        // Its answer in or not, done by then (without words, never longer).
-        assert!(e.step(PAUSE + LATE + 1, PAUSE, || tone.clone(), None).done);
+        // Done by then: with no answer, as the usual pause; with one that
+        // sounds unfinished, once the words don't say so (here, never in).
+        let unfinished = e.p.is_some_and(|p| p < DONE);
+        assert!(e.step(PAUSE + LATE + 1, PAUSE, || tone.clone(), None).done != unfinished);
+        assert!(e.step(2 * PAUSE + 1, PAUSE, || tone.clone(), None).done);
         // Trailing off ("um"): the first answer holds while the second is on
         // its way, however late it comes.
         let mut e = Ender::new(e.model.take());

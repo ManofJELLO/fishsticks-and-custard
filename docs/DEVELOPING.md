@@ -6,7 +6,11 @@ Notes for working on the code. Using the assistant is covered in the [README](..
 
 ```
 crates/fsc-core   IPC protocol and transport, config, paths, model registry, agent sessions: Claude stream-json, ACP
-crates/fsc-audio  mic/speaker (cpal), Silero VAD + Piper (ONNX Runtime), whisper.cpp STT, spectrum
+crates/fsc-audio  mic/speaker (cpal), Silero VAD + Piper (ONNX Runtime), whisper.cpp STT, spectrum.
+                  The engine (lib.rs) runs on its own thread; detector.rs hears the wake phrase,
+                  listening.rs an utterance, barge.rs talking over a reply, speaking.rs replies,
+                  learning.rs the user's voice, live_text.rs live text; later.rs carries every
+                  answer from a background thread (see "Slow PCs in tests" below)
 crates/fsc-app    `fscd`: controller (the popup's logic, no toolkit), Qt Quick popup via cxx-qt
                   (window or layer-shell), tiny-skia drawing, ksni tray, portal theme/accent watcher,
                   socket server
@@ -150,6 +154,18 @@ Previews without running the app:
   real Wayland session; offscreen shows the window version). For a particular screen
   size, use `QT_QPA_PLATFORM=offscreen:configfile=screen.json` with
   `{"screens":[{"name":"S1","x":0,"y":0,"width":2560,"height":1440,"logicalDpi":96,"logicalBaseDpi":96,"dpr":1}]}`.
+
+## Slow PCs in tests
+
+Whether a decision comes out right can depend on how fast this computer is: a pause
+after "um" was cut short only when the machine was busy. Every answer from a background
+thread (each transcription, the end-of-turn model, loading the live-text model, the check
+on talk over a reply) comes through `later::Later`, and a test can set its pace for its
+own thread: `later::pace(Some(|name| …))` does the work at once and shows each answer only
+after so many looks (one a 32 ms chunk), by the thread's name ("fsc-turn", "fsc-stt",
+"fsc-wake-stt", "fsc-barge", "fsc-live-load"). So a slow PC is played exactly, every time.
+`turn_ends` does that for the end of a turn: whisper 1 s and 2 s late with the turn model
+quick, and everything 1 s late. `FSC_TRACE_TURN=1` prints what each pause was decided on.
 
 ## Measuring on another computer
 
