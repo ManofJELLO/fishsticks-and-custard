@@ -13,6 +13,7 @@ use fsc_audio::Microphone;
 use fsc_core::agent::{Choices, Select};
 use fsc_core::config::{AgentKind, Anchor, Config, PaletteSource, SpeakMode, Style};
 use fsc_core::ipc::Command;
+use fsc_core::ui_text::{fill, lower, tr};
 
 use crate::icon::IconState;
 
@@ -146,12 +147,12 @@ impl Opt {
 
 /// The tray icon's tooltip: what it's doing, and what's wrong.
 pub fn tooltip(st: &IconState, mic_missing: bool) -> String {
-    let mut desc = st.phase.label().to_lowercase();
+    let mut desc = lower(tr(st.phase.label()));
     if st.muted {
-        desc.push_str(" · wake word muted");
+        desc = format!("{desc} · {}", tr("wake word muted"));
     }
     if mic_missing {
-        desc.push_str(" · microphone not connected");
+        desc = format!("{desc} · {}", tr("microphone not connected"));
     }
     desc
 }
@@ -160,10 +161,10 @@ pub fn tooltip(st: &IconState, mic_missing: bool) -> String {
 pub fn items(muted: bool, m: &MenuState, mics: &Mics) -> Vec<Item> {
     let action = |label: &str, icon, cmd| Item::Action { label: label.into(), icon, enabled: true, cmd };
     let mut items = vec![
-        action("Type…", "input-keyboard-symbolic", Command::Type),
-        action("Talk", "audio-input-microphone-symbolic", Command::Listen),
+        action(tr("Type…"), "input-keyboard-symbolic", Command::Type),
+        action(tr("Talk"), "audio-input-microphone-symbolic", Command::Listen),
         Item::Separator,
-        Item::Check { label: "Mute wake word".into(), checked: muted, cmd: Command::Mute { on: None } },
+        Item::Check { label: tr("Mute wake word").into(), checked: muted, cmd: Command::Mute { on: None } },
         mic_menu(m, mics),
         speak_menu(m),
         language_menu(m),
@@ -172,15 +173,15 @@ pub fn items(muted: bool, m: &MenuState, mics: &Mics) -> Vec<Item> {
         live_text_item(m),
         Item::Separator,
         agent_menu(m),
-        choice_menu("Model", m.choices.model.as_ref(), |v| Command::Model { value: Some(v) }),
-        choice_menu("Mode", m.choices.mode.as_ref(), |v| Command::Mode { value: Some(v) }),
-        action("New conversation", "", Command::New),
-        action("Forget memories", "edit-clear-history-symbolic", Command::Forget),
+        choice_menu(tr("Model"), m.choices.model.as_ref(), |v| Command::Model { value: Some(v) }),
+        choice_menu(tr("Mode"), m.choices.mode.as_ref(), |v| Command::Mode { value: Some(v) }),
+        action(tr("New conversation"), "", Command::New),
+        action(tr("Forget memories"), "edit-clear-history-symbolic", Command::Forget),
         Item::Separator,
         position_menu(m),
         style_menu(m),
-        action("Settings…", "preferences-system-symbolic", Command::Settings),
-        action("Quit", "", Command::Quit),
+        action(tr("Settings…"), "preferences-system-symbolic", Command::Settings),
+        action(tr("Quit"), "", Command::Quit),
     ];
     // macOS and Windows: the popup follows the system's colours.
     if cfg!(target_os = "linux") {
@@ -200,14 +201,14 @@ pub fn items(muted: bool, m: &MenuState, mics: &Mics) -> Vec<Item> {
 fn update_item(u: &UpdateShown) -> Item {
     let current = env!("CARGO_PKG_VERSION");
     let (label, enabled) = match u {
-        UpdateShown::Unchecked => ("Check for updates".to_string(), true),
-        UpdateShown::Checking => ("Checking for updates…".to_string(), false),
-        UpdateShown::Current => (format!("Up to date ({current})"), false),
-        UpdateShown::Failed => ("Couldn't check for updates: try again".to_string(), true),
-        UpdateShown::Available(v) => (format!("Update to {v}…"), true),
-        UpdateShown::Scoop(v) => (format!("{v} is out: run scoop update"), false),
-        UpdateShown::Downloading(v, pct) => (format!("Updating to {v} · {pct}%"), false),
-        UpdateShown::Installing(v) => (format!("Updating to {v} · restarting"), false),
+        UpdateShown::Unchecked => (tr("Check for updates").to_string(), true),
+        UpdateShown::Checking => (tr("Checking for updates…").to_string(), false),
+        UpdateShown::Current => (fill("Up to date ({v})", &[("v", current)]), false),
+        UpdateShown::Failed => (tr("Couldn't check for updates: try again").to_string(), true),
+        UpdateShown::Available(v) => (fill("Update to {v}…", &[("v", v)]), true),
+        UpdateShown::Scoop(v) => (fill("{v} is out: run scoop update", &[("v", v)]), false),
+        UpdateShown::Downloading(v, pct) => (fill("Updating to {v} · {pct}%", &[("v", v), ("pct", &pct.to_string())]), false),
+        UpdateShown::Installing(v) => (fill("Updating to {v} · restarting", &[("v", v)]), false),
     };
     let install = matches!(u, UpdateShown::Available(_));
     Item::Action { label, icon: "system-software-update-symbolic", enabled, cmd: Command::Update { install } }
@@ -219,25 +220,30 @@ fn position_menu(m: &MenuState) -> Item {
     let selected = Anchor::ALL.iter().position(|&a| a == m.anchor);
     let options = Anchor::ALL
         .iter()
-        .map(|a| Opt { label: a.name().into(), enabled: m.placed, cmd: Some(Command::Position { anchor: Some(a.key().into()) }) })
+        .map(|a| Opt { label: tr(a.name()).into(), enabled: m.placed, cmd: Some(Command::Position { anchor: Some(a.key().into()) }) })
         .collect();
-    let label = if m.placed { format!("Position: {}", m.anchor.name()) } else { "Position: set by the desktop".into() };
+    let label = titled("Position", if m.placed { tr(m.anchor.name()) } else { tr("set by the desktop") });
     Item::Choice { label, icon: "view-restore-symbolic", enabled: m.placed, selected: selected.filter(|_| m.placed), options }
 }
 
 /// Style ▸ Original / Neumorphic / Neubrutalism / Acrylic.
 fn style_menu(m: &MenuState) -> Item {
     let selected = Style::ALL.iter().position(|&s| s == m.style).unwrap_or(0);
-    let options = Style::ALL.iter().map(|s| Opt::new(s.name(), Command::Style { name: Some(s.key().into()) })).collect();
-    choice(format!("Style: {}", m.style.name()), "preferences-desktop-appearance-symbolic", Some(selected), options)
+    let options = Style::ALL.iter().map(|s| Opt::new(tr(s.name()), Command::Style { name: Some(s.key().into()) })).collect();
+    choice(titled("Style", tr(m.style.name())), "preferences-desktop-appearance-symbolic", Some(selected), options)
 }
 
 /// Colours ▸ Qt theme / GTK theme / App's own.
 fn palette_menu(m: &MenuState) -> Item {
     let selected = PaletteSource::ALL.iter().position(|&s| s == m.palette).unwrap_or(0);
     let options =
-        PaletteSource::ALL.iter().map(|s| Opt::new(s.name(), Command::Palette { source: Some(s.key().into()) })).collect();
-    choice(format!("Colours: {}", m.palette.name()), "preferences-desktop-theme-symbolic", Some(selected), options)
+        PaletteSource::ALL.iter().map(|s| Opt::new(tr(s.name()), Command::Palette { source: Some(s.key().into()) })).collect();
+    choice(titled("Colours", tr(m.palette.name())), "preferences-desktop-theme-symbolic", Some(selected), options)
+}
+
+/// "Title: value", the title in the language shown.
+fn titled(title: &str, value: &str) -> String {
+    format!("{}: {value}", tr(title))
 }
 
 fn choice(label: String, icon: &'static str, selected: Option<usize>, options: Vec<Opt>) -> Item {
@@ -256,12 +262,12 @@ fn agent_menu(m: &MenuState) -> Item {
     let options = shown
         .iter()
         .map(|&(k, ok)| Opt {
-            label: if ok { k.name().into() } else { format!("{} (not installed)", k.name()) },
+            label: if ok { tr(k.name()).into() } else { fill("{name} (not installed)", &[("name", tr(k.name()))]) },
             enabled: ok || k == m.agent,
             cmd: Some(Command::Agent { backend: Some(k.key().into()) }),
         })
         .collect();
-    choice(format!("Agent: {}", m.agent.name()), "system-users-symbolic", Some(selected), options)
+    choice(titled("Agent", tr(m.agent.name())), "system-users-symbolic", Some(selected), options)
 }
 
 /// Model ▸ or Mode ▸: the current agent's options. Always there, so the
@@ -270,11 +276,11 @@ fn agent_menu(m: &MenuState) -> Item {
 fn choice_menu(title: &str, sel: Option<&Select>, cmd: fn(String) -> Command) -> Item {
     let Some(sel) = sel.filter(|s| !s.options.is_empty()) else {
         return Item::Choice {
-            label: format!("{title}: not loaded"),
+            label: format!("{title}: {}", tr("not loaded")),
             icon: "",
             enabled: false,
             selected: None,
-            options: vec![Opt { label: "Not loaded yet".into(), enabled: false, cmd: None }],
+            options: vec![Opt { label: tr("Not loaded yet").into(), enabled: false, cmd: None }],
         };
     };
     let selected = sel.options.iter().position(|o| o.id == sel.current);
@@ -287,7 +293,7 @@ fn choice_menu(title: &str, sel: Option<&Select>, cmd: fn(String) -> Command) ->
 fn mic_menu(m: &MenuState, mics: &Mics) -> Item {
     let current = m.mic.trim();
     let set = |v: String| Command::Mic { name: Some(v) };
-    let mut options = vec![Opt::new("System default", set(String::new()))];
+    let mut options = vec![Opt::new(tr("System default"), set(String::new()))];
     options.extend(mics.now.iter().map(|x| Opt::new(x.name.clone(), set(fsc_audio::device_setting(&x.id)))));
     let selected = if current.is_empty() || current.eq_ignore_ascii_case("default") {
         0
@@ -297,12 +303,12 @@ fn mic_menu(m: &MenuState, mics: &Mics) -> Item {
             None => {
                 let id = current.strip_prefix("pipewire:").unwrap_or(current);
                 let name = mics.seen.get(id).map(String::as_str).unwrap_or(id);
-                options.push(Opt::new(format!("{name} (not connected)"), set(current.to_string())));
+                options.push(Opt::new(fill("{name} (not connected)", &[("name", name)]), set(current.to_string())));
                 options.len() - 1
             }
         }
     };
-    let title = format!("Microphone: {}", options[selected].label);
+    let title = titled("Microphone", &options[selected].label);
     choice(title, "audio-input-microphone-symbolic", Some(selected), options)
 }
 
@@ -317,7 +323,7 @@ fn language_menu(m: &MenuState) -> Item {
             Opt::new(label, Command::Language { code: Some(l.code.into()) })
         })
         .collect();
-    choice(format!("Language: {}", langs[selected].native), "preferences-desktop-locale-symbolic", Some(selected), options)
+    choice(titled("Language", langs[selected].native), "preferences-desktop-locale-symbolic", Some(selected), options)
 }
 
 /// Voice ▸ the language's voices; ones still to download say how big.
@@ -330,19 +336,19 @@ fn voice_menu(m: &MenuState) -> Item {
     // In the list, what a voice's licence limits it to (the title has no room).
     let label = |key: &str, terms: bool| -> String {
         let info = fsc_core::voices::find(key);
-        let mut name = info.map(|v| v.label.to_string()).unwrap_or_else(|| key.to_string());
+        let mut name = info.map(|v| v.label.replace("high quality", tr("high quality"))).unwrap_or_else(|| key.to_string());
         if let Some(v) = info.filter(|v| terms && !v.terms.is_empty()) {
-            name = format!("{name} · {}", v.terms);
+            name = format!("{name} · {}", tr(v.terms));
         }
         match (fetching(key), info) {
-            (Some(pct), _) => format!("{name} · downloading {pct}%"),
+            (Some(pct), _) => format!("{name} · {}", fill("downloading {pct}%", &[("pct", &pct.to_string())])),
             (None, Some(v)) if !fsc_core::models::has_voice(key) => format!("{name} · {} MB", v.mb),
             _ => name,
         }
     };
     let selected = keys.iter().position(|k| *k == m.voice).unwrap_or(0);
     let options = keys.iter().map(|k| Opt::new(label(k, true), Command::Voice { name: Some(k.clone()) })).collect();
-    choice(format!("Voice: {}", label(&m.voice, false)), "audio-speakers-symbolic", Some(selected), options)
+    choice(titled("Voice", &label(&m.voice, false)), "audio-speakers-symbolic", Some(selected), options)
 }
 
 /// My voice ▸ Learn my voice… / Forget it: always both, the second greyed
@@ -350,20 +356,20 @@ fn voice_menu(m: &MenuState) -> Item {
 fn my_voice_menu(m: &MenuState) -> Item {
     let cmd = |a: &str| Some(Command::MyVoice { action: Some(a.into()) });
     let options = vec![
-        Opt { label: if m.my_voice { "Learn it again…" } else { "Learn my voice…" }.into(), enabled: true, cmd: cmd("learn") },
-        Opt { label: "Forget it".into(), enabled: m.my_voice, cmd: cmd("forget") },
+        Opt { label: if m.my_voice { tr("Learn it again…") } else { tr("Learn my voice…") }.into(), enabled: true, cmd: cmd("learn") },
+        Opt { label: tr("Forget it").into(), enabled: m.my_voice, cmd: cmd("forget") },
     ];
-    let label = if m.my_voice { "My voice: only mine counts" } else { "My voice: not learned" };
-    choice(label.to_string(), "avatar-default-symbolic", None, options)
+    let label = titled("My voice", if m.my_voice { tr("only mine counts") } else { tr("not learned") });
+    choice(label, "avatar-default-symbolic", None, options)
 }
 
 /// Live text, ticked when on; says when its model is coming, or when the
 /// language has none.
 fn live_text_item(m: &MenuState) -> Item {
     let label = match m.live_fetching {
-        Some(pct) => format!("Live text (downloading {pct}%)"),
-        None if m.live_text && !fsc_core::models::LIVE_LANGUAGES.contains(&m.language) => "Live text (not in this language)".into(),
-        None => "Live text".into(),
+        Some(pct) => fill("Live text (downloading {pct}%)", &[("pct", &pct.to_string())]),
+        None if m.live_text && !fsc_core::models::LIVE_LANGUAGES.contains(&m.language) => tr("Live text (not in this language)").into(),
+        None => tr("Live text").into(),
     };
     Item::Check { label, checked: m.live_text, cmd: Command::LiveText { on: None } }
 }
@@ -371,8 +377,8 @@ fn live_text_item(m: &MenuState) -> Item {
 /// Speak replies ▸ When I talk / Always / Never.
 fn speak_menu(m: &MenuState) -> Item {
     let selected = SpeakMode::ALL.iter().position(|&s| s == m.speak).unwrap_or(0);
-    let options = SpeakMode::ALL.iter().map(|s| Opt::new(s.name(), Command::Speak { mode: Some(s.key().into()) })).collect();
-    choice(format!("Speak replies: {}", m.speak.name()), "audio-volume-high-symbolic", Some(selected), options)
+    let options = SpeakMode::ALL.iter().map(|s| Opt::new(tr(s.name()), Command::Speak { mode: Some(s.key().into()) })).collect();
+    choice(titled("Speak replies", tr(m.speak.name())), "audio-volume-high-symbolic", Some(selected), options)
 }
 
 #[cfg(test)]

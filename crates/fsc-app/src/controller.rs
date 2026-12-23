@@ -18,6 +18,7 @@ use fsc_core::config::{self as config, Anchor, AgentKind, Config, OnlyMyVoice, P
 use fsc_core::ipc::{Command, Reply};
 use fsc_core::lang::{self, Language, Spoken};
 use fsc_core::permission::{self, Answer, PermissionAsk};
+use fsc_core::ui_text::{fill, tr, upper};
 
 mod updates;
 pub use updates::UpdateEvent;
@@ -77,9 +78,20 @@ pub fn status_height() -> f64 {
     ((dotfont::ROWS as f64 * STATUS_PITCH).ceil() + 2.0).round()
 }
 
+/// The room the status line keeps for its widest word in the language shown
+/// (and the record dot), so a long message beside it can't cut a word off.
+pub fn status_width() -> f64 {
+    let drawn = dotfont::draws_status();
+    let letters = Phase::ALL.iter().map(|p| if drawn { tr(p.label()) } else { p.label() }.chars().count()).max().unwrap_or(0);
+    let dots = (letters * (dotfont::COLS + 1)).saturating_sub(1) as f64;
+    (STATUS_DOT + 14.0 + dots * STATUS_PITCH + STATUS_DOT + 1.0).ceil()
+}
+
 /// Something for the view to do.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Effect {
+    /// What the popup's own words are in (`ui_text`): its code.
+    Language(&'static str),
     /// Put the popup up; `focus`: and type in its text field.
     Show { focus: bool },
     Hide,
@@ -172,8 +184,11 @@ fn step(v: f32, up: bool, by: f32, range: (f32, f32)) -> f32 {
     ((v * 100.0).round() / 100.0).clamp(range.0, range.1)
 }
 
+/// A permission card's buttons, by their English names.
+pub(crate) const BUTTONS: [(&str, Answer); 3] = [("ALLOW", Answer::Once), ("ALWAYS", Answer::Always), ("DENY", Answer::Deny)];
+
 /// What the popup asks the user to read while it learns their voice.
-const LEARN_TEXT: &str = "Learning your voice. Read this aloud in your usual voice, from where you usually talk to FSC, \
+pub(crate) const LEARN_TEXT: &str = "Learning your voice. Read this aloud in your usual voice, from where you usually talk to FSC, \
 or say anything you like, in any language, for about 20 seconds:\n\n\
 “Every morning I make a cup of tea and look out of the window. Some days the garden is full of birds, and some days \
 it rains so hard that I can barely see the fence. I like to plan the day before anyone else is awake: what to cook, \
@@ -436,6 +451,7 @@ impl Controller {
             (cfg.voice.language.clone(), cfg.voice.spoken(), cfg.voice.piper_voice.clone(), cfg.voice.voice());
         let mut sentences = SentenceBuffer::default();
         sentences.set_language(spoken.language());
+        fsc_core::ui_text::set_language(spoken.code);
         let viz = Viz::new(&cfg.ui);
         let mut c = Controller {
             cfg,
@@ -605,7 +621,7 @@ impl Controller {
             }
             AppEvent::Timer(t) => self.timer_due(t),
             AppEvent::IdleTick => self.tick_idle(),
-            AppEvent::MicName(name) => self.flash_meta(&short_meta(&format!("MIC: {}", name.to_uppercase()))),
+            AppEvent::MicName(name) => self.flash_meta(&short_meta(&fill("MIC: {name}", &[("name", &name.to_uppercase())]))),
             AppEvent::Flush => self.flush(),
             // The Qt tray's, taken by the bridge before they get here.
             AppEvent::Tray(_) | AppEvent::TrayMics(_) => {}
@@ -721,7 +737,7 @@ impl Controller {
             }
             Command::Forget => {
                 self.claude.forget();
-                self.add_divider("MEMORY CLEARED");
+                self.add_divider(tr("MEMORY CLEARED"));
                 let st = &mut self.st;
                 st.session_dirty = false;
                 st.last_activity = None;
@@ -825,12 +841,12 @@ impl Controller {
                 }
             }
             AgentEvent::Permission(ask) => self.on_permission(ask),
-            AgentEvent::PermissionClosed { id } => self.close_ask(&id, "— WITHDRAWN"),
+            AgentEvent::PermissionClosed { id } => self.close_ask(&id, &format!("— {}", tr("WITHDRAWN"))),
             AgentEvent::TurnDone { ok, interrupted, error } => {
                 // Questions still open when the turn ends were never answered.
                 let open: Vec<String> = self.st.asks.iter().map(|a| a.ask.id.clone()).collect();
                 for id in open {
-                    self.close_ask(&id, "— NOT ANSWERED");
+                    self.close_ask(&id, &format!("— {}", tr("NOT ANSWERED")));
                 }
                 let rest = if ok && !interrupted { self.st.sentences.flush() } else { None };
                 self.st.sentences.clear();
@@ -847,7 +863,7 @@ impl Controller {
                 }
                 self.log_wait();
                 if let Some(cur) = &cur {
-                    let note = if interrupted { Some("(stopped)".to_string()) } else { error.as_ref().map(|e| format!("! {e}")) };
+                    let note = if interrupted { Some(format!("({})", tr("stopped"))) } else { error.as_ref().map(|e| format!("! {e}")) };
                     self.record_answer(&cur.text, note, cur.unprompted);
                     self.history.update(cur.reply, |b| b.finished = true);
                     if cur.text.trim().is_empty() {
@@ -892,16 +908,16 @@ impl Controller {
             AgentEvent::MemorySaved { ok, facts, error } => {
                 self.st.memory_saving = false;
                 if ok {
-                    self.flash_meta(&format!("MEMORY UPDATED · {facts} FACTS"));
+                    self.flash_meta(&fill("MEMORY UPDATED · {n} FACTS", &[("n", &facts.to_string())]));
                 } else {
                     eprintln!("fsc: memory not updated: {}", error.unwrap_or_default());
-                    self.flash_meta("MEMORY NOT UPDATED");
+                    self.flash_meta(tr("MEMORY NOT UPDATED"));
                 }
                 if self.st.quitting {
                     self.effects.push(Effect::Quit);
                 }
             }
-            AgentEvent::Forgotten => self.flash_meta("MEMORY CLEARED"),
+            AgentEvent::Forgotten => self.flash_meta(tr("MEMORY CLEARED")),
             AgentEvent::Notice(text) => {
                 eprintln!("fsc: {text}");
                 self.flash_meta_for(&text.to_uppercase(), Duration::from_secs(6));
@@ -926,11 +942,11 @@ impl Controller {
         // Dictating: the popup isn't part of it, only the marker.
         if let Some(d) = self.st.dictating.as_mut() {
             match e {
-                AudioEvent::MicWaiting => return self.marker("WAITING FOR MIC…", true),
-                AudioEvent::MicLive => return self.marker("DICTATING", true),
+                AudioEvent::MicWaiting => return self.marker(tr("WAITING FOR MIC…"), true),
+                AudioEvent::MicLive => return self.marker(tr("DICTATING"), true),
                 AudioEvent::Transcribing => {
                     d.heard = true;
-                    self.marker("TYPING…", false);
+                    self.marker(tr("TYPING…"), false);
                     return self.refresh();
                 }
                 AudioEvent::Spectrum(_) | AudioEvent::SpeechStarted | AudioEvent::TooQuiet | AudioEvent::OtherVoice => return,
@@ -948,9 +964,9 @@ impl Controller {
                     // locale's after an update): fetch it now.
                     self.fetch_voice(&voice);
                 } else if missing_models {
-                    self.flash_meta("MODELS MISSING · FSC FETCH-MODELS");
+                    self.flash_meta(tr("MODELS MISSING · FSC FETCH-MODELS"));
                 } else if cpu_fallback {
-                    self.flash_meta_for("NO FAST GPU · USING A SMALLER SPEECH MODEL", Duration::from_secs(10));
+                    self.flash_meta_for(tr("NO FAST GPU · USING A SMALLER SPEECH MODEL"), Duration::from_secs(10));
                 }
             }
             AudioEvent::Voice { voice, ok } => {
@@ -967,21 +983,21 @@ impl Controller {
                     // Just chosen: let it say hello, whatever `speak` is set to.
                     self.audio.speak(sample);
                 } else if !ok && self.st.fetching.is_none() {
-                    self.flash_meta_for(&format!("VOICE {} UNAVAILABLE", voice.to_uppercase()), Duration::from_secs(6));
+                    self.flash_meta_for(&fill("VOICE {name} UNAVAILABLE", &[("name", &voice.to_uppercase())]), Duration::from_secs(6));
                 }
                 self.push_tray();
             }
             AudioEvent::Spectrum(bands) => {
                 self.st.viz.set_spectrum(Some(bands));
             }
-            AudioEvent::MicWaiting => self.flash_meta_for("WAITING FOR MIC…", Duration::from_secs(15)),
+            AudioEvent::MicWaiting => self.flash_meta_for(tr("WAITING FOR MIC…"), Duration::from_secs(15)),
             AudioEvent::MicLive => {
                 if !self.st.asks.is_empty() {
                     self.flash_meta_for(choices(lang::english()).1, Duration::from_secs(8));
                 } else if self.st.follow_up {
-                    self.flash_meta_for("GO AHEAD · ESC ENDS CONVERSATION", Duration::from_secs(5));
+                    self.flash_meta_for(tr("GO AHEAD · ESC ENDS CONVERSATION"), Duration::from_secs(5));
                 } else {
-                    self.flash_meta("SPEAK NOW");
+                    self.flash_meta(tr("SPEAK NOW"));
                 }
             }
             AudioEvent::SpeechStarted => self.st.speech_started = true,
@@ -996,15 +1012,15 @@ impl Controller {
             // them for otherwise.
             AudioEvent::TooQuiet => {
                 self.st.speech_started = false;
-                self.flash_meta_for("IGNORING A QUIET VOICE · SPEAK UP", Duration::from_secs(5));
+                self.flash_meta_for(tr("IGNORING A QUIET VOICE · SPEAK UP"), Duration::from_secs(5));
             }
             AudioEvent::OtherVoice => {
                 self.st.speech_started = false;
-                self.flash_meta_for("IGNORING ANOTHER VOICE", Duration::from_secs(5));
+                self.flash_meta_for(tr("IGNORING ANOTHER VOICE"), Duration::from_secs(5));
             }
             AudioEvent::Learning(id, pct) => {
                 if self.st.learning.as_ref().is_some_and(|l| l.item == id) {
-                    self.flash_meta_for(&format!("LEARNING YOUR VOICE · {pct}%"), Duration::from_secs(60));
+                    self.flash_meta_for(&fill("LEARNING YOUR VOICE · {pct}%", &[("pct", &pct.to_string())]), Duration::from_secs(60));
                 }
             }
             AudioEvent::Learned(id, result) => self.learned(id, result),
@@ -1050,7 +1066,7 @@ impl Controller {
                         // Nobody's talking: hang up so the wake word works again.
                         self.hang_up();
                     } else {
-                        self.flash_meta("DIDN'T CATCH THAT");
+                        self.flash_meta(tr("DIDN'T CATCH THAT"));
                         self.maybe_follow_up();
                     }
                 } else {
@@ -1107,10 +1123,14 @@ impl Controller {
                 match name {
                     Some(n) => {
                         // By the name it's listed under, if it's an id.
-                        let shown = if fsc_audio::is_device_id(&n) { "MIC".to_string() } else { format!("MIC {}", n.to_uppercase()) };
-                        self.flash_meta_for(&short_meta(&format!("{shown} NOT CONNECTED")), Duration::from_secs(8));
+                        let shown = if fsc_audio::is_device_id(&n) {
+                            tr("MIC NOT CONNECTED").to_string()
+                        } else {
+                            fill("MIC {name} NOT CONNECTED", &[("name", &n.to_uppercase())])
+                        };
+                        self.flash_meta_for(&short_meta(&shown), Duration::from_secs(8));
                     }
-                    None if was => self.flash_meta("MIC CONNECTED"),
+                    None if was => self.flash_meta(tr("MIC CONNECTED")),
                     None => {}
                 }
                 self.push_tray();
@@ -1138,11 +1158,11 @@ impl Controller {
 
     /// A card's button.
     pub fn answer_button(&mut self, ask_id: &str, label: &str) {
-        let answer = match label {
-            "ALLOW" => Answer::Once,
-            "ALWAYS" => Answer::Always,
-            _ => Answer::Deny,
-        };
+        // In the language shown, or English's (a card shown before a change of language).
+        let answer = BUTTONS
+            .into_iter()
+            .find(|(t, _)| label == *t || label == tr(t))
+            .map_or(Answer::Deny, |(_, a)| a);
         self.answer_ask(ask_id, answer);
     }
 
@@ -1160,7 +1180,7 @@ impl Controller {
             return;
         }
         if !self.st.voice.tts {
-            self.flash_meta("NO VOICE · FSC FETCH-MODELS");
+            self.flash_meta(tr("NO VOICE · FSC FETCH-MODELS"));
             return;
         }
         let Some(text) = self.history.get(id).filter(|b| b.kind == Kind::Reply).map(|b| b.text.clone()) else {
@@ -1176,7 +1196,7 @@ impl Controller {
         let mut parts = buf.push(&text);
         parts.extend(buf.flush());
         if parts.is_empty() {
-            self.flash_meta("NOTHING TO READ");
+            self.flash_meta(tr("NOTHING TO READ"));
             return;
         }
         self.st.reading = Some(id);
@@ -1199,10 +1219,10 @@ impl Controller {
         }
         let voice = self.st.voice;
         if !voice.loaded {
-            return self.marker_for("VOICE MODELS STILL LOADING", MARKER_NOTE);
+            return self.marker_for(tr("VOICE MODELS STILL LOADING"), MARKER_NOTE);
         }
         if !voice.stt {
-            return self.marker_for("NO SPEECH MODEL · FSC FETCH-MODELS", MARKER_NOTE);
+            return self.marker_for(tr("NO SPEECH MODEL · FSC FETCH-MODELS"), MARKER_NOTE);
         }
         if self.st.learning.is_some() {
             return;
@@ -1218,7 +1238,7 @@ impl Controller {
         self.st.speech_pending = false;
         self.st.dictating = Some(Dictation { started: Instant::now(), target: outside::focused(), heard: false });
         self.audio.dictate();
-        self.marker("DICTATING", true);
+        self.marker(tr("DICTATING"), true);
         self.refresh();
     }
 
@@ -1227,7 +1247,7 @@ impl Controller {
         let Some(d) = self.st.dictating.take() else { return }; // stopped meanwhile
         self.refresh();
         if text.trim().is_empty() {
-            return self.marker_for("DIDN'T CATCH THAT", MARKER_NOTE);
+            return self.marker_for(tr("DIDN'T CATCH THAT"), MARKER_NOTE);
         }
         let same = d.target.is_none() || outside::focused() == d.target;
         let tx = self.events.clone();
@@ -1251,16 +1271,17 @@ impl Controller {
                     self.effects.push(Effect::Copy(text));
                 }
                 eprintln!("fsc: dictation copied, not typed: {why}");
-                self.marker_for(&format!("COPIED · {paste} PASTES"), MARKER_LONG);
+                self.marker_for(&fill("COPIED · {keys} PASTES", &[("keys", paste)]), MARKER_LONG);
                 if !outside::has_marker() {
-                    notify(&format!("Dictation copied ({why}): paste it with {}.", paste.replace("CTRL", "Ctrl").replace("CMD", "Cmd")));
+                    let keys = paste.replace("CTRL", "Ctrl").replace("CMD", "Cmd");
+                    notify(&fill("Dictation copied ({why}): paste it with {keys}.", &[("why", why), ("keys", &keys)]));
                 }
             }
             outside::Outcome::Failed(e) => {
                 eprintln!("fsc: dictation: {e}");
-                self.marker_for("COULDN'T TYPE OR COPY IT", MARKER_LONG);
+                self.marker_for(tr("COULDN'T TYPE OR COPY IT"), MARKER_LONG);
                 if !outside::has_marker() {
-                    notify(&format!("Dictation: {e}"));
+                    notify(&fill("Dictation: {e}", &[("e", &e.to_string())]));
                 }
             }
         }
@@ -1272,7 +1293,7 @@ impl Controller {
             return self.stop_speaking();
         }
         if !self.st.voice.tts {
-            return self.marker_for("NO VOICE · FSC FETCH-MODELS", MARKER_NOTE);
+            return self.marker_for(tr("NO VOICE · FSC FETCH-MODELS"), MARKER_NOTE);
         }
         if cfg!(target_os = "linux") {
             let tx = self.events.clone();
@@ -1303,11 +1324,11 @@ impl Controller {
             Err(why) => {
                 eprintln!("fsc: can't read the selection: {why}");
                 if !outside::has_marker() {
-                    notify(&format!("Can't read the selection aloud: {why}."));
+                    notify(&fill("Can't read the selection aloud: {why}.", &[("why", why)]));
                 }
-                return self.marker_for("CAN'T READ THE SELECTION", MARKER_LONG);
+                return self.marker_for(tr("CAN'T READ THE SELECTION"), MARKER_LONG);
             }
-            Ok(None) => return self.marker_for("NOTHING SELECTED", MARKER_NOTE),
+            Ok(None) => return self.marker_for(tr("NOTHING SELECTED"), MARKER_NOTE),
             Ok(Some(text)) => outside::clip(text),
         };
         // Its own speech mustn't be heard as a question.
@@ -1319,10 +1340,10 @@ impl Controller {
         let mut parts = buf.push(&text);
         parts.extend(buf.flush());
         if parts.is_empty() {
-            return self.marker_for("NOTHING TO READ", MARKER_NOTE);
+            return self.marker_for(tr("NOTHING TO READ"), MARKER_NOTE);
         }
         self.st.reading = Some(SELECTION);
-        self.marker("READING ALOUD", false);
+        self.marker(tr("READING ALOUD"), false);
         for part in parts {
             self.speak(part);
         }
@@ -1349,11 +1370,11 @@ impl Controller {
         self.show_current();
         let text = self.history.text();
         if text.is_empty() {
-            self.flash_meta("NOTHING TO COPY");
+            self.flash_meta(tr("NOTHING TO COPY"));
             return;
         }
         self.effects.push(Effect::Copy(text));
-        self.flash_meta("CONVERSATION COPIED");
+        self.flash_meta(tr("CONVERSATION COPIED"));
     }
 
     pub fn set_system_colors(&mut self, sys: SystemColors) {
@@ -1388,7 +1409,7 @@ impl Controller {
             return true;
         }
         if self.st.claude.busy() {
-            self.flash_meta("BUSY · CTRL+C TO STOP");
+            self.flash_meta(tr("BUSY · CTRL+C TO STOP"));
             return false;
         }
         self.stop_speaking();
@@ -1512,7 +1533,7 @@ impl Controller {
                         tool: "Screen".into(),
                         action: "look at your screen".into(),
                         detail: None,
-                        spoken: "May I look at your screen?".into(),
+                        spoken: tr("May I look at your screen?").into(),
                         kind: fsc_core::lang::AskKind::Tool,
                         can_always: true,
                     });
@@ -1523,7 +1544,7 @@ impl Controller {
                 self.st.hid_for_capture = false;
                 self.effects.push(Effect::Attached(true));
                 self.show(true);
-                self.flash_meta("SCREENSHOT ATTACHED");
+                self.flash_meta(tr("SCREENSHOT ATTACHED"));
             }
             Capture::Attach(Ok(None)) => {
                 // Cancelled: back as it was.
@@ -1535,7 +1556,7 @@ impl Controller {
                 eprintln!("fsc: screenshot failed: {e}");
                 self.st.hid_for_capture = false;
                 self.show(false);
-                self.flash_meta_for("SCREENSHOT FAILED · SEE LOG", Duration::from_secs(6));
+                self.flash_meta_for(tr("SCREENSHOT FAILED · SEE LOG"), Duration::from_secs(6));
             }
             Capture::Restore(up) => {
                 self.st.hid_for_capture = false;
@@ -1683,7 +1704,7 @@ impl Controller {
     fn rotate_session(&mut self) {
         eprintln!("fsc: session idle, rotating");
         self.end_session(false);
-        self.add_divider("NEW SESSION");
+        self.add_divider(tr("NEW SESSION"));
     }
 
     /// End the agent session, saving memory from it if it had any
@@ -1712,7 +1733,7 @@ impl Controller {
         };
         self.audio.set_wake_phrase(phrase.clone());
         self.st.wake_phrase = phrase.clone();
-        self.flash_meta(&format!("WAKE PHRASE: {}", phrase.to_uppercase()));
+        self.flash_meta(&fill("WAKE PHRASE: {phrase}", &[("phrase", &phrase.to_uppercase())]));
         match Config::save_value("voice", "wake_phrase", &phrase) {
             Ok(()) => Reply::state(format!("listening for {phrase:?}")),
             Err(e) => Reply::state(format!("listening for {phrase:?} until fscd restarts (not saved: {e:#})")),
@@ -1776,8 +1797,8 @@ impl Controller {
         // The audio thread says if the new one is missing.
         self.st.mic_missing = false;
         self.push_tray();
-        let flash = if setting.is_empty() { "SYSTEM DEFAULT".to_string() } else { shown.to_uppercase() };
-        self.flash_meta(&short_meta(&format!("MIC: {flash}")));
+        let flash = if setting.is_empty() { tr("SYSTEM DEFAULT").to_string() } else { shown.to_uppercase() };
+        self.flash_meta(&short_meta(&fill("MIC: {name}", &[("name", &flash)])));
         match Config::save_value("voice", "input_device", &setting) {
             Ok(()) => Reply::state(format!("listening with {shown}")),
             Err(e) => Reply::state(format!("listening with {shown} until fscd restarts (not saved: {e:#})")),
@@ -1796,7 +1817,7 @@ impl Controller {
             // Quiet now, not after the reply being read.
             self.stop_speaking();
         }
-        self.flash_meta(&format!("SPEAK REPLIES: {}", mode.name().to_uppercase()));
+        self.flash_meta(&fill("SPEAK REPLIES: {mode}", &[("mode", &upper(tr(mode.name())))]));
         match Config::save_value("voice", "speak", mode.key()) {
             Ok(()) => Reply::state(format!("speaking replies: {}", mode.name().to_lowercase())),
             Err(e) => Reply::state(format!("speaking replies: {} until fscd restarts (not saved: {e:#})", mode.name().to_lowercase())),
@@ -1814,7 +1835,7 @@ impl Controller {
         self.st.palette_source = source;
         self.use_palette_source();
         self.push_tray();
-        self.flash_meta(&format!("COLOURS: {}", source.name().to_uppercase()));
+        self.flash_meta(&fill("COLOURS: {name}", &[("name", &upper(tr(source.name())))]));
         let name = source.name().to_lowercase();
         match Config::save_value("ui", "palette", source.key()) {
             Ok(()) => Reply::state(format!("colours: {name}")),
@@ -1832,7 +1853,7 @@ impl Controller {
         // Redrawn with the colours: the panel, and the shapes in QML.
         self.effects.push(Effect::Palette);
         self.push_tray();
-        self.flash_meta(&format!("STYLE: {}", style.name().to_uppercase()));
+        self.flash_meta(&fill("STYLE: {name}", &[("name", &upper(tr(style.name())))]));
         let name = style.name().to_lowercase();
         match Config::save_value("ui", "style", style.key()) {
             Ok(()) => Reply::state(format!("style: {name}")),
@@ -1856,7 +1877,7 @@ impl Controller {
         self.cfg.ui.anchor = anchor;
         self.effects.push(Effect::Place);
         self.push_tray();
-        self.flash_meta(&format!("POSITION: {}", anchor.name().to_uppercase()));
+        self.flash_meta(&fill("POSITION: {name}", &[("name", &upper(tr(anchor.name())))]));
         // 0.5.x files may still call it `position`: two names would clash.
         let key = if Config::file_has("ui", "position") { "position" } else { "anchor" };
         match Config::save_value("ui", key, anchor.key()) {
@@ -1890,7 +1911,8 @@ impl Controller {
             Ok(()) => Reply::state(format!("opened {what}")),
             Err(e) => {
                 let msg = format!("could not run {prog}: {e}");
-                notify(&format!("{msg}. Settings are in {}", Config::path().map(|p| p.display().to_string()).unwrap_or_default()));
+                let path = Config::path().map(|p| p.display().to_string()).unwrap_or_default();
+                notify(&fill("Couldn't open the settings ({e}). They are in {path}", &[("e", &e.to_string()), ("path", &path)]));
                 Reply::err(msg)
             }
         }
@@ -1940,6 +1962,9 @@ impl Controller {
         st.spoken = spoken.clone();
         st.piper_voice = piper_voice;
         st.sentences.set_language(lang);
+        fsc_core::ui_text::set_language(spoken.code);
+        self.effects.push(Effect::Language(spoken.code));
+        self.restore_meta();
         if changed {
             let instruction = spoken.instruction();
             let note = instruction.clone().unwrap_or_else(|| "The user now speaks English. Reply in English.".into());
@@ -1954,7 +1979,8 @@ impl Controller {
         } else {
             format!("listening for {} (its own questions in English)", if spoken.whisper == "auto" { "any language" } else { &spoken.whisper })
         };
-        self.flash_meta(&format!("LANGUAGE: {}", if spoken.whisper == spoken.code { lang.native.to_uppercase() } else { spoken.whisper.to_uppercase() }));
+        let name = if spoken.whisper == spoken.code { upper(lang.native) } else { spoken.whisper.to_uppercase() };
+        self.flash_meta(&fill("LANGUAGE: {name}", &[("name", &name)]));
         self.apply_voice(true);
         self.fetch_live();
         match saved {
@@ -2053,7 +2079,7 @@ impl Controller {
         self.audio.set_language(whisper, speak_with);
         if here(&voice) {
             let label = fsc_core::voices::find(&voice).map(|v| v.label).unwrap_or(&voice);
-            self.flash_meta(&format!("VOICE: {}", label.to_uppercase()));
+            self.flash_meta(&fill("VOICE: {name}", &[("name", &label.to_uppercase())]));
         } else {
             self.fetch_voice(&voice);
         }
@@ -2075,7 +2101,7 @@ impl Controller {
             st.downloads.push(voice.to_string());
             st.fetching = Some((voice.to_string(), 0));
         }
-        self.flash_meta_for("DOWNLOADING VOICE…", Duration::from_secs(60));
+        self.flash_meta_for(tr("DOWNLOADING VOICE…"), Duration::from_secs(60));
         self.push_tray();
         let tx = self.events.clone();
         let voice = voice.to_string();
@@ -2119,7 +2145,7 @@ impl Controller {
                     f.1 = pct;
                 }
                 if current {
-                    self.flash_meta_for(&format!("DOWNLOADING VOICE · {pct}%"), Duration::from_secs(60));
+                    self.flash_meta_for(&fill("DOWNLOADING VOICE · {pct}%", &[("pct", &pct.to_string())]), Duration::from_secs(60));
                 }
             }
             Ok(None) => {
@@ -2152,8 +2178,8 @@ impl Controller {
                     st.piper_voice = previous;
                 }
                 if current {
-                    self.flash_meta_for("VOICE DOWNLOAD FAILED", Duration::from_secs(8));
-                    notify(&format!("Couldn't download the voice {voice}: {e}"));
+                    self.flash_meta_for(tr("VOICE DOWNLOAD FAILED"), Duration::from_secs(8));
+                    notify(&fill("Couldn't download the voice {voice}: {e}", &[("voice", &voice), ("e", &e.to_string())]));
                 }
             }
         }
@@ -2191,7 +2217,7 @@ impl Controller {
                 self.audio.forget_voice();
                 self.st.my_voice = false;
                 self.push_tray();
-                self.flash_meta("VOICE FORGOTTEN");
+                self.flash_meta(tr("VOICE FORGOTTEN"));
                 Reply::state(if known { "forgot your voice: anyone's goes again" } else { "FSC didn't know your voice" })
             }
             Some("learn") => {
@@ -2208,7 +2234,7 @@ impl Controller {
                 self.end_conversation();
                 self.interrupt();
                 self.show(false);
-                let item = self.history.push_item(Kind::Reply, LEARN_TEXT);
+                let item = self.history.push_item(Kind::Reply, tr(LEARN_TEXT));
                 self.history.trim(MAX_EXCHANGES);
                 self.effects.push(Effect::HistoryShown(true));
                 self.scroll_to_end(true);
@@ -2217,10 +2243,10 @@ impl Controller {
                 self.st.learning = Some(Learning { item, fetching: !have });
                 if have {
                     self.audio.learn_voice(item);
-                    self.flash_meta_for("LEARNING YOUR VOICE · READ ALOUD", Duration::from_secs(60));
+                    self.flash_meta_for(tr("LEARNING YOUR VOICE · READ ALOUD"), Duration::from_secs(60));
                 } else if self.st.speaker_fetching {
                     // Still downloading from a try that was stopped: learning starts when it's done.
-                    self.flash_meta_for("DOWNLOADING VOICE RECOGNITION…", Duration::from_secs(60));
+                    self.flash_meta_for(tr("DOWNLOADING VOICE RECOGNITION…"), Duration::from_secs(60));
                 } else {
                     self.fetch_speaker();
                 }
@@ -2237,7 +2263,7 @@ impl Controller {
 
     fn stop_learning(&mut self) {
         if let Some(l) = self.st.learning.take() {
-            self.history.set_text(l.item, "Stopped learning your voice.");
+            self.history.set_text(l.item, tr("Stopped learning your voice."));
             if !l.fetching {
                 self.audio.stop_learning();
             }
@@ -2257,12 +2283,12 @@ impl Controller {
         let said = match code {
             _ if !on => {
                 self.audio.set_live_text(false);
-                self.flash_meta("LIVE TEXT OFF");
+                self.flash_meta(tr("LIVE TEXT OFF"));
                 "live text off".to_string()
             }
             Some(code) if fsc_core::models::has_live(code) => {
                 self.audio.set_live_text(true);
-                self.flash_meta("LIVE TEXT ON");
+                self.flash_meta(tr("LIVE TEXT ON"));
                 "live text on".to_string()
             }
             Some(_) => {
@@ -2270,8 +2296,8 @@ impl Controller {
                 "live text on, once its model is downloaded".to_string()
             }
             None => {
-                let name = self.st.spoken.language().name.to_uppercase();
-                self.flash_meta_for(&format!("NO LIVE TEXT IN {name} YET"), Duration::from_secs(6));
+                let name = upper(self.st.spoken.language().native);
+                self.flash_meta_for(&fill("NO LIVE TEXT IN {name} YET", &[("name", &name)]), Duration::from_secs(6));
                 format!(
                     "live text on, but there's none in {} yet: only English, German, Spanish, Chinese and Vietnamese",
                     self.st.spoken.language().name
@@ -2300,7 +2326,7 @@ impl Controller {
             return;
         }
         self.st.live_fetching = Some(0);
-        self.flash_meta_for("DOWNLOADING LIVE TEXT…", Duration::from_secs(60));
+        self.flash_meta_for(tr("DOWNLOADING LIVE TEXT…"), Duration::from_secs(60));
         self.push_tray();
         let tx = self.events.clone();
         std::thread::spawn(move || {
@@ -2333,20 +2359,20 @@ impl Controller {
         match progress {
             Ok(Some(pct)) => {
                 self.st.live_fetching = Some(pct);
-                self.flash_meta_for(&format!("DOWNLOADING LIVE TEXT · {pct}%"), Duration::from_secs(60));
+                self.flash_meta_for(&fill("DOWNLOADING LIVE TEXT · {pct}%", &[("pct", &pct.to_string())]), Duration::from_secs(60));
             }
             Ok(None) => {
                 eprintln!("fsc: downloaded the live-text model");
                 self.st.live_fetching = None;
                 self.audio.set_live_text(self.cfg.voice.live_text);
-                self.flash_meta_for("LIVE TEXT ON", Duration::from_secs(4));
+                self.flash_meta_for(tr("LIVE TEXT ON"), Duration::from_secs(4));
                 // The language may have changed meanwhile.
                 self.fetch_live();
             }
             Err(e) => {
                 eprintln!("fsc: could not download the live-text model: {e}");
                 self.st.live_fetching = None;
-                self.flash_meta_for("LIVE TEXT: DOWNLOAD FAILED", Duration::from_secs(8));
+                self.flash_meta_for(tr("LIVE TEXT: DOWNLOAD FAILED"), Duration::from_secs(8));
             }
         }
         self.push_tray();
@@ -2354,7 +2380,7 @@ impl Controller {
 
     /// The speaker model isn't here: download it, then start learning.
     fn fetch_speaker(&mut self) {
-        self.flash_meta_for("DOWNLOADING VOICE RECOGNITION…", Duration::from_secs(60));
+        self.flash_meta_for(tr("DOWNLOADING VOICE RECOGNITION…"), Duration::from_secs(60));
         self.st.speaker_fetching = true;
         let tx = self.events.clone();
         std::thread::spawn(move || {
@@ -2377,20 +2403,20 @@ impl Controller {
         }
         let Some(l) = self.st.learning.as_mut().filter(|l| l.fetching) else { return };
         match progress {
-            Ok(Some(pct)) => self.flash_meta_for(&format!("DOWNLOADING VOICE RECOGNITION · {pct}%"), Duration::from_secs(60)),
+            Ok(Some(pct)) => self.flash_meta_for(&fill("DOWNLOADING VOICE RECOGNITION · {pct}%", &[("pct", &pct.to_string())]), Duration::from_secs(60)),
             Ok(None) => {
                 eprintln!("fsc: downloaded the voice recognition model");
                 l.fetching = false;
                 self.audio.learn_voice(l.item);
-                self.flash_meta_for("LEARNING YOUR VOICE · READ ALOUD", Duration::from_secs(60));
+                self.flash_meta_for(tr("LEARNING YOUR VOICE · READ ALOUD"), Duration::from_secs(60));
                 self.refresh();
             }
             Err(e) => {
                 eprintln!("fsc: could not download the voice recognition model: {e}");
                 let item = l.item;
                 self.st.learning = None;
-                self.history.set_text(item, &format!("Couldn't download the voice recognition model: {e}"));
-                self.flash_meta_for("DOWNLOAD FAILED", Duration::from_secs(8));
+                self.history.set_text(item, &fill("Couldn't download the voice recognition model: {e}", &[("e", &e.to_string())]));
+                self.flash_meta_for(tr("DOWNLOAD FAILED"), Duration::from_secs(8));
             }
         }
     }
@@ -2411,20 +2437,21 @@ impl Controller {
             Ok(secs) => {
                 self.st.my_voice = true;
                 self.push_tray();
-                self.flash_meta_for("VOICE LEARNED", Duration::from_secs(6));
-                format!(
-                    "Learned your voice from {secs:.0} seconds of speech. {} The talk key still works for anyone. My voice ▸ Forget it in the tray (or fsc my-voice forget) undoes this.",
-                    match self.cfg.voice.only_my_voice {
-                        OnlyMyVoice::All => "From now on only your voice wakes FSC and goes on with a conversation.",
-                        OnlyMyVoice::FollowUps => "From now on only your voice goes on with a conversation.",
-                        OnlyMyVoice::Off => "It isn't used yet: only_my_voice is \"off\" in the settings.",
-                    }
+                self.flash_meta_for(tr("VOICE LEARNED"), Duration::from_secs(6));
+                let how = match self.cfg.voice.only_my_voice {
+                    OnlyMyVoice::All => tr("From now on only your voice wakes FSC and goes on with a conversation."),
+                    OnlyMyVoice::FollowUps => tr("From now on only your voice goes on with a conversation."),
+                    OnlyMyVoice::Off => tr("It isn't used yet: only_my_voice is \"off\" in the settings."),
+                };
+                fill(
+                    "Learned your voice from {secs} seconds of speech. {how} The talk key still works for anyone. My voice ▸ Forget it in the tray (or fsc my-voice forget) undoes this.",
+                    &[("secs", &format!("{secs:.0}")), ("how", how)],
                 )
             }
-            Err(e) if e == "stopped" => "Stopped learning your voice.".to_string(),
+            Err(e) if e == "stopped" => tr("Stopped learning your voice.").to_string(),
             Err(e) => {
-                self.flash_meta_for("VOICE NOT LEARNED", Duration::from_secs(8));
-                format!("Couldn't learn your voice: {e}.")
+                self.flash_meta_for(tr("VOICE NOT LEARNED"), Duration::from_secs(8));
+                fill("Couldn't learn your voice: {e}.", &[("e", e)])
             }
         };
         self.history.set_text(l.item, &text);
@@ -2474,8 +2501,8 @@ impl Controller {
             // The new agent says what it offers once it's up.
             st.choices = Choices::default();
         }
-        self.add_divider(&format!("NOW {}", kind.name().to_uppercase()));
-        self.flash_meta(&format!("AGENT: {}", kind.name().to_uppercase()));
+        self.add_divider(&fill("NOW {name}", &[("name", &upper(tr(kind.name())))]));
+        self.flash_meta(&fill("AGENT: {name}", &[("name", &upper(tr(kind.name())))]));
         self.push_tray();
         match saved {
             Ok(()) => Reply::state(format!("switched to {}", kind.name())),
@@ -2515,7 +2542,7 @@ impl Controller {
         // Also when a save is already running (from an idle rotation), so
         // no new session is started after it.
         self.end_session(true);
-        self.flash_meta_for("SAVING MEMORY…", QUIT_WAIT);
+        self.flash_meta_for(tr("SAVING MEMORY…"), QUIT_WAIT);
         // Don't hang forever if the save stalls.
         self.timer(QUIT_WAIT, Timer::QuitAnyway);
     }
@@ -2603,33 +2630,34 @@ impl Controller {
         self.st.empty_follow_ups = 0;
         let speaking = self.st.speaking || self.st.speech_pending;
         match c {
-            SpokenCommand::Stop if !speaking && !self.st.claude.busy() => self.flash_meta("NOTHING TO STOP"),
+            SpokenCommand::Stop if !speaking && !self.st.claude.busy() => self.flash_meta(tr("NOTHING TO STOP")),
             SpokenCommand::Stop => {
                 self.interrupt();
-                self.flash_meta("STOPPED");
+                self.flash_meta(tr("STOPPED"));
             }
             SpokenCommand::Pause if speaking => {
                 if !over {
                     self.audio.hold_speech(true);
                 }
                 // Outside a conversation nothing hears a plain "go on".
+                let go_on = upper(fsc_core::commands::say(SpokenCommand::Resume, self.st.spoken.code));
                 let say = if self.st.conversation {
-                    "WAITING · SAY GO ON".to_string()
+                    fill("WAITING · SAY {go_on}", &[("go_on", &go_on)])
                 } else {
-                    format!("WAITING · SAY {}, GO ON", self.st.wake_phrase.to_uppercase())
+                    fill("WAITING · SAY {phrase}, {go_on}", &[("phrase", &self.st.wake_phrase.to_uppercase()), ("go_on", &go_on)])
                 };
                 self.flash_meta_for(&say, Duration::from_secs(10));
             }
-            SpokenCommand::Pause => self.flash_meta("NOTHING TO PAUSE"),
+            SpokenCommand::Pause => self.flash_meta(tr("NOTHING TO PAUSE")),
             SpokenCommand::Resume => {
                 self.audio.hold_speech(false);
                 if speaking {
-                    self.flash_meta("GOING ON");
+                    self.flash_meta(tr("GOING ON"));
                 }
             }
             // Read again now, the rest of a reply still coming wouldn't be
             // spoken (`reading`); over speech, that carries on.
-            SpokenCommand::Repeat if self.st.claude.busy() => self.flash_meta("STILL ANSWERING · ASK AGAIN WHEN IT'S DONE"),
+            SpokenCommand::Repeat if self.st.claude.busy() => self.flash_meta(tr("STILL ANSWERING · ASK AGAIN WHEN IT'S DONE")),
             SpokenCommand::Repeat => match self.history.last_reply() {
                 Some(id) => {
                     if self.st.reading == Some(id) {
@@ -2637,7 +2665,7 @@ impl Controller {
                     }
                     return self.read_aloud(id);
                 }
-                None => self.flash_meta("NOTHING TO REPEAT"),
+                None => self.flash_meta(tr("NOTHING TO REPEAT")),
             },
             SpokenCommand::Louder | SpokenCommand::Quieter => {
                 let up = c == SpokenCommand::Louder;
@@ -2648,13 +2676,14 @@ impl Controller {
                     eprintln!("fsc: volume {v} until fscd restarts (not saved: {e:#})");
                 }
                 let at_end = v == if up { VOLUME_RANGE.1 } else { VOLUME_RANGE.0 };
-                let word = match (up, at_end) {
-                    (true, true) => "AS LOUD AS IT GOES",
-                    (false, true) => "AS QUIET AS IT GOES",
-                    (true, false) => "LOUDER",
-                    (false, false) => "QUIETER",
-                };
-                self.flash_meta(&format!("VOICE {word} · {:.0}%", v * 100.0));
+                let pct = format!("{:.0}", v * 100.0);
+                let pct = [("pct", pct.as_str())];
+                self.flash_meta(&match (up, at_end) {
+                    (true, true) => fill("VOICE AS LOUD AS IT GOES · {pct}%", &pct),
+                    (false, true) => fill("VOICE AS QUIET AS IT GOES · {pct}%", &pct),
+                    (true, false) => fill("VOICE LOUDER · {pct}%", &pct),
+                    (false, false) => fill("VOICE QUIETER · {pct}%", &pct),
+                });
                 if !speaking {
                     self.speak(self.st.spoken.language().phrases.sample.to_string());
                 }
@@ -2667,7 +2696,9 @@ impl Controller {
                 if let Err(e) = Config::save_value("voice", "speech_rate", two_places(v)) {
                     eprintln!("fsc: speech rate {v} until fscd restarts (not saved: {e:#})");
                 }
-                self.flash_meta(&format!("TALKING {} · {:.0}%", if up { "FASTER" } else { "SLOWER" }, v * 100.0));
+                let pct = format!("{:.0}", v * 100.0);
+                let pct = [("pct", pct.as_str())];
+                self.flash_meta(&if up { fill("TALKING FASTER · {pct}%", &pct) } else { fill("TALKING SLOWER · {pct}%", &pct) });
                 if !speaking {
                     self.speak(self.st.spoken.language().phrases.sample.to_string());
                 }
@@ -2713,7 +2744,7 @@ impl Controller {
         if self.st.claude.busy() {
             self.st.pending_prompt = Some((text, voice));
             self.interrupt();
-            self.flash_meta("STOPPING · THEN ASKING");
+            self.flash_meta(tr("STOPPING · THEN ASKING"));
         } else {
             // The reply may still be being spoken: stop it, and forget any
             // speech still owed to it.
@@ -2819,15 +2850,15 @@ impl Controller {
         let voice = self.st.voice;
         self.show(false);
         if !voice.loaded {
-            self.flash_meta("VOICE MODELS STILL LOADING");
+            self.flash_meta(tr("VOICE MODELS STILL LOADING"));
             return;
         }
         if !voice.stt {
-            self.flash_meta("NO SPEECH MODEL · FSC FETCH-MODELS");
+            self.flash_meta(tr("NO SPEECH MODEL · FSC FETCH-MODELS"));
             return;
         }
         if self.st.learning.is_some() {
-            self.flash_meta("LEARNING YOUR VOICE · ESC STOPS");
+            self.flash_meta(tr("LEARNING YOUR VOICE · ESC STOPS"));
             return;
         }
         if self.st.listening.is_some() {
@@ -2838,7 +2869,7 @@ impl Controller {
                 if !self.st.speech_started {
                     // This press is a tap or a hold of its own.
                     self.st.listening = Some(Instant::now());
-                    self.flash_meta("SPEAK NOW");
+                    self.flash_meta(tr("SPEAK NOW"));
                 }
             }
             return;
@@ -2938,7 +2969,7 @@ impl Controller {
         self.end_session(false);
         self.history.clear();
         self.effects.push(Effect::HistoryShown(false));
-        self.flash_meta("NEW CONVERSATION");
+        self.flash_meta(tr("NEW CONVERSATION"));
     }
 
     fn show(&mut self, focus: bool) {
@@ -2959,7 +2990,7 @@ impl Controller {
         let open: Vec<String> = self.st.asks.iter().map(|a| a.ask.id.clone()).collect();
         for id in open {
             self.send_answer(&id, Answer::Deny);
-            self.close_ask(&id, "󰅖 DENIED (CLOSED)");
+            self.close_ask(&id, &format!("󰅖 {}", tr("DENIED (CLOSED)")));
         }
         self.cancel_listen();
         self.end_conversation();
@@ -2983,12 +3014,23 @@ impl Controller {
         if !self.is_open() || self.headless() {
             self.show(false);
             let how = if self.headless() { " (fsc allow / fsc deny)" } else { "" };
-            notify(&format!("{} wants to {}.{how}", self.st.agent.name(), ask.action));
+            let shown = fsc_core::ui_text::language();
+            let agent = tr(self.st.agent.name());
+            if shown.is_english() {
+                notify(&format!("{agent} wants to {}.{how}", ask.action));
+            } else {
+                let question = if ask.id.starts_with(SCREEN_ASK) {
+                    ask.spoken.clone()
+                } else {
+                    shown.question(ask.kind, ask.tool.split(" · ").next().unwrap_or(&ask.tool))
+                };
+                notify(&format!("{agent}: {question}{how}"));
+            }
         }
-        let buttons: Vec<&str> = [("ALLOW", Answer::Once), ("ALWAYS", Answer::Always), ("DENY", Answer::Deny)]
+        let buttons: Vec<&str> = BUTTONS
             .into_iter()
             .filter(|(_, a)| *a != Answer::Always || ask.can_always)
-            .map(|(t, _)| t)
+            .map(|(t, _)| tr(t))
             .collect();
         let card = Card {
             ask_id: ask.id.clone(),
@@ -3007,7 +3049,7 @@ impl Controller {
         }
         // Like tool lines: above the reply text.
         let reply = self.st.current.as_ref().map(|c| c.reply);
-        let id = self.history.insert_card(reply, &format!("󰒓  {} · ALLOW?", ask.tool.to_uppercase()), card);
+        let id = self.history.insert_card(reply, &format!("󰒓  {} · {}", ask.tool.to_uppercase(), tr("ALLOW?")), card);
         self.effects.push(Effect::HistoryShown(true));
         self.st.asks.push(OpenAsk { ask: ask.clone(), card: id });
         self.audio.set_asking(true);
@@ -3031,7 +3073,8 @@ impl Controller {
                 self.speak(rest);
             }
             let lang = self.st.spoken.language();
-            let question = if lang.is_english() {
+            // The screen's question is already in the language shown, which is this one.
+            let question = if lang.is_english() || ask.id.starts_with(SCREEN_ASK) {
                 ask.spoken.clone()
             } else {
                 // "Google Calendar · create event" -> "Google Calendar".
@@ -3049,7 +3092,7 @@ impl Controller {
         let lang = self.st.spoken.language();
         if let Some(answer) = permission::parse_answer(text, lang) {
             if answer == Answer::Always {
-                self.answer_ask_noted(id, Answer::Once, "󰄬 ALLOWED ONCE · ALWAYS NEEDS A CLICK");
+                self.answer_ask_noted(id, Answer::Once, &format!("󰄬 {}", tr("ALLOWED ONCE · ALWAYS NEEDS A CLICK")));
             } else {
                 self.answer_ask(id, answer);
             }
@@ -3064,7 +3107,7 @@ impl Controller {
             }
             self.maybe_follow_up();
         } else {
-            self.flash_meta_for("ANSWER WITH THE BUTTONS", Duration::from_secs(8));
+            self.flash_meta_for(tr("ANSWER WITH THE BUTTONS"), Duration::from_secs(8));
         }
     }
 
@@ -3073,11 +3116,11 @@ impl Controller {
         let can_always = self.st.asks.iter().find(|a| a.ask.id == id).is_some_and(|a| a.ask.can_always);
         let answer = if answer == Answer::Always && !can_always { Answer::Once } else { answer };
         let note = match answer {
-            Answer::Once => "󰄬 ALLOWED",
-            Answer::Always => "󰄬 ALLOWED · WON'T ASK AGAIN",
-            Answer::Deny => "󰅖 DENIED",
+            Answer::Once => format!("󰄬 {}", tr("ALLOWED")),
+            Answer::Always => format!("󰄬 {}", tr("ALLOWED · WON'T ASK AGAIN")),
+            Answer::Deny => format!("󰅖 {}", tr("DENIED")),
         };
-        self.answer_ask_noted(id, answer, note);
+        self.answer_ask_noted(id, answer, &note);
     }
 
     /// Send `answer`, mark the card with `note`, and move on to the next question.
@@ -3125,7 +3168,7 @@ impl Controller {
     /// popup away shortly after, unless you've started something meanwhile.
     fn hang_up(&mut self) {
         self.end_conversation();
-        self.flash_meta_for("CONVERSATION ENDED", HANG_UP_CLOSE);
+        self.flash_meta_for(tr("CONVERSATION ENDED"), HANG_UP_CLOSE);
         self.timer(HANG_UP_CLOSE, Timer::HangUp);
     }
 
@@ -3182,7 +3225,9 @@ impl Controller {
             x += 14.0;
         }
         let on = if matches!(phase, Phase::Error | Phase::Asking) { p.accent } else { p.fg };
-        dotfont::draw(&mut c, phase.label(), x, y, STATUS_PITCH, STATUS_DOT, (on, 1.0), (p.fg, 0.10), Some((p.bg, 0.5)));
+        // In the language shown where the dot font has all its words' letters, else English.
+        let label = if dotfont::draws_status() { tr(phase.label()) } else { phase.label() };
+        dotfont::draw(&mut c, label, x, y, STATUS_PITCH, STATUS_DOT, (on, 1.0), (p.fg, 0.10), Some((p.bg, 0.5)));
         Some(c.frame())
     }
 
@@ -3346,7 +3391,7 @@ impl Controller {
     fn restore_meta(&mut self) {
         let st = &self.st;
         let mode = st.choices.mode.as_ref().map(|m| format!("{}  ·  ", m.current_name().to_uppercase())).unwrap_or_default();
-        let text = format!("{}  ·  {mode}󰌑 SEND  ·  ESC", st.model);
+        let text = format!("{}  ·  {mode}󰌑 {}  ·  ESC", st.model, tr("SEND"));
         self.set_meta(text);
     }
 
@@ -3382,7 +3427,9 @@ impl Controller {
         if let Err(e) = &saved {
             eprintln!("fsc: could not save the {what}: {e:#}");
         }
-        self.flash_meta(&format!("{}: {}", what.to_uppercase(), name.to_uppercase()));
+        let shown = name.to_uppercase();
+        let shown = [("name", shown.as_str())];
+        self.flash_meta(&if which == Setting::Mode { fill("MODE: {name}", &shown) } else { fill("MODEL: {name}", &shown) });
         match saved {
             Ok(()) => Reply::state(format!("{what} is now {name}")),
             Err(e) => Reply::state(format!("{what} is now {name} (not saved: {e:#})")),
@@ -3441,7 +3488,7 @@ fn sentence(s: &str) -> String {
 /// How to ask for an answer: (spoken, status line). "Always" is never
 /// offered by voice: see `spoken_answer`.
 fn choices(lang: &Language) -> (&'static str, &'static str) {
-    (lang.phrases.yes_no, "SAY YES OR NO")
+    (lang.phrases.yes_no, tr("SAY YES OR NO"))
 }
 
 /// How opaque acrylic's panel is, from `[ui] opacity`: that, as in

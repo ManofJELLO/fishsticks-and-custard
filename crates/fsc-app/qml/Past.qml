@@ -41,8 +41,9 @@ Flickable {
     function when(started) {
         const m = /^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)/.exec(started)
         if (!m) return started
-        const months = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
-        return parseInt(m[3]) + " " + months[parseInt(m[2]) - 1] + " " + m[1] + " · " + m[4] + ":" + m[5]
+        // The month in the language shown ("DEZ.", "12月").
+        const month = Qt.locale(Backend.lang).standaloneMonthName(parseInt(m[2]) - 1, Locale.ShortFormat).toUpperCase()
+        return parseInt(m[3]) + " " + month + " " + m[1] + " · " + m[4] + ":" + m[5]
     }
 
     clip: true
@@ -74,7 +75,7 @@ Flickable {
         Text {
             visible: !past.reading && past.entries.length === 0
             width: parent.width
-            text: "NO SAVED CONVERSATIONS YET"
+            text: Backend.tr("NO SAVED CONVERSATIONS YET", Backend.lang)
             font.family: Backend.fontFamily
             font.pixelSize: 11
             font.letterSpacing: 2
@@ -136,7 +137,7 @@ Flickable {
             width: parent.width
             bottomPadding: 10
             text: past.shown
-                  ? "‹ ALL · " + past.when(past.shown.started) + " · " + past.shown.computer.toUpperCase()
+                  ? "‹ " + Backend.tr("ALL", Backend.lang) + " · " + past.when(past.shown.started) + " · " + past.shown.computer.toUpperCase()
                     + " · " + past.shown.agent.toUpperCase()
                   : ""
             elide: Text.ElideRight

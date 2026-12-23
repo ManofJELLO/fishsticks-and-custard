@@ -22,6 +22,20 @@ pub enum Phase {
 }
 
 impl Phase {
+    pub const ALL: [Phase; 9] = [
+        Phase::Idle,
+        Phase::Listening,
+        Phase::Transcribing,
+        Phase::Thinking,
+        Phase::Working,
+        Phase::Responding,
+        Phase::Asking,
+        Phase::Speaking,
+        Phase::Error,
+    ];
+
+    /// In English, for `fsc status`; the popup shows it in its language
+    /// (`ui_text::tr`).
     pub fn label(self) -> &'static str {
         match self {
             Phase::Idle => "READY",

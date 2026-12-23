@@ -16,6 +16,7 @@ pub mod phase;
 pub mod spawn;
 pub mod system;
 pub mod turn_words;
+pub mod ui_text;
 pub mod update;
 pub mod voices;
 

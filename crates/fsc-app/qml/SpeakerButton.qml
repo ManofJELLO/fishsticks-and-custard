@@ -15,7 +15,7 @@ Button {
     padding: 0
     implicitWidth: 20
     implicitHeight: 18
-    Accessible.name: reading ? "Stop reading this reply" : "Read this reply aloud"
+    Accessible.name: reading ? Backend.tr("Stop reading this reply", Backend.lang) : Backend.tr("Read this reply aloud", Backend.lang)
 
     function fg(a) { return Qt.rgba(Backend.fg.r, Backend.fg.g, Backend.fg.b, a) }
 

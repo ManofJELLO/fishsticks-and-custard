@@ -135,6 +135,9 @@ pub mod qobject {
         #[qml_element]
         #[qml_singleton]
         #[qproperty(QString, meta)]
+        /// The language the popup's own words are in (`ui_text`): its code.
+        /// `tr` takes it, so a binding showing a word follows a change.
+        #[qproperty(QString, lang)]
         #[qproperty(bool, shown)]
         #[qproperty(bool, history_shown, cxx_name = "historyShown")]
         /// Saved conversations can be shown: saving is on, or some exist.
@@ -178,6 +181,7 @@ pub mod qobject {
         #[qproperty(QString, monitor)]
         #[qproperty(i32, viz_height, cxx_name = "vizHeight")]
         #[qproperty(i32, status_height, cxx_name = "statusHeight")]
+        #[qproperty(i32, status_width, cxx_name = "statusWidth")]
         #[qproperty(QString, shot)]
         /// The screen's device pixel ratio, for drawing sharp on HiDPI.
         #[qproperty(f64, scale)]
@@ -273,6 +277,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "copyHistory"]
         fn copy_history(self: Pin<&mut Backend>);
+
+        /// `key` (English) in the language shown. `lang` is `Backend.lang`,
+        /// passed only so the binding shows the word again when it changes.
+        #[qinvokable]
+        fn tr(self: &Backend, key: &QString, lang: &QString) -> QString;
 
         /// The saved conversations, newest first, as JSON: [{path, title,
         /// started, computer, agent}].
@@ -415,6 +424,7 @@ thread_local! {
 #[derive(Default)]
 pub struct BackendRust {
     meta: QString,
+    lang: QString,
     shown: bool,
     history_shown: bool,
     past_enabled: bool,
@@ -444,6 +454,8 @@ pub struct BackendRust {
     monitor: QString,
     viz_height: i32,
     status_height: i32,
+    /// Room kept for the widest status word in the language shown.
+    status_width: i32,
     /// `FSC_SHOT`: render the popup to this PNG and quit (a development aid
     /// for checking the look without a compositor or taking focus).
     shot: QString,
@@ -488,6 +500,7 @@ impl cxx_qt::Initialize for qobject::Backend {
             Surface::Headless => "headless",
         }));
         self.as_mut().set_font_family(QString::from(&ui.font));
+        self.as_mut().set_lang(QString::from(fsc_core::ui_text::language().code));
         self.as_mut().set_popup_width(ui.width);
         self.as_mut().set_max_height(ui.max_height);
         let history = &start.ctl.cfg.history;
@@ -498,6 +511,7 @@ impl cxx_qt::Initialize for qobject::Backend {
         self.as_mut().set_monitor(QString::from(&ui.monitor));
         self.as_mut().set_viz_height(draw::viz::HEIGHT);
         self.as_mut().set_status_height(controller::status_height() as i32);
+        self.as_mut().set_status_width(controller::status_width() as i32);
         self.as_mut().set_shot(QString::from(&std::env::var("FSC_SHOT").unwrap_or_default()));
         self.as_mut().set_scale(1.0);
         self.as_mut().set_moving(true);
@@ -648,6 +662,10 @@ impl qobject::Backend {
                     qobject::quit_app();
                 }
                 Effect::Meta(text) => self.as_mut().set_meta(QString::from(&text)),
+                Effect::Language(code) => {
+                    self.as_mut().set_lang(QString::from(code));
+                    self.as_mut().set_status_width(controller::status_width() as i32);
+                }
                 Effect::Palette => self.as_mut().push_palette(),
                 Effect::Place => {
                     let Some(anchor) = self.as_ref().rust().ctl.as_ref().map(|c| c.cfg.ui.anchor) else { continue };
@@ -732,6 +750,10 @@ impl qobject::Backend {
 
     pub fn copy_history(self: Pin<&mut Self>) {
         self.with_ctl(Controller::copy_history);
+    }
+
+    pub fn tr(&self, key: &QString, _lang: &QString) -> QString {
+        QString::from(fsc_core::ui_text::tr(&key.to_string()))
     }
 
     pub fn past_list(self: Pin<&mut Self>) -> QString {

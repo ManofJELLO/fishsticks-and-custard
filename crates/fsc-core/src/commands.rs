@@ -384,6 +384,13 @@ fn phrase(n: &str, code: &str, spaceless: bool) -> Option<SpokenCommand> {
     p.commands.iter().zip(ALL).find_map(|(phrases, c)| phrases.iter().any(|w| normalise(w, spaceless) == n).then_some(c))
 }
 
+/// How to say `command` in `language` (its first phrase), to show as a hint.
+pub fn say(command: SpokenCommand, language: &str) -> &'static str {
+    let at = ALL.iter().position(|c| *c == command).unwrap_or(0);
+    let words = |code: &str| TABLE.iter().find(|p| p.code == code).and_then(|p| p.commands[at].first().copied());
+    words(language).or_else(|| words("en")).unwrap_or("")
+}
+
 /// The command `text` is, all of it, in `language` (or English), with
 /// fillers and polite words either side left out.
 pub fn heard(text: &str, language: &str) -> Option<SpokenCommand> {

@@ -81,18 +81,24 @@ FocusScope {
         focusPolicy: Qt.NoFocus
         enabled: Backend.pastEnabled
         opacity: enabled ? 1 : 0
-        text: root.pastOpen ? "CURRENT" : "PAST"
-        Accessible.name: root.pastOpen ? "Back to this conversation" : "Saved conversations"
+        text: root.pastOpen ? Backend.tr("CURRENT", Backend.lang) : Backend.tr("PAST", Backend.lang)
+        Accessible.name: root.pastOpen ? Backend.tr("Back to this conversation", Backend.lang) : Backend.tr("Saved conversations", Backend.lang)
         leftPadding: 10
         rightPadding: 10
         topPadding: 0
         bottomPadding: 0
-        implicitWidth: widestPast.advanceWidth + leftPadding + rightPadding
+        // As wide as its longer label, so switching labels moves nothing.
+        implicitWidth: Math.max(pastCurrent.advanceWidth, pastPast.advanceWidth) + leftPadding + rightPadding
         implicitHeight: 18
         TextMetrics {
-            id: widestPast
+            id: pastCurrent
             font: pastLabel.font
-            text: "CURRENT"
+            text: Backend.tr("CURRENT", Backend.lang)
+        }
+        TextMetrics {
+            id: pastPast
+            font: pastLabel.font
+            text: Backend.tr("PAST", Backend.lang)
         }
         contentItem: Text {
             id: pastLabel
@@ -122,19 +128,24 @@ FocusScope {
         focusPolicy: Qt.NoFocus
         enabled: Backend.historyShown || root.pastOpen
         opacity: enabled ? 1 : 0
-        text: root.expanded ? "COLLAPSE" : "EXPAND"
-        Accessible.name: root.expanded ? "Make the conversation smaller" : "Make the conversation bigger"
+        text: root.expanded ? Backend.tr("COLLAPSE", Backend.lang) : Backend.tr("EXPAND", Backend.lang)
+        Accessible.name: root.expanded ? Backend.tr("Make the conversation smaller", Backend.lang) : Backend.tr("Make the conversation bigger", Backend.lang)
         leftPadding: 10
         rightPadding: 10
         topPadding: 0
         bottomPadding: 0
         // As wide as its longer label, so switching labels moves nothing.
-        implicitWidth: widest.advanceWidth + leftPadding + rightPadding
+        implicitWidth: Math.max(widestCollapse.advanceWidth, widestExpand.advanceWidth) + leftPadding + rightPadding
         implicitHeight: 18
         TextMetrics {
-            id: widest
+            id: widestCollapse
             font: label.font
-            text: "COLLAPSE"
+            text: Backend.tr("COLLAPSE", Backend.lang)
+        }
+        TextMetrics {
+            id: widestExpand
+            font: label.font
+            text: Backend.tr("EXPAND", Backend.lang)
         }
         contentItem: Text {
             id: label
@@ -274,11 +285,17 @@ FocusScope {
                 part: "status"
                 onWidthChanged: Backend.moving = true
                 onHeightChanged: Backend.moving = true
-                Layout.fillWidth: true
+                // Room for the widest status word in the language shown: a
+                // long message beside it shortens with "…" instead of
+                // cutting a word off.
+                Layout.preferredWidth: Backend.statusWidth
                 Layout.preferredHeight: Backend.statusHeight
             }
             Text {
                 Layout.alignment: Qt.AlignVCenter
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignRight
+                elide: Text.ElideRight
                 text: Backend.meta
                 color: root.fg(0.72)
                 font.family: Backend.fontFamily
@@ -483,7 +500,7 @@ FocusScope {
                 Layout.fillWidth: true
                 focus: true
                 // While live text shows, it stands in for the placeholder.
-                placeholderText: Backend.liveText !== "" ? "" : Backend.attached ? "Ask about the screenshot…" : "Ask anything…"
+                placeholderText: Backend.liveText !== "" ? "" : Backend.attached ? Backend.tr("Ask about the screenshot…", Backend.lang) : Backend.tr("Ask anything…", Backend.lang)
                 placeholderTextColor: root.fg(0.35)
                 color: root.fg(0.95)
                 selectionColor: root.accentA(0.35)

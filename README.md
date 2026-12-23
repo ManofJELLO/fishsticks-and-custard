@@ -18,7 +18,7 @@ you spoke, reads the reply aloud.
   locally. Only the text of what you ask goes to the agent.
 - **Remembers what matters.** It keeps a short list of facts about you between
   conversations. It's a plain file you can read, edit or delete.
-- **Speaks 23 languages**, with a choice of voices for each.
+- **Speaks 23 languages**, with a choice of voices for each. The menus and popup are in all 23 too.
 - **Fits your desktop.** It takes its colours from your Qt or GTK theme (on a Mac, from
   the system), and comes in four styles: its own, or HyprCustard's neumorphic,
   neubrutalism and frosted acrylic.
@@ -636,6 +636,12 @@ then listens for that language, speaks it, and tells the agent to reply in it.
 Permission questions are asked in it too, and *yes* and *no* are understood in that
 language as well as in English. The first time you pick a language, its voice
 downloads (60 to 120 MB), and it says hello when it's ready.
+
+The tray menu, the popup and the desktop notifications switch to that language as
+well. The dot-matrix status word (READY, LISTENING…) is translated where its 5×7 letters
+can draw it; in Chinese, Korean, Hindi and Vietnamese it stays in English. Replies on the
+command line (`fsc status` and the rest) stay in English, for scripts. The translations
+are in `crates/fsc-core/ui/`, one file per language: corrections are welcome.
 
 The **Voice** menu lists every voice available for the language, with its download size.
 
