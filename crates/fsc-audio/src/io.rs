@@ -566,8 +566,14 @@ pub struct Player {
     keep_alive: Arc<AtomicBool>,
     /// How many times the device reported a glitch (not on Windows).
     glitches: Arc<AtomicU32>,
+    /// The device is gone and no other could be opened: since when, and when
+    /// that was last tried.
+    gone: Option<(Instant, Instant)>,
     pub rate: u32,
 }
+
+/// With no speaker to be had, look for one this often.
+const REVIVE_EVERY: Duration = Duration::from_secs(1);
 
 impl Player {
     pub fn open(rate: u32) -> Result<Self> {
@@ -576,7 +582,7 @@ impl Player {
         let keep_alive = Arc::new(AtomicBool::new(false));
         let glitches = Arc::default();
         let stream = Some(build_output(rate, &st, &dead, &keep_alive, &glitches)?);
-        Ok(Self { stream, st, dead, keep_alive, glitches, rate })
+        Ok(Self { stream, st, dead, keep_alive, glitches, gone: None, rate })
     }
 
     /// Plays to nobody, in real time, without a device.
@@ -601,26 +607,41 @@ impl Player {
                 std::thread::sleep(Duration::from_millis(5));
             }
         });
-        Self { stream: None, st, dead: Arc::default(), keep_alive: Arc::default(), glitches: Arc::default(), rate }
+        Self { stream: None, st, dead: Arc::default(), keep_alive: Arc::default(), glitches: Arc::default(), gone: None, rate }
     }
 
-    /// Reopen the output if the device went away. Returns true if it did.
-    pub fn revive_if_dead(&mut self) -> bool {
-        if !self.dead.load(Ordering::Relaxed) {
-            return false;
+    /// Reopen the output if the device went away.
+    pub fn revive_if_dead(&mut self) {
+        if !self.dead.load(Ordering::Relaxed) || self.gone.is_some_and(|(_, tried)| tried.elapsed() < REVIVE_EVERY) {
+            return;
         }
         self.dead.store(false, Ordering::Relaxed);
         match build_output(self.rate, &self.st, &self.dead, &self.keep_alive, &self.glitches) {
             Ok(s) => {
                 self.stream = Some(s);
+                self.gone = None;
                 eprintln!("fsc: audio output reopened");
             }
             Err(e) => {
-                eprintln!("fsc: could not reopen audio output: {e:#}");
+                let now = Instant::now();
+                if self.gone.is_none() {
+                    eprintln!("fsc: could not reopen audio output: {e:#}; looking for one every {}s", REVIVE_EVERY.as_secs());
+                }
+                self.gone = Some((self.gone.map_or(now, |(since, _)| since), now));
                 self.dead.store(true, Ordering::Relaxed);
             }
         }
-        true
+    }
+
+    /// As if the device had gone `ago`.
+    #[cfg(test)]
+    pub fn lose(&mut self, ago: Duration) {
+        self.gone = Instant::now().checked_sub(ago).map(|since| (since, Instant::now()));
+    }
+
+    /// How long there's been no speaker to play to.
+    pub fn gone_for(&self) -> Option<Duration> {
+        self.gone.map(|(since, _)| since.elapsed())
     }
 
     /// Between utterances, play inaudible dither (~-80 dBFS) instead of

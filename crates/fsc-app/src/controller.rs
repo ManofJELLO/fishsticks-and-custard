@@ -2865,6 +2865,10 @@ impl Controller {
     }
 
     fn listen_inner(&mut self, follow_up: bool) {
+        // The mic is taking dictation (letting go of the talk key ends that).
+        if self.st.dictating.is_some() {
+            return;
+        }
         let voice = self.st.voice;
         self.show(false);
         if !voice.loaded {

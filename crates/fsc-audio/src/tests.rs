@@ -93,6 +93,14 @@ fn languages_round_trip() {
         let no = heard(&mut tts, &format!("{}.", l.answers.deny[0]));
         let q = heard(&mut tts, &l.question(lang::AskKind::Command, ""));
         eprintln!("{} {voice}\n  sample {sample:?}\n  yes {yes:?} always {always:?} no {no:?}\n  question {q:?}", l.code);
+        // The "ch" the voice was taught in two parts (`tts::split_cedilla`).
+        if l.code == "de" {
+            let said = "Ich möchte nicht, dass euch das Mädchen auslacht.";
+            let got = heard(&mut tts, said).to_lowercase();
+            if !got.contains("ich möchte nicht") || !got.contains("mädchen") {
+                failures.push(format!("de: {said:?} was heard as {got:?}"));
+            }
+        }
         // One synthetic word is a harsh test (Piper varies each take, and
         // whisper invents things for very short clips), so a miss is
         // reported, not failed: the question is asked again in real use.
@@ -1333,4 +1341,59 @@ fn a_paused_reply_carries_on() {
     e.stop_speaking();
     e.speaking.as_ref().unwrap().player.enqueue(&vec![0.1; MIC_RATE as usize]);
     assert!(goes_on(&e));
+}
+
+#[test]
+fn a_pause_moves_when_the_phrase_is_said() {
+    let mut e = Engine::new(VoiceConfig::default(), |_| {});
+    let pause = |e: &mut Engine<_>, ago: u64| {
+        e.speaking = Some(Speaking::new(Player::silent(MIC_RATE)));
+        let from = Instant::now().checked_sub(Duration::from_secs(ago));
+        (e.paused, e.paused_from) = (from, from);
+        // It was to be said 5 s into the pause.
+        e.said_phrase = vec![from.unwrap() + Duration::from_secs(5)];
+    };
+    // Held for a minute, then carried on: it comes in 5 s.
+    pause(&mut e, 60);
+    e.resume();
+    let left = e.said_phrase[0].saturating_duration_since(Instant::now()).as_secs_f32();
+    assert!((left - 5.0).abs() < 0.5, "{left}");
+    // Stopped instead: it was never said, so a wake phrase now is the user's.
+    pause(&mut e, 10);
+    e.stop_speaking();
+    assert!(!e.own_voice() && e.said_phrase.is_empty());
+}
+
+#[test]
+fn a_speaker_nobody_uses_is_let_go() {
+    let mut e = Engine::new(VoiceConfig::default(), |_| {});
+    // Opened after the wake phrase, and then nothing was said.
+    e.speaking = Some(Speaking::new(Player::silent(MIC_RATE)));
+    e.step_speak();
+    assert!(e.speaking.as_ref().unwrap().idle_since.is_some());
+    // In a conversation it stays.
+    e.conversation = true;
+    e.speaking.as_mut().unwrap().idle_since = Instant::now().checked_sub(Duration::from_secs(9));
+    e.step_speak();
+    assert!(e.speaking.is_some());
+    e.conversation = false;
+    e.step_speak();
+    assert!(e.speaking.is_none());
+}
+
+#[test]
+fn a_reply_ends_when_the_speaker_is_gone() {
+    let (tx, events) = mpsc::channel();
+    let mut e = Engine::new(VoiceConfig::default(), move |ev| {
+        let _ = tx.send(ev);
+    });
+    for (ago, ends) in [(SPEAKER_GONE_MAX / 2, false), (SPEAKER_GONE_MAX * 2, true)] {
+        let mut s = Speaking::new(Player::silent(MIC_RATE));
+        s.player.lose(ago);
+        s.queue.push_back("Hello.".into());
+        e.speaking = Some(s);
+        e.step_speak();
+        assert_eq!(e.speaking.is_none(), ends);
+        assert_eq!(events.try_iter().filter(|e| matches!(e, AudioEvent::SpeakingDone)).count(), ends as usize);
+    }
 }

@@ -118,6 +118,11 @@ impl Ahead {
     }
 }
 
+/// What was heard, as the event for what was asked: a question, or dictation.
+pub(crate) fn answer(dictate: bool, text: String) -> AudioEvent {
+    if dictate { AudioEvent::Dictated(text) } else { AudioEvent::Transcript(text) }
+}
+
 /// What to transcribe of `len` samples: from `start` to `last_speech`, and a
 /// little either side.
 pub(crate) fn said(start: usize, last_speech: usize, len: usize) -> (usize, usize) {

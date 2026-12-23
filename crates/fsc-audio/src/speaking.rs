@@ -71,7 +71,8 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     /// Make sure an output stream is open (idle until speech is queued).
     pub(crate) fn open_player(&mut self) {
         let Some(tts) = self.tts.as_ref() else { return };
-        if self.speaking.is_some() {
+        if let Some(s) = self.speaking.as_mut() {
+            s.idle_since = None; // it's about to be needed
             return;
         }
         match Player::open(tts.sample_rate()) {
@@ -104,6 +105,17 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     pub(crate) fn step_speak(&mut self) {
         let Some(s) = self.speaking.as_mut() else { return };
         s.player.revive_if_dead();
+        if s.player.gone_for().is_some_and(|t| t > SPEAKER_GONE_MAX) {
+            let waiting = !s.active && s.more();
+            (self.emit)(AudioEvent::Error("audio output: the speaker is gone".into()));
+            self.stop_speaking();
+            if waiting {
+                (self.emit)(AudioEvent::SpeakingDone);
+            }
+            // The next thing to say looks for one again.
+            self.speaking = None;
+            return;
+        }
         if let Some(voice) = &self.tts {
             while s.making && let Some(made) = voice.made() {
                 match made {
@@ -187,6 +199,11 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             s.idle_since = Some(Instant::now());
             (self.emit)(AudioEvent::SpeakingDone);
         }
+        // Opened for a reply that never came (the question was cancelled, or
+        // nothing was said after the wake phrase).
+        if !s.active && !s.more() && self.held.is_none() && self.listening.is_none() {
+            s.idle_since.get_or_insert_with(Instant::now);
+        }
         // Release the output device after a few idle seconds (never mid-conversation).
         if !self.conversation
             && s.idle_since.is_some_and(|t| t.elapsed() > Duration::from_secs(3))
@@ -214,13 +231,15 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             }
             (s.making, s.asked, s.dry_since, s.dry) = (false, None, None, Default::default());
             s.player.clear();
+            // Cut off (when it was paused, if it was) before it got to the
+            // wake phrase.
+            let cut = self.paused_from.unwrap_or_else(Instant::now);
+            self.said_phrase.retain(|t| *t <= cut);
             self.paused = None;
             self.paused_from = None;
             self.held_since = None;
             self.barge.over = None;
             s.echo = Default::default();
-            // Cut off before it got to the wake phrase.
-            self.said_phrase.retain(|t| *t <= Instant::now());
             if s.active {
                 s.active = false;
                 s.idle_since = Some(Instant::now());

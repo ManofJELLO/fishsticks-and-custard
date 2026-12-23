@@ -197,6 +197,20 @@ fn cut(phonemes: &str, pace: Pace, buffered: f32) -> Option<usize> {
     })
 }
 
+/// Piper takes letters and their marks apart before its voices learn them, so
+/// they know "ç" (the "ch" in German "ich") as a "c" and a
+/// cedilla. The id "ç" has of its own was never taught anything: with it, a
+/// German voice said "Immörde nicht" for "Ich möchte nicht" (2026-12-23). Of
+/// what espeak-ng writes, only "ç" is one letter where it could be two.
+fn split_cedilla(ids: &mut HashMap<char, Vec<i64>>) {
+    let get = |c: char| ids.get(&c).cloned();
+    if let (Some(mut both), Some(pad), Some(cedilla)) = (get('c'), get('_'), get('\u{327}')) {
+        both.extend(pad);
+        both.extend(cedilla);
+        ids.insert('ç', both);
+    }
+}
+
 /// Each run gives back the memory it worked in. ONNX Runtime keeps it
 /// otherwise, for the longest sentence so far: 200 MB or more on top of the
 /// voice's own, for as long as fscd runs. Taking it anew costs next to nothing.
@@ -211,7 +225,7 @@ impl Tts {
         let voice: VoiceFile = serde_json::from_str(
             &std::fs::read_to_string(config).with_context(|| format!("reading {}", config.display()))?,
         )?;
-        let ids = voice
+        let mut ids: HashMap<char, Vec<i64>> = voice
             .phoneme_id_map
             .iter()
             .filter_map(|(k, v)| {
@@ -222,6 +236,7 @@ impl Tts {
                 }
             })
             .collect();
+        split_cedilla(&mut ids);
         let session = Session::builder(env)?
             // On the CPU, everywhere. ONNX Runtime's own pick would be Core ML on
             // macOS, which crashes running these models (and they're small).
@@ -487,6 +502,18 @@ mod tests {
         // Too slow for any: whole, rather than a pause inside it.
         assert_eq!(said_first(0.4, 0.0), None);
         assert_eq!(cut("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.", pace(2.0), 0.0), None);
+    }
+
+    #[test]
+    fn the_german_ch_is_a_c_and_a_cedilla() {
+        let mut ids: HashMap<char, Vec<i64>> = [('_', vec![0]), ('c', vec![16]), ('ç', vec![40]), ('\u{327}', vec![140])].into();
+        split_cedilla(&mut ids);
+        // The pad after it comes with any letter's.
+        assert_eq!(ids[&'ç'], [16, 0, 140]);
+        // A voice that doesn't know the mark keeps what it has.
+        let mut ids: HashMap<char, Vec<i64>> = [('_', vec![0]), ('c', vec![16]), ('ç', vec![40])].into();
+        split_cedilla(&mut ids);
+        assert_eq!(ids[&'ç'], [40]);
     }
 
     #[test]

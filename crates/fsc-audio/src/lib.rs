@@ -320,6 +320,9 @@ const WATCH_RETRY: Duration = Duration::from_secs(10);
 /// Extra time after the last sample is due at the speaker before we call
 /// speech finished.
 const SPEECH_TAIL: Duration = Duration::from_millis(400);
+/// Without a speaker for this long (a headset can take a while to change
+/// profile), what was being said is given up.
+const SPEAKER_GONE_MAX: Duration = Duration::from_secs(15);
 /// Seconds of speech made ahead of the speaker. A lot, for a slow PC: one
 /// sentence can take it longer than the sentence before lasts.
 const SPEECH_AHEAD: f32 = 20.0;
@@ -628,7 +631,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                     }
                     return;
                 }
-                let nothing = move || if dictate { AudioEvent::Dictated(String::new()) } else { AudioEvent::Transcript(String::new()) };
+                let nothing = || answer(dictate, String::new());
                 if self.vad.is_none() || self.stt.is_none() {
                     (self.emit)(AudioEvent::Error("speech models not loaded (run `fsc fetch-models`)".into()));
                     (self.emit)(nothing());
@@ -818,9 +821,10 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             // headset profile is up; any real mic has a noise floor.
             if !fresh.iter().any(|x| x.abs() > 1e-5) {
                 if l.started.elapsed() > MIC_START_TIMEOUT {
+                    let nothing = answer(l.dictate, String::new());
                     self.listening = None;
                     (self.emit)(AudioEvent::Error("microphone sent no audio (muted?)".into()));
-                    (self.emit)(AudioEvent::Transcript(String::new()));
+                    (self.emit)(nothing);
                 }
                 return;
             }
@@ -981,9 +985,8 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         } else {
             self.park_mic(mic);
         }
-        let answer = move |text: String| if dictate { AudioEvent::Dictated(text) } else { AudioEvent::Transcript(text) };
         let Some(start) = speech_start else {
-            (self.emit)(answer(String::new()));
+            (self.emit)(answer(dictate, String::new()));
             return;
         };
         let Some(stt) = self.stt.as_ref() else { return };
@@ -1026,11 +1029,11 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                     Some(rest) if follow_up && !dictate && !rest.trim().is_empty() => rest,
                     _ => text,
                 };
-                (self.emit)(answer(turn_words::without_thinking(&text, &language)));
+                (self.emit)(answer(dictate, turn_words::without_thinking(&text, &language)));
             }
             Err(e) => {
                 (self.emit)(AudioEvent::Error(format!("transcription: {e:#}")));
-                (self.emit)(answer(String::new()));
+                (self.emit)(answer(dictate, String::new()));
             }
         }
     }
@@ -1310,6 +1313,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             if let Some(from) = from {
                 let late = from.elapsed();
                 s.said.iter_mut().filter(|(t, _)| *t > from).for_each(|(t, _)| *t += late);
+                self.said_phrase.iter_mut().filter(|t| **t > from).for_each(|t| *t += late);
             }
         }
     }
