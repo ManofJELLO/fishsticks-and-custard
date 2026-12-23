@@ -38,6 +38,8 @@ jobs:
       DEBIAN_FRONTEND: noninteractive
       # Debian keeps Qt's own tools out of PATH; cxx-qt finds the rest from qmake.
       QMAKE: /usr/lib/qt6/bin/qmake
+      # The popup's own QML too (crates/fsc-app/src/qml_tests.rs).
+      FSC_QML_TESTS: "1"
     steps:
       - name: Build tools
         run: |
@@ -45,7 +47,10 @@ jobs:
           apt-get install -y --no-install-recommends ca-certificates curl git build-essential \
             pkg-config clang libclang-dev cmake libssl-dev \
             qt6-base-dev qt6-base-private-dev qt6-base-dev-tools qt6-declarative-dev qt6-declarative-dev-tools libwayland-dev \
-            libvulkan-dev glslc libpipewire-0.3-dev libspa-0.2-dev libasound2-dev libpcaudio-dev libsonic-dev
+            libvulkan-dev glslc libpipewire-0.3-dev libspa-0.2-dev libasound2-dev libpcaudio-dev libsonic-dev \
+            qml6-module-qttest qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtquick-layouts \
+            qml6-module-qtquick-controls qml6-module-qtquick-templates qml6-module-qtquick-effects \
+            qml6-module-qtqml-workerscript qml6-module-qtqml-models qml6-module-qt-labs-platform fonts-dejavu-core
 
       - name: Rust (stable)
         run: |

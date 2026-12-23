@@ -121,6 +121,7 @@
 "COLOURS: {name}" = "RENKLER: {name}"
 "CONVERSATION COPIED" = "KONUŞMA KOPYALANDI"
 "CONVERSATION ENDED" = "KONUŞMA BİTTİ"
+"COPIED" = "KOPYALANDI"
 "COPIED · {keys} PASTES" = "KOPYALANDI · {keys} YAPIŞTIRIR"
 "COULDN'T TYPE OR COPY IT" = "YAZILAMADI YA DA KOPYALANAMADI"
 "DICTATING" = "DİKTE"
@@ -128,6 +129,8 @@
 "DOWNLOAD FAILED" = "İNDİRME BAŞARISIZ"
 "DOWNLOADING LIVE TEXT · {pct}%" = "CANLI METİN İNDİRİLİYOR · %{pct}"
 "DOWNLOADING LIVE TEXT…" = "CANLI METİN İNDİRİLİYOR…"
+"DOWNLOADING UPDATE · {pct}%" = "GÜNCELLEME İNDİRİLİYOR · %{pct}"
+"DOWNLOADING UPDATE…" = "GÜNCELLEME İNDİRİLİYOR…"
 "DOWNLOADING VOICE RECOGNITION · {pct}%" = "SES TANIMA İNDİRİLİYOR · %{pct}"
 "DOWNLOADING VOICE RECOGNITION…" = "SES TANIMA İNDİRİLİYOR…"
 "DOWNLOADING VOICE · {pct}%" = "SES İNDİRİLİYOR · %{pct}"
@@ -157,6 +160,7 @@
 "NEW SESSION" = "YENİ OTURUM"
 "NO FAST GPU · USING A SMALLER SPEECH MODEL" = "HIZLI GPU YOK · DAHA KÜÇÜK KONUŞMA MODELİ"
 "NO LIVE TEXT IN {name} YET" = "{name} İÇİN HENÜZ CANLI METİN YOK"
+"NO REPLY" = "YANIT YOK"
 "NO SPEECH MODEL · FSC FETCH-MODELS" = "KONUŞMA MODELİ YOK · FSC FETCH-MODELS"
 "NO VOICE · FSC FETCH-MODELS" = "SES YOK · FSC FETCH-MODELS"
 "NOTHING SELECTED" = "HİÇBİR ŞEY SEÇİLMEDİ"
@@ -181,6 +185,8 @@
 "TALKING FASTER · {pct}%" = "DAHA HIZLI KONUŞUYOR · %{pct}"
 "TALKING SLOWER · {pct}%" = "DAHA YAVAŞ KONUŞUYOR · %{pct}"
 "TYPING…" = "YAZIYOR…"
+"UPDATE FAILED" = "GÜNCELLENEMEDİ"
+"UPDATING · RESTARTING" = "GÜNCELLENİYOR · YENİDEN BAŞLATILIYOR"
 "VOICE AS LOUD AS IT GOES · {pct}%" = "SES EN YÜKSEKTE · %{pct}"
 "VOICE AS QUIET AS IT GOES · {pct}%" = "SES EN ALÇAKTA · %{pct}"
 "VOICE DOWNLOAD FAILED" = "SES İNDİRİLEMEDİ"
@@ -196,6 +202,8 @@
 "WAITING · SAY {go_on}" = "BEKLİYOR · {go_on} DEYİN"
 "WAITING · SAY {phrase}, {go_on}" = "BEKLİYOR · {phrase}, {go_on} DEYİN"
 "WAKE PHRASE: {phrase}" = "UYANDIRMA SÖZCÜĞÜ: {phrase}"
+"WAKE WORD MUTED" = "UYANDIRMA SÖZCÜĞÜ SUSTURULDU"
+"WAKE WORD ON" = "UYANDIRMA SÖZCÜĞÜ AÇIK"
 
 # Learning your voice
 "Learning your voice. Read this aloud in your usual voice, from where you usually talk to FSC, or say anything you like, in any language, for about 20 seconds:\n\n“Every morning I make a cup of tea and look out of the window. Some days the garden is full of birds, and some days it rains so hard that I can barely see the fence. I like to plan the day before anyone else is awake: what to cook, who to call, and which jobs can wait until tomorrow. When the kettle clicks off, the house starts to wake up too.”\n\nEsc stops." = "Sesinizi öğreniyorum. Bunu her zamanki sesinizle, FSC ile genelde konuştuğunuz yerden sesli okuyun ya da yaklaşık 20 saniye boyunca, hangi dilde olursa, ne isterseniz söyleyin:\n\n“Her sabah bir fincan çay demler ve pencereden dışarı bakarım. Bazı günler bahçe kuşlarla dolu olur, bazı günler de öyle şiddetli yağmur yağar ki çiti zor görürüm. Herkes uyanmadan günü planlamayı severim: ne pişireceğimi, kimi arayacağımı ve hangi işlerin yarına kalabileceğini. Su ısıtıcısı kapandığında ev de uyanmaya başlar.”\n\nEsc durdurur."
@@ -208,6 +216,8 @@
 "Couldn't download the voice recognition model: {e}" = "Ses tanıma modeli indirilemedi: {e}"
 
 # Desktop notifications
+"Couldn't update to {version}: {e}" = "{version} sürümüne güncellenemedi: {e}"
+"Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours (not Program Files) and try again." = "Güncellenemiyor: {folder} klasörüne yazılamıyor. FishsticksAndCustard klasörünü kendine ait bir yere taşı (Program Files değil) ve yeniden dene."
 "Dictation copied ({why}): paste it with {keys}." = "Dikte kopyalandı ({why}): {keys} ile yapıştırın."
 "Dictation: {e}" = "Dikte: {e}"
 "Can't read the selection aloud: {why}." = "Seçim sesli okunamıyor: {why}."

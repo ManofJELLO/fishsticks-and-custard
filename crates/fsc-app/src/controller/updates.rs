@@ -7,6 +7,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use fsc_core::ipc::Reply;
+use fsc_core::ui_text::{fill, tr};
 use fsc_core::update::{self, Install, Release};
 
 use super::{Controller, Timer};
@@ -128,18 +129,21 @@ impl Controller {
             Err(e) => return Reply::err(format!("{e:#}")),
         };
         if !update::writable(&app) {
-            let msg = format!(
-                "can't update: {} can't be written to. Move the FishsticksAndCustard folder somewhere of yours \
+            let folder = app.display().to_string();
+            notify(&fill(
+                "Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours \
                  (not Program Files) and try again.",
-                app.display()
-            );
-            notify(&msg);
-            return Reply::err(msg);
+                &[("folder", &folder)],
+            ));
+            return Reply::err(format!(
+                "can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours \
+                 (not Program Files) and try again."
+            ));
         }
         let Some(staging) = update::staging_dir() else { return Reply::err("there's no folder to download the update into") };
         eprintln!("fsc: updating to {} from {}", rel.version, rel.url);
         self.st.updates.shown = UpdateShown::Downloading(rel.version.clone(), 0);
-        self.flash_meta_for("DOWNLOADING UPDATE…", Duration::from_secs(60));
+        self.flash_meta_for(tr("DOWNLOADING UPDATE…"), Duration::from_secs(60));
         self.push_tray();
         let tx = self.events.clone();
         let reply = format!("updating to {}: fscd starts again when it's done", rel.version);
@@ -195,7 +199,7 @@ impl Controller {
             UpdateEvent::Progress(pct) => {
                 if let UpdateShown::Downloading(_, p) = &mut self.st.updates.shown {
                     *p = pct;
-                    self.flash_meta_for(&format!("DOWNLOADING UPDATE · {pct}%"), Duration::from_secs(60));
+                    self.flash_meta_for(&fill("DOWNLOADING UPDATE · {pct}%", &[("pct", &pct.to_string())]), Duration::from_secs(60));
                 }
             }
             UpdateEvent::Ready { new, app } => {
@@ -211,7 +215,7 @@ impl Controller {
                     Ok(_) => {
                         eprintln!("fsc: installing {version}: quitting so it can (see update.log)");
                         self.st.updates.shown = UpdateShown::Installing(version);
-                        self.flash_meta_for("UPDATING · RESTARTING", Duration::from_secs(60));
+                        self.flash_meta_for(tr("UPDATING · RESTARTING"), Duration::from_secs(60));
                         self.push_tray();
                         self.quit();
                         return;
@@ -230,7 +234,7 @@ impl Controller {
         let version = u.release.as_ref().map(|r| r.version.clone()).unwrap_or_default();
         eprintln!("fsc: couldn't update to {version}: {e}");
         u.shown = if version.is_empty() { UpdateShown::Failed } else { UpdateShown::Available(version.clone()) };
-        self.flash_meta_for("UPDATE FAILED", Duration::from_secs(8));
-        notify(&format!("Couldn't update to {version}: {e}"));
+        self.flash_meta_for(tr("UPDATE FAILED"), Duration::from_secs(8));
+        notify(&fill("Couldn't update to {version}: {e}", &[("version", &version), ("e", &e)]));
     }
 }

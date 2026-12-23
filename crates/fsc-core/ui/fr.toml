@@ -121,6 +121,7 @@
 "COLOURS: {name}" = "COULEURS : {name}"
 "CONVERSATION COPIED" = "CONVERSATION COPIÉE"
 "CONVERSATION ENDED" = "CONVERSATION TERMINÉE"
+"COPIED" = "COPIÉ"
 "COPIED · {keys} PASTES" = "COPIÉ · {keys} POUR COLLER"
 "COULDN'T TYPE OR COPY IT" = "IMPOSSIBLE DE TAPER OU COPIER"
 "DICTATING" = "DICTÉE"
@@ -128,6 +129,8 @@
 "DOWNLOAD FAILED" = "ÉCHEC DU TÉLÉCHARGEMENT"
 "DOWNLOADING LIVE TEXT · {pct}%" = "TÉLÉCHARGEMENT DU TEXTE EN DIRECT · {pct} %"
 "DOWNLOADING LIVE TEXT…" = "TÉLÉCHARGEMENT DU TEXTE EN DIRECT…"
+"DOWNLOADING UPDATE · {pct}%" = "TÉLÉCHARGEMENT DE LA MISE À JOUR · {pct} %"
+"DOWNLOADING UPDATE…" = "TÉLÉCHARGEMENT DE LA MISE À JOUR…"
 "DOWNLOADING VOICE RECOGNITION · {pct}%" = "TÉLÉCHARGEMENT DE LA RECONNAISSANCE VOCALE · {pct} %"
 "DOWNLOADING VOICE RECOGNITION…" = "TÉLÉCHARGEMENT DE LA RECONNAISSANCE VOCALE…"
 "DOWNLOADING VOICE · {pct}%" = "TÉLÉCHARGEMENT DE LA VOIX · {pct} %"
@@ -157,6 +160,7 @@
 "NEW SESSION" = "NOUVELLE SESSION"
 "NO FAST GPU · USING A SMALLER SPEECH MODEL" = "PAS DE GPU RAPIDE · MODÈLE VOCAL PLUS PETIT"
 "NO LIVE TEXT IN {name} YET" = "PAS ENCORE DE TEXTE EN DIRECT EN {name}"
+"NO REPLY" = "PAS DE RÉPONSE"
 "NO SPEECH MODEL · FSC FETCH-MODELS" = "AUCUN MODÈLE VOCAL · FSC FETCH-MODELS"
 "NO VOICE · FSC FETCH-MODELS" = "AUCUNE VOIX · FSC FETCH-MODELS"
 "NOTHING SELECTED" = "RIEN DE SÉLECTIONNÉ"
@@ -181,6 +185,8 @@
 "TALKING FASTER · {pct}%" = "PARLE PLUS VITE · {pct} %"
 "TALKING SLOWER · {pct}%" = "PARLE PLUS LENTEMENT · {pct} %"
 "TYPING…" = "SAISIE…"
+"UPDATE FAILED" = "ÉCHEC DE LA MISE À JOUR"
+"UPDATING · RESTARTING" = "MISE À JOUR · REDÉMARRAGE"
 "VOICE AS LOUD AS IT GOES · {pct}%" = "VOIX AU MAXIMUM · {pct} %"
 "VOICE AS QUIET AS IT GOES · {pct}%" = "VOIX AU MINIMUM · {pct} %"
 "VOICE DOWNLOAD FAILED" = "ÉCHEC DU TÉLÉCHARGEMENT DE LA VOIX"
@@ -196,6 +202,8 @@
 "WAITING · SAY {go_on}" = "EN ATTENTE · DITES {go_on}"
 "WAITING · SAY {phrase}, {go_on}" = "EN ATTENTE · DITES {phrase}, {go_on}"
 "WAKE PHRASE: {phrase}" = "MOT D'ÉVEIL : {phrase}"
+"WAKE WORD MUTED" = "MOT D'ÉVEIL COUPÉ"
+"WAKE WORD ON" = "MOT D'ÉVEIL ACTIVÉ"
 
 # Learning your voice
 "Learning your voice. Read this aloud in your usual voice, from where you usually talk to FSC, or say anything you like, in any language, for about 20 seconds:\n\n“Every morning I make a cup of tea and look out of the window. Some days the garden is full of birds, and some days it rains so hard that I can barely see the fence. I like to plan the day before anyone else is awake: what to cook, who to call, and which jobs can wait until tomorrow. When the kettle clicks off, the house starts to wake up too.”\n\nEsc stops." = "J'apprends votre voix. Lisez ceci à voix haute, de votre voix habituelle, depuis l'endroit d'où vous parlez d'habitude à FSC, ou dites ce que vous voulez, dans n'importe quelle langue, pendant environ 20 secondes :\n\n« Chaque matin, je me fais une tasse de thé et je regarde par la fenêtre. Certains jours, le jardin est plein d'oiseaux, et d'autres, il pleut si fort que je vois à peine la clôture. J'aime organiser la journée avant que quiconque soit réveillé : quoi cuisiner, qui appeler, et quelles tâches peuvent attendre demain. Quand la bouilloire s'arrête, la maison commence aussi à se réveiller. »\n\nÉchap arrête."
@@ -208,6 +216,8 @@
 "Couldn't download the voice recognition model: {e}" = "Impossible de télécharger le modèle de reconnaissance vocale : {e}"
 
 # Desktop notifications
+"Couldn't update to {version}: {e}" = "Impossible de mettre à jour vers {version} : {e}"
+"Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours (not Program Files) and try again." = "Mise à jour impossible : on ne peut pas écrire dans {folder}. Déplace le dossier FishsticksAndCustard dans un endroit à toi (pas Program Files) et réessaie."
 "Dictation copied ({why}): paste it with {keys}." = "Dictée copiée ({why}) : collez-la avec {keys}."
 "Dictation: {e}" = "Dictée : {e}"
 "Can't read the selection aloud: {why}." = "Impossible de lire la sélection à voix haute : {why}."

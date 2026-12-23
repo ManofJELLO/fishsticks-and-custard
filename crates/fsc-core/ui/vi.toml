@@ -122,6 +122,7 @@
 "COLOURS: {name}" = "MÀU: {name}"
 "CONVERSATION COPIED" = "ĐÃ CHÉP CUỘC TRÒ CHUYỆN"
 "CONVERSATION ENDED" = "CUỘC TRÒ CHUYỆN ĐÃ KẾT THÚC"
+"COPIED" = "ĐÃ CHÉP"
 "COPIED · {keys} PASTES" = "ĐÃ CHÉP · {keys} ĐỂ DÁN"
 "COULDN'T TYPE OR COPY IT" = "KHÔNG GÕ HAY CHÉP ĐƯỢC"
 "DICTATING" = "ĐANG ĐỌC CHÍNH TẢ"
@@ -129,6 +130,8 @@
 "DOWNLOAD FAILED" = "TẢI XUỐNG THẤT BẠI"
 "DOWNLOADING LIVE TEXT · {pct}%" = "ĐANG TẢI CHỮ TRỰC TIẾP · {pct}%"
 "DOWNLOADING LIVE TEXT…" = "ĐANG TẢI CHỮ TRỰC TIẾP…"
+"DOWNLOADING UPDATE · {pct}%" = "ĐANG TẢI BẢN CẬP NHẬT · {pct}%"
+"DOWNLOADING UPDATE…" = "ĐANG TẢI BẢN CẬP NHẬT…"
 "DOWNLOADING VOICE RECOGNITION · {pct}%" = "ĐANG TẢI NHẬN DẠNG GIỌNG · {pct}%"
 "DOWNLOADING VOICE RECOGNITION…" = "ĐANG TẢI NHẬN DẠNG GIỌNG…"
 "DOWNLOADING VOICE · {pct}%" = "ĐANG TẢI GIỌNG · {pct}%"
@@ -158,6 +161,7 @@
 "NEW SESSION" = "PHIÊN MỚI"
 "NO FAST GPU · USING A SMALLER SPEECH MODEL" = "KHÔNG CÓ GPU NHANH · DÙNG MÔ HÌNH NHỎ HƠN"
 "NO LIVE TEXT IN {name} YET" = "CHƯA CÓ CHỮ TRỰC TIẾP CHO {name}"
+"NO REPLY" = "KHÔNG CÓ TRẢ LỜI"
 "NO SPEECH MODEL · FSC FETCH-MODELS" = "KHÔNG CÓ MÔ HÌNH GIỌNG NÓI · FSC FETCH-MODELS"
 "NO VOICE · FSC FETCH-MODELS" = "KHÔNG CÓ GIỌNG · FSC FETCH-MODELS"
 "NOTHING SELECTED" = "CHƯA CHỌN GÌ"
@@ -182,6 +186,8 @@
 "TALKING FASTER · {pct}%" = "NÓI NHANH HƠN · {pct}%"
 "TALKING SLOWER · {pct}%" = "NÓI CHẬM HƠN · {pct}%"
 "TYPING…" = "ĐANG GÕ…"
+"UPDATE FAILED" = "CẬP NHẬT THẤT BẠI"
+"UPDATING · RESTARTING" = "ĐANG CẬP NHẬT · KHỞI ĐỘNG LẠI"
 "VOICE AS LOUD AS IT GOES · {pct}%" = "GIỌNG TO NHẤT · {pct}%"
 "VOICE AS QUIET AS IT GOES · {pct}%" = "GIỌNG NHỎ NHẤT · {pct}%"
 "VOICE DOWNLOAD FAILED" = "KHÔNG TẢI ĐƯỢC GIỌNG"
@@ -197,6 +203,8 @@
 "WAITING · SAY {go_on}" = "ĐANG CHỜ · HÃY NÓI {go_on}"
 "WAITING · SAY {phrase}, {go_on}" = "ĐANG CHỜ · HÃY NÓI {phrase}, {go_on}"
 "WAKE PHRASE: {phrase}" = "TỪ ĐÁNH THỨC: {phrase}"
+"WAKE WORD MUTED" = "ĐÃ TẮT TỪ ĐÁNH THỨC"
+"WAKE WORD ON" = "ĐÃ BẬT TỪ ĐÁNH THỨC"
 
 # Learning your voice
 "Learning your voice. Read this aloud in your usual voice, from where you usually talk to FSC, or say anything you like, in any language, for about 20 seconds:\n\n“Every morning I make a cup of tea and look out of the window. Some days the garden is full of birds, and some days it rains so hard that I can barely see the fence. I like to plan the day before anyone else is awake: what to cook, who to call, and which jobs can wait until tomorrow. When the kettle clicks off, the house starts to wake up too.”\n\nEsc stops." = "Đang học giọng của bạn. Hãy đọc to đoạn này bằng giọng bình thường, từ chỗ bạn hay nói chuyện với FSC, hoặc nói bất cứ điều gì, bằng bất kỳ ngôn ngữ nào, trong khoảng 20 giây:\n\n“Mỗi sáng tôi pha một tách trà và nhìn ra cửa sổ. Có hôm khu vườn đầy chim, có hôm mưa to đến mức tôi gần như không thấy hàng rào. Tôi thích lên kế hoạch cho cả ngày trước khi mọi người thức dậy: nấu món gì, gọi cho ai, và việc nào có thể để đến mai. Khi ấm đun nước tắt cạch một tiếng, cả ngôi nhà cũng bắt đầu thức giấc.”\n\nEsc để dừng."
@@ -209,6 +217,8 @@
 "Couldn't download the voice recognition model: {e}" = "Không tải được mô hình nhận dạng giọng: {e}"
 
 # Desktop notifications
+"Couldn't update to {version}: {e}" = "Không cập nhật được lên {version}: {e}"
+"Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours (not Program Files) and try again." = "Không cập nhật được: không ghi được vào {folder}. Hãy chuyển thư mục FishsticksAndCustard đến một chỗ của bạn (không phải Program Files) rồi thử lại."
 "Dictation copied ({why}): paste it with {keys}." = "Đã chép đoạn đọc chính tả ({why}): dán bằng {keys}."
 "Dictation: {e}" = "Đọc chính tả: {e}"
 "Can't read the selection aloud: {why}." = "Không đọc to được phần đã chọn: {why}."

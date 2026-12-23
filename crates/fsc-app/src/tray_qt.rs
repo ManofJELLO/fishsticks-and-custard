@@ -4,7 +4,7 @@
 //! there instead, to try it.
 //!
 //! The menu is `tray_menu`'s, sent to QML as JSON. Commands stay here: an
-//! item carries the index of its command, and choosing it hands that back.
+//! item carries its command's number, and choosing it hands that back.
 
 use std::path::{Path, PathBuf};
 
@@ -40,25 +40,26 @@ pub struct QtTray {
     pub icon: Option<IconState>,
     pub menu: Option<MenuState>,
     pub mics: Mics,
-    /// The commands of the menu last sent, by index.
+    /// Every command a menu sent has had, once each, by number. Numbers are
+    /// never used again for another: an open menu keeps a list as it was
+    /// (`TrayIcon.qml`), and its entries must still do what they say.
     cmds: Vec<Command>,
 }
 
 impl QtTray {
     /// The menu as JSON for `TrayIcon.qml` (`None` until the controller has
-    /// sent its state). Each choosable entry has an `act`: the index of its
+    /// sent its state). Each choosable entry has an `act`: the number of its
     /// command, for `command`.
     pub fn menu_json(&mut self) -> Option<String> {
         let (menu, muted) = (self.menu.as_ref()?, self.icon.is_some_and(|i| i.muted));
-        let mut cmds = Vec::new();
+        let cmds = &mut self.cmds;
         let mut act = |c: Option<Command>| -> i64 {
-            match c {
-                Some(c) => {
-                    cmds.push(c);
-                    cmds.len() as i64 - 1
-                }
-                None => -1,
-            }
+            let Some(c) = c else { return -1 };
+            let i = cmds.iter().position(|x| *x == c).unwrap_or_else(|| {
+                cmds.push(c);
+                cmds.len() - 1
+            });
+            i as i64
         };
         let items: Vec<Value> = tray_menu::items(muted, menu, &self.mics)
             .into_iter()
@@ -80,7 +81,6 @@ impl QtTray {
                 }
             })
             .collect();
-        self.cmds = cmds;
         serde_json::to_string(&items).ok()
     }
 
@@ -100,7 +100,8 @@ impl QtTray {
 /// temporary one, in a folder for this version: an update that redraws an
 /// icon mustn't keep showing the old drawing. Older versions' folders go.
 pub fn icon_url(st: &IconState) -> Option<String> {
-    let root = fsc_core::paths::state_dir().unwrap_or_else(std::env::temp_dir).join("tray");
+    // (All in it but this version's is removed, so it must be a folder of fscd's own.)
+    let root = fsc_core::paths::state_dir().unwrap_or_else(|| std::env::temp_dir().join("fsc")).join("tray");
     let dir = root.join(env!("CARGO_PKG_VERSION"));
     if !dir.is_dir() {
         clear_old_icons(&root);
@@ -131,10 +132,11 @@ fn clear_old_icons(root: &Path) {
 
 /// `path` (absolute) as a file URL: `file:///Users/…`, or on Windows
 /// `file:///C:/Users/…` (not `file://C:\Users\…`, where `C:` would be read
-/// as the host).
+/// as the host). What a URL reads as something else is escaped.
 fn file_url(path: &Path) -> String {
     let p = path.display().to_string();
     let p = if cfg!(windows) { p.replace('\\', "/") } else { p };
+    let p = p.replace('%', "%25").replace('#', "%23").replace('?', "%3F");
     if p.starts_with('/') { format!("file://{p}") } else { format!("file:///{p}") }
 }
 
@@ -151,6 +153,8 @@ mod tests {
     fn icon_urls_are_file_urls() {
         #[cfg(unix)]
         assert_eq!(file_url(Path::new("/Users/u/Library/Application Support/fsc/x.png")), "file:///Users/u/Library/Application Support/fsc/x.png");
+        #[cfg(unix)]
+        assert_eq!(file_url(Path::new("/home/a#1 50%/x.png")), "file:///home/a%231 50%25/x.png");
         #[cfg(windows)]
         assert_eq!(file_url(Path::new(r"C:\Users\u\x.png")), "file:///C:/Users/u/x.png");
     }
@@ -186,6 +190,19 @@ mod tests {
         let model = v.as_array().unwrap().iter().find(|i| i["label"] == "Model: not loaded").unwrap();
         assert_eq!(model["options"][0]["act"], -1);
         assert_eq!(model["enabled"], false);
+        // A mic plugged in while the menu is open: entries of the menu as it
+        // was still mean what they did.
+        let act = |v: &Value, label: &str| {
+            let mut options = v.as_array().unwrap().iter().filter_map(|i| i["options"].as_array()).flatten();
+            options.find(|o| o["label"] == label).unwrap()["act"].as_i64().unwrap() as i32
+        };
+        let (always, never) = (act(&v, "Always"), act(&v, "Never"));
+        let before = (t.command(always), t.command(never));
+        t.mics.update(vec![fsc_audio::Microphone { id: "7".into(), name: "USB".into() }]);
+        let v: Value = serde_json::from_str(&t.menu_json().unwrap()).unwrap();
+        assert_eq!((t.command(always), t.command(never)), before);
+        assert_eq!(act(&v, "Always"), always);
+        assert!(matches!(t.command(act(&v, "USB")), Some(Command::Mic { name: Some(_) })));
         assert_eq!(t.command(-1), None);
         assert_eq!(t.command(10_000), None);
     }

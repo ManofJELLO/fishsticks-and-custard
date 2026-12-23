@@ -121,6 +121,7 @@
 "COLOURS: {name}" = "CULORI: {name}"
 "CONVERSATION COPIED" = "CONVERSAȚIE COPIATĂ"
 "CONVERSATION ENDED" = "CONVERSAȚIE ÎNCHEIATĂ"
+"COPIED" = "COPIAT"
 "COPIED · {keys} PASTES" = "COPIAT · {keys} LIPEȘTE"
 "COULDN'T TYPE OR COPY IT" = "NU AM PUTUT SCRIE SAU COPIA"
 "DICTATING" = "DICTARE"
@@ -128,6 +129,8 @@
 "DOWNLOAD FAILED" = "DESCĂRCAREA A EȘUAT"
 "DOWNLOADING LIVE TEXT · {pct}%" = "SE DESCARCĂ TEXTUL LIVE · {pct}%"
 "DOWNLOADING LIVE TEXT…" = "SE DESCARCĂ TEXTUL LIVE…"
+"DOWNLOADING UPDATE · {pct}%" = "SE DESCARCĂ ACTUALIZAREA · {pct}%"
+"DOWNLOADING UPDATE…" = "SE DESCARCĂ ACTUALIZAREA…"
 "DOWNLOADING VOICE RECOGNITION · {pct}%" = "SE DESCARCĂ RECUNOAȘTEREA VOCII · {pct}%"
 "DOWNLOADING VOICE RECOGNITION…" = "SE DESCARCĂ RECUNOAȘTEREA VOCII…"
 "DOWNLOADING VOICE · {pct}%" = "SE DESCARCĂ VOCEA · {pct}%"
@@ -157,6 +160,7 @@
 "NEW SESSION" = "SESIUNE NOUĂ"
 "NO FAST GPU · USING A SMALLER SPEECH MODEL" = "FĂRĂ GPU RAPID · MODEL DE VORBIRE MAI MIC"
 "NO LIVE TEXT IN {name} YET" = "ÎNCĂ NU EXISTĂ TEXT LIVE ÎN {name}"
+"NO REPLY" = "NICIUN RĂSPUNS"
 "NO SPEECH MODEL · FSC FETCH-MODELS" = "FĂRĂ MODEL DE VORBIRE · FSC FETCH-MODELS"
 "NO VOICE · FSC FETCH-MODELS" = "FĂRĂ VOCE · FSC FETCH-MODELS"
 "NOTHING SELECTED" = "NIMIC SELECTAT"
@@ -181,6 +185,8 @@
 "TALKING FASTER · {pct}%" = "VORBEȘTE MAI REPEDE · {pct}%"
 "TALKING SLOWER · {pct}%" = "VORBEȘTE MAI RAR · {pct}%"
 "TYPING…" = "SCRIU…"
+"UPDATE FAILED" = "ACTUALIZAREA A EȘUAT"
+"UPDATING · RESTARTING" = "SE ACTUALIZEAZĂ · REPORNIRE"
 "VOICE AS LOUD AS IT GOES · {pct}%" = "VOCEA LA MAXIM · {pct}%"
 "VOICE AS QUIET AS IT GOES · {pct}%" = "VOCEA LA MINIM · {pct}%"
 "VOICE DOWNLOAD FAILED" = "VOCEA NU S-A PUTUT DESCĂRCA"
@@ -196,6 +202,8 @@
 "WAITING · SAY {go_on}" = "AȘTEPT · SPUNE {go_on}"
 "WAITING · SAY {phrase}, {go_on}" = "AȘTEPT · SPUNE {phrase}, {go_on}"
 "WAKE PHRASE: {phrase}" = "CUVÂNT DE TREZIRE: {phrase}"
+"WAKE WORD MUTED" = "CUVÂNT DE TREZIRE DEZACTIVAT"
+"WAKE WORD ON" = "CUVÂNT DE TREZIRE ACTIVAT"
 
 # Learning your voice
 "Learning your voice. Read this aloud in your usual voice, from where you usually talk to FSC, or say anything you like, in any language, for about 20 seconds:\n\n“Every morning I make a cup of tea and look out of the window. Some days the garden is full of birds, and some days it rains so hard that I can barely see the fence. I like to plan the day before anyone else is awake: what to cook, who to call, and which jobs can wait until tomorrow. When the kettle clicks off, the house starts to wake up too.”\n\nEsc stops." = "Îți învăț vocea. Citește asta cu voce tare, cu vocea ta obișnuită, de unde vorbești de obicei cu FSC, sau spune orice vrei, în orice limbă, timp de vreo 20 de secunde:\n\n„În fiecare dimineață îmi fac o ceașcă de ceai și mă uit pe fereastră. În unele zile grădina e plină de păsări, iar în altele plouă atât de tare încât abia văd gardul. Îmi place să-mi plănuiesc ziua înainte să se trezească altcineva: ce să gătesc, pe cine să sun și ce treburi pot aștepta până mâine. Când fierbătorul se oprește, se trezește și casa.”\n\nEsc oprește."
@@ -208,6 +216,8 @@
 "Couldn't download the voice recognition model: {e}" = "Nu am putut descărca modelul de recunoaștere a vocii: {e}"
 
 # Desktop notifications
+"Couldn't update to {version}: {e}" = "Actualizarea la {version} a eșuat: {e}"
+"Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours (not Program Files) and try again." = "Nu se poate actualiza: nu se poate scrie în {folder}. Mută dosarul FishsticksAndCustard într-un loc al tău (nu Program Files) și încearcă din nou."
 "Dictation copied ({why}): paste it with {keys}." = "Dictare copiată ({why}): lipește-o cu {keys}."
 "Dictation: {e}" = "Dictare: {e}"
 "Can't read the selection aloud: {why}." = "Nu pot citi selecția cu voce tare: {why}."

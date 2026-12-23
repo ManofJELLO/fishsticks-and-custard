@@ -121,6 +121,7 @@
 "COLOURS: {name}" = "КОЛЬОРИ: {name}"
 "CONVERSATION COPIED" = "РОЗМОВУ СКОПІЙОВАНО"
 "CONVERSATION ENDED" = "РОЗМОВУ ЗАВЕРШЕНО"
+"COPIED" = "СКОПІЙОВАНО"
 "COPIED · {keys} PASTES" = "СКОПІЙОВАНО · {keys} ВСТАВЛЯЄ"
 "COULDN'T TYPE OR COPY IT" = "НЕ ВДАЛОСЯ НАДРУКУВАТИ ЧИ СКОПІЮВАТИ"
 "DICTATING" = "ДИКТУВАННЯ"
@@ -128,6 +129,8 @@
 "DOWNLOAD FAILED" = "ЗАВАНТАЖЕННЯ НЕ ВДАЛОСЯ"
 "DOWNLOADING LIVE TEXT · {pct}%" = "ЗАВАНТАЖУЮ ТЕКСТ НАЖИВО · {pct}%"
 "DOWNLOADING LIVE TEXT…" = "ЗАВАНТАЖУЮ ТЕКСТ НАЖИВО…"
+"DOWNLOADING UPDATE · {pct}%" = "ЗАВАНТАЖУЮ ОНОВЛЕННЯ · {pct}%"
+"DOWNLOADING UPDATE…" = "ЗАВАНТАЖУЮ ОНОВЛЕННЯ…"
 "DOWNLOADING VOICE RECOGNITION · {pct}%" = "ЗАВАНТАЖУЮ РОЗПІЗНАВАННЯ ГОЛОСУ · {pct}%"
 "DOWNLOADING VOICE RECOGNITION…" = "ЗАВАНТАЖУЮ РОЗПІЗНАВАННЯ ГОЛОСУ…"
 "DOWNLOADING VOICE · {pct}%" = "ЗАВАНТАЖУЮ ГОЛОС · {pct}%"
@@ -157,6 +160,7 @@
 "NEW SESSION" = "НОВИЙ СЕАНС"
 "NO FAST GPU · USING A SMALLER SPEECH MODEL" = "НЕМАЄ ШВИДКОГО GPU · МЕНША МОДЕЛЬ МОВЛЕННЯ"
 "NO LIVE TEXT IN {name} YET" = "ТЕКСТУ НАЖИВО ЩЕ НЕМАЄ: {name}"
+"NO REPLY" = "НЕМАЄ ВІДПОВІДІ"
 "NO SPEECH MODEL · FSC FETCH-MODELS" = "НЕМАЄ МОДЕЛІ МОВЛЕННЯ · FSC FETCH-MODELS"
 "NO VOICE · FSC FETCH-MODELS" = "НЕМАЄ ГОЛОСУ · FSC FETCH-MODELS"
 "NOTHING SELECTED" = "НІЧОГО НЕ ВИДІЛЕНО"
@@ -181,6 +185,8 @@
 "TALKING FASTER · {pct}%" = "ГОВОРЮ ШВИДШЕ · {pct}%"
 "TALKING SLOWER · {pct}%" = "ГОВОРЮ ПОВІЛЬНІШЕ · {pct}%"
 "TYPING…" = "ДРУКУЮ…"
+"UPDATE FAILED" = "НЕ ВДАЛОСЯ ОНОВИТИ"
+"UPDATING · RESTARTING" = "ОНОВЛЕННЯ · ПЕРЕЗАПУСК"
 "VOICE AS LOUD AS IT GOES · {pct}%" = "ГОЛОС НА МАКСИМУМ · {pct}%"
 "VOICE AS QUIET AS IT GOES · {pct}%" = "ГОЛОС НА МІНІМУМ · {pct}%"
 "VOICE DOWNLOAD FAILED" = "НЕ ВДАЛОСЯ ЗАВАНТАЖИТИ ГОЛОС"
@@ -196,6 +202,8 @@
 "WAITING · SAY {go_on}" = "ЧЕКАЮ · СКАЖІТЬ {go_on}"
 "WAITING · SAY {phrase}, {go_on}" = "ЧЕКАЮ · СКАЖІТЬ {phrase}, {go_on}"
 "WAKE PHRASE: {phrase}" = "СЛОВО АКТИВАЦІЇ: {phrase}"
+"WAKE WORD MUTED" = "СЛОВО АКТИВАЦІЇ ВИМКНЕНО"
+"WAKE WORD ON" = "СЛОВО АКТИВАЦІЇ УВІМКНЕНО"
 
 # Learning your voice
 "Learning your voice. Read this aloud in your usual voice, from where you usually talk to FSC, or say anything you like, in any language, for about 20 seconds:\n\n“Every morning I make a cup of tea and look out of the window. Some days the garden is full of birds, and some days it rains so hard that I can barely see the fence. I like to plan the day before anyone else is awake: what to cook, who to call, and which jobs can wait until tomorrow. When the kettle clicks off, the house starts to wake up too.”\n\nEsc stops." = "Вивчаю ваш голос. Прочитайте це вголос звичайним голосом, звідти, звідки ви зазвичай говорите з FSC, або кажіть що завгодно, будь-якою мовою, близько 20 секунд:\n\n«Щоранку я заварюю чашку чаю і дивлюся у вікно. Деколи сад повний птахів, а деколи дощ ллє так сильно, що я ледве бачу паркан. Я люблю планувати день, поки всі ще сплять: що приготувати, кому подзвонити і які справи зачекають до завтра. Коли чайник клацає, дім теж починає прокидатися.»\n\nEsc зупиняє."
@@ -208,6 +216,8 @@
 "Couldn't download the voice recognition model: {e}" = "Не вдалося завантажити модель розпізнавання голосу: {e}"
 
 # Desktop notifications
+"Couldn't update to {version}: {e}" = "Не вдалося оновити до {version}: {e}"
+"Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours (not Program Files) and try again." = "Не вдається оновити: у {folder} не можна записувати. Перенеси теку FishsticksAndCustard у своє місце (не в Program Files) і спробуй ще раз."
 "Dictation copied ({why}): paste it with {keys}." = "Диктування скопійовано ({why}): вставте його через {keys}."
 "Dictation: {e}" = "Диктування: {e}"
 "Can't read the selection aloud: {why}." = "Не вдається прочитати виділене вголос: {why}."

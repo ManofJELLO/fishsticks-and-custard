@@ -27,16 +27,23 @@ P.SystemTrayIcon {
         }
         onAboutToHide: {
             tray.menuOpen = false
-            if (tray.relistDue) {
-                tray.relistDue = false
-                tray.show()
-            }
+            if (tray.relistDue) tray.relist.restart()
         }
     }
 
     // While the menu is open, a submenu whose list changed keeps the old
     // one (relistDue) until it closes.
     property bool menuOpen: false
+    // Not at once: the system says which entry was chosen just after the
+    // menu has closed, and that entry must still be there.
+    property Timer relist: Timer {
+        interval: 300
+        onTriggered: {
+            if (tray.menuOpen || !tray.relistDue) return
+            tray.relistDue = false
+            tray.show()
+        }
+    }
     property bool relistDue: false
 
     // The top-level entries as built, in order.
@@ -46,7 +53,9 @@ P.SystemTrayIcon {
     property Component itemPart: Component {
         P.MenuItem {
             id: entry
-            // The index of its command in Rust (-1: none, a note).
+            // Its command's number in Rust (-1: none, a note). A number
+            // always means the same command, so an entry kept while the menu
+            // is open still does what it says.
             property int act: -1
             onTriggered: tray.choose(entry)
         }

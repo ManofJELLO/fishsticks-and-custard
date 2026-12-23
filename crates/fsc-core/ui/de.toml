@@ -121,6 +121,7 @@
 "COLOURS: {name}" = "FARBEN: {name}"
 "CONVERSATION COPIED" = "GESPRÄCH KOPIERT"
 "CONVERSATION ENDED" = "GESPRÄCH BEENDET"
+"COPIED" = "KOPIERT"
 "COPIED · {keys} PASTES" = "KOPIERT · {keys} FÜGT EIN"
 "COULDN'T TYPE OR COPY IT" = "KONNTE NICHT TIPPEN ODER KOPIEREN"
 "DICTATING" = "DIKTAT"
@@ -128,6 +129,8 @@
 "DOWNLOAD FAILED" = "DOWNLOAD FEHLGESCHLAGEN"
 "DOWNLOADING LIVE TEXT · {pct}%" = "LADE LIVE-TEXT · {pct} %"
 "DOWNLOADING LIVE TEXT…" = "LADE LIVE-TEXT…"
+"DOWNLOADING UPDATE · {pct}%" = "LADE UPDATE · {pct} %"
+"DOWNLOADING UPDATE…" = "LADE UPDATE…"
 "DOWNLOADING VOICE RECOGNITION · {pct}%" = "LADE STIMMERKENNUNG · {pct} %"
 "DOWNLOADING VOICE RECOGNITION…" = "LADE STIMMERKENNUNG…"
 "DOWNLOADING VOICE · {pct}%" = "LADE STIMME · {pct} %"
@@ -157,6 +160,7 @@
 "NEW SESSION" = "NEUE SITZUNG"
 "NO FAST GPU · USING A SMALLER SPEECH MODEL" = "KEINE SCHNELLE GPU · KLEINERES SPRACHMODELL"
 "NO LIVE TEXT IN {name} YET" = "NOCH KEIN LIVE-TEXT AUF {name}"
+"NO REPLY" = "KEINE ANTWORT"
 "NO SPEECH MODEL · FSC FETCH-MODELS" = "KEIN SPRACHMODELL · FSC FETCH-MODELS"
 "NO VOICE · FSC FETCH-MODELS" = "KEINE STIMME · FSC FETCH-MODELS"
 "NOTHING SELECTED" = "NICHTS AUSGEWÄHLT"
@@ -181,6 +185,8 @@
 "TALKING FASTER · {pct}%" = "SPRICHT SCHNELLER · {pct} %"
 "TALKING SLOWER · {pct}%" = "SPRICHT LANGSAMER · {pct} %"
 "TYPING…" = "TIPPT…"
+"UPDATE FAILED" = "UPDATE FEHLGESCHLAGEN"
+"UPDATING · RESTARTING" = "AKTUALISIERE · NEUSTART"
 "VOICE AS LOUD AS IT GOES · {pct}%" = "STIMME SO LAUT WIE MÖGLICH · {pct} %"
 "VOICE AS QUIET AS IT GOES · {pct}%" = "STIMME SO LEISE WIE MÖGLICH · {pct} %"
 "VOICE DOWNLOAD FAILED" = "STIMME KONNTE NICHT GELADEN WERDEN"
@@ -196,6 +202,8 @@
 "WAITING · SAY {go_on}" = "WARTE · SAG {go_on}"
 "WAITING · SAY {phrase}, {go_on}" = "WARTE · SAG {phrase}, {go_on}"
 "WAKE PHRASE: {phrase}" = "WECKWORT: {phrase}"
+"WAKE WORD MUTED" = "WECKWORT STUMM"
+"WAKE WORD ON" = "WECKWORT AN"
 
 # Learning your voice
 "Learning your voice. Read this aloud in your usual voice, from where you usually talk to FSC, or say anything you like, in any language, for about 20 seconds:\n\n“Every morning I make a cup of tea and look out of the window. Some days the garden is full of birds, and some days it rains so hard that I can barely see the fence. I like to plan the day before anyone else is awake: what to cook, who to call, and which jobs can wait until tomorrow. When the kettle clicks off, the house starts to wake up too.”\n\nEsc stops." = "Ich lerne deine Stimme. Lies das mit deiner üblichen Stimme laut vor, von dort, wo du sonst mit FSC sprichst, oder sag etwa 20 Sekunden lang irgendetwas, in jeder Sprache:\n\n„Jeden Morgen mache ich mir eine Tasse Tee und schaue aus dem Fenster. Manche Tage ist der Garten voller Vögel, und an manchen regnet es so stark, dass ich den Zaun kaum sehe. Ich plane den Tag gern, bevor jemand anderes wach ist: was ich koche, wen ich anrufe und welche Arbeiten bis morgen warten können. Wenn der Wasserkocher abschaltet, wacht auch das Haus langsam auf.“\n\nEsc beendet."
@@ -208,6 +216,8 @@
 "Couldn't download the voice recognition model: {e}" = "Das Stimmerkennungsmodell konnte nicht geladen werden: {e}"
 
 # Desktop notifications
+"Couldn't update to {version}: {e}" = "Aktualisierung auf {version} fehlgeschlagen: {e}"
+"Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours (not Program Files) and try again." = "Update nicht möglich: In {folder} kann nicht geschrieben werden. Verschiebe den Ordner FishsticksAndCustard an einen eigenen Ort (nicht Program Files) und versuche es erneut."
 "Dictation copied ({why}): paste it with {keys}." = "Diktat kopiert ({why}): mit {keys} einfügen."
 "Dictation: {e}" = "Diktat: {e}"
 "Can't read the selection aloud: {why}." = "Die Auswahl kann nicht vorgelesen werden: {why}."

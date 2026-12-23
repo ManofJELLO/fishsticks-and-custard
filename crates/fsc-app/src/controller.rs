@@ -745,7 +745,7 @@ impl Controller {
                 let muted = self.st.muted;
                 self.audio.set_wake_enabled(!muted);
                 self.cfg.voice.wake_word = !muted;
-                self.flash_meta(if muted { "WAKE WORD MUTED" } else { "WAKE WORD ON" });
+                self.flash_meta(if muted { tr("WAKE WORD MUTED") } else { tr("WAKE WORD ON") });
                 self.push_tray();
                 let said = if muted { "wake word muted" } else { "wake word on" };
                 if let Err(e) = Config::save_value("voice", "wake_word", !muted) {
@@ -910,10 +910,10 @@ impl Controller {
                         self.history.set_visible(cur.reply, false);
                     }
                     if interrupted {
-                        self.history.append_to_group(cur.group, Kind::Note, "— STOPPED");
+                        self.history.append_to_group(cur.group, Kind::Note, &format!("— {}", tr("STOPPED")));
                     } else if ok && cur.text.trim().is_empty() && !cur.unprompted {
                         // Some agents end a turn silently, e.g. after a refusal.
-                        self.history.append_to_group(cur.group, Kind::Note, "— NO REPLY");
+                        self.history.append_to_group(cur.group, Kind::Note, &format!("— {}", tr("NO REPLY")));
                     }
                     if let Some(err) = &error {
                         self.history.append_to_group(cur.group, Kind::Error, &format!("! {err}"));

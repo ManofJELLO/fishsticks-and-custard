@@ -190,7 +190,8 @@ impl Viz {
         let (bar_w, pitch) = match self.mode {
             Visualiser::Spectrum => {
                 let pitch = w / n as f64;
-                let gap = (pitch * 0.22).clamp(4.0, 12.0);
+                // Many bands in a narrow popup still leave a bar to see.
+                let gap = (pitch * 0.22).clamp(4.0, 12.0).min(pitch / 2.0);
                 (pitch - gap, pitch)
             }
             Visualiser::Loudness => (LOUD_BAR, LOUD_PITCH),

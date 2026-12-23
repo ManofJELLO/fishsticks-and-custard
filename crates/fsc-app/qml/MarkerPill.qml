@@ -44,6 +44,7 @@ Item {
 
         Text {
             text: Backend.marker
+            textFormat: Text.PlainText
             anchors.verticalCenter: parent.verticalCenter
             font.family: Backend.fontFamily
             font.pixelSize: 11

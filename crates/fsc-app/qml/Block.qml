@@ -43,7 +43,7 @@ Item {
             Line {
                 id: line
                 width: parent.width - (block.kind === "reply" ? block.speakerRoom : 0)
-                text: block.model.text
+                content: block.model.text
                 popup: block.popup
                 color: block.kind === "reply" ? block.fg(0.95) : block.fg(0.55)
                 font.pixelSize: block.kind === "reply" ? 15 : 13
@@ -157,7 +157,7 @@ Item {
                         x: 10
                         y: 6
                         width: parent.width - 20
-                        text: block.model.detail
+                        content: block.model.detail
                         popup: block.popup
                         color: block.fg(0.55)
                         font.pixelSize: 12
@@ -170,8 +170,10 @@ Item {
                         model: block.model.buttons.length > 0 ? block.model.buttons.split(",") : []
                         delegate: PillButton {
                             required property string modelData
+                            required property int index
                             text: modelData
-                            primary: modelData === "ALLOW"
+                            // ALLOW, in whatever language: it comes first.
+                            primary: index === 0
                             onClicked: Backend.answer(block.model.askId, modelData)
                         }
                     }
@@ -181,6 +183,7 @@ Item {
                     Layout.fillWidth: true
                     text: block.model.note
                     wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                    textFormat: Text.PlainText
                     font.family: Backend.fontFamily
                     color: block.fg(0.55)
                     font.pixelSize: 11

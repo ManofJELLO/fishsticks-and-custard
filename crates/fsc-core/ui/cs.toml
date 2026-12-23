@@ -121,6 +121,7 @@
 "COLOURS: {name}" = "BARVY: {name}"
 "CONVERSATION COPIED" = "ROZHOVOR ZKOPÍROVÁN"
 "CONVERSATION ENDED" = "ROZHOVOR UKONČEN"
+"COPIED" = "ZKOPÍROVÁNO"
 "COPIED · {keys} PASTES" = "ZKOPÍROVÁNO · {keys} VLOŽÍ"
 "COULDN'T TYPE OR COPY IT" = "NEŠLO TO NAPSAT ANI ZKOPÍROVAT"
 "DICTATING" = "DIKTOVÁNÍ"
@@ -128,6 +129,8 @@
 "DOWNLOAD FAILED" = "STAHOVÁNÍ SELHALO"
 "DOWNLOADING LIVE TEXT · {pct}%" = "STAHUJI ŽIVÝ TEXT · {pct} %"
 "DOWNLOADING LIVE TEXT…" = "STAHUJI ŽIVÝ TEXT…"
+"DOWNLOADING UPDATE · {pct}%" = "STAHUJI AKTUALIZACI · {pct} %"
+"DOWNLOADING UPDATE…" = "STAHUJI AKTUALIZACI…"
 "DOWNLOADING VOICE RECOGNITION · {pct}%" = "STAHUJI ROZPOZNÁVÁNÍ HLASU · {pct} %"
 "DOWNLOADING VOICE RECOGNITION…" = "STAHUJI ROZPOZNÁVÁNÍ HLASU…"
 "DOWNLOADING VOICE · {pct}%" = "STAHUJI HLAS · {pct} %"
@@ -157,6 +160,7 @@
 "NEW SESSION" = "NOVÁ RELACE"
 "NO FAST GPU · USING A SMALLER SPEECH MODEL" = "BEZ RYCHLÉ GPU · MENŠÍ MODEL ŘEČI"
 "NO LIVE TEXT IN {name} YET" = "ZATÍM ŽÁDNÝ ŽIVÝ TEXT: {name}"
+"NO REPLY" = "ŽÁDNÁ ODPOVĚĎ"
 "NO SPEECH MODEL · FSC FETCH-MODELS" = "ŽÁDNÝ MODEL ŘEČI · FSC FETCH-MODELS"
 "NO VOICE · FSC FETCH-MODELS" = "ŽÁDNÝ HLAS · FSC FETCH-MODELS"
 "NOTHING SELECTED" = "NIC NENÍ VYBRÁNO"
@@ -181,6 +185,8 @@
 "TALKING FASTER · {pct}%" = "MLUVÍ RYCHLEJI · {pct} %"
 "TALKING SLOWER · {pct}%" = "MLUVÍ POMALEJI · {pct} %"
 "TYPING…" = "PÍŠU…"
+"UPDATE FAILED" = "AKTUALIZACE SELHALA"
+"UPDATING · RESTARTING" = "AKTUALIZUJI · RESTARTUJI"
 "VOICE AS LOUD AS IT GOES · {pct}%" = "HLAS NA MAXIMUM · {pct} %"
 "VOICE AS QUIET AS IT GOES · {pct}%" = "HLAS NA MINIMUM · {pct} %"
 "VOICE DOWNLOAD FAILED" = "HLAS NEŠLO STÁHNOUT"
@@ -196,6 +202,8 @@
 "WAITING · SAY {go_on}" = "ČEKÁM · ŘEKNĚTE {go_on}"
 "WAITING · SAY {phrase}, {go_on}" = "ČEKÁM · ŘEKNĚTE {phrase}, {go_on}"
 "WAKE PHRASE: {phrase}" = "BUDICÍ SLOVO: {phrase}"
+"WAKE WORD MUTED" = "BUDICÍ SLOVO ZTLUMENO"
+"WAKE WORD ON" = "BUDICÍ SLOVO ZAPNUTO"
 
 # Learning your voice
 "Learning your voice. Read this aloud in your usual voice, from where you usually talk to FSC, or say anything you like, in any language, for about 20 seconds:\n\n“Every morning I make a cup of tea and look out of the window. Some days the garden is full of birds, and some days it rains so hard that I can barely see the fence. I like to plan the day before anyone else is awake: what to cook, who to call, and which jobs can wait until tomorrow. When the kettle clicks off, the house starts to wake up too.”\n\nEsc stops." = "Učím se váš hlas. Přečtěte tohle nahlas svým obvyklým hlasem, z místa, odkud obvykle mluvíte s FSC, nebo říkejte cokoli, v jakémkoli jazyce, asi 20 sekund:\n\n„Každé ráno si udělám šálek čaje a dívám se z okna. Některé dny je zahrada plná ptáků a jindy prší tak silně, že sotva vidím plot. Rád si naplánuji den dřív, než se kdokoli jiný probudí: co uvařit, komu zavolat a které práce můžou počkat do zítřka. Když rychlovarná konvice cvakne, začne se probouzet i dům.“\n\nEsc zastaví."
@@ -208,6 +216,8 @@
 "Couldn't download the voice recognition model: {e}" = "Model rozpoznávání hlasu se nepodařilo stáhnout: {e}"
 
 # Desktop notifications
+"Couldn't update to {version}: {e}" = "Aktualizace na {version} se nezdařila: {e}"
+"Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours (not Program Files) and try again." = "Nelze aktualizovat: do složky {folder} nejde zapisovat. Přesuň složku FishsticksAndCustard někam k sobě (ne do Program Files) a zkus to znovu."
 "Dictation copied ({why}): paste it with {keys}." = "Diktát zkopírován ({why}): vložte ho pomocí {keys}."
 "Dictation: {e}" = "Diktát: {e}"
 "Can't read the selection aloud: {why}." = "Výběr nelze přečíst nahlas: {why}."

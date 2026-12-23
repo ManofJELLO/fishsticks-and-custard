@@ -121,6 +121,7 @@
 "COLOURS: {name}" = "COLORES: {name}"
 "CONVERSATION COPIED" = "CONVERSACIÓN COPIADA"
 "CONVERSATION ENDED" = "CONVERSACIÓN TERMINADA"
+"COPIED" = "COPIADO"
 "COPIED · {keys} PASTES" = "COPIADO · {keys} PEGA"
 "COULDN'T TYPE OR COPY IT" = "NO SE PUDO ESCRIBIR NI COPIAR"
 "DICTATING" = "DICTANDO"
@@ -128,6 +129,8 @@
 "DOWNLOAD FAILED" = "FALLÓ LA DESCARGA"
 "DOWNLOADING LIVE TEXT · {pct}%" = "DESCARGANDO TEXTO EN VIVO · {pct} %"
 "DOWNLOADING LIVE TEXT…" = "DESCARGANDO TEXTO EN VIVO…"
+"DOWNLOADING UPDATE · {pct}%" = "DESCARGANDO ACTUALIZACIÓN · {pct} %"
+"DOWNLOADING UPDATE…" = "DESCARGANDO ACTUALIZACIÓN…"
 "DOWNLOADING VOICE RECOGNITION · {pct}%" = "DESCARGANDO RECONOCIMIENTO DE VOZ · {pct} %"
 "DOWNLOADING VOICE RECOGNITION…" = "DESCARGANDO RECONOCIMIENTO DE VOZ…"
 "DOWNLOADING VOICE · {pct}%" = "DESCARGANDO VOZ · {pct} %"
@@ -157,6 +160,7 @@
 "NEW SESSION" = "NUEVA SESIÓN"
 "NO FAST GPU · USING A SMALLER SPEECH MODEL" = "SIN GPU RÁPIDA · MODELO DE VOZ MÁS PEQUEÑO"
 "NO LIVE TEXT IN {name} YET" = "AÚN NO HAY TEXTO EN VIVO EN {name}"
+"NO REPLY" = "SIN RESPUESTA"
 "NO SPEECH MODEL · FSC FETCH-MODELS" = "SIN MODELO DE VOZ · FSC FETCH-MODELS"
 "NO VOICE · FSC FETCH-MODELS" = "SIN VOZ · FSC FETCH-MODELS"
 "NOTHING SELECTED" = "NADA SELECCIONADO"
@@ -181,6 +185,8 @@
 "TALKING FASTER · {pct}%" = "HABLANDO MÁS RÁPIDO · {pct} %"
 "TALKING SLOWER · {pct}%" = "HABLANDO MÁS DESPACIO · {pct} %"
 "TYPING…" = "ESCRIBIENDO…"
+"UPDATE FAILED" = "FALLÓ LA ACTUALIZACIÓN"
+"UPDATING · RESTARTING" = "ACTUALIZANDO · REINICIANDO"
 "VOICE AS LOUD AS IT GOES · {pct}%" = "VOZ AL MÁXIMO · {pct} %"
 "VOICE AS QUIET AS IT GOES · {pct}%" = "VOZ AL MÍNIMO · {pct} %"
 "VOICE DOWNLOAD FAILED" = "FALLÓ LA DESCARGA DE LA VOZ"
@@ -196,6 +202,8 @@
 "WAITING · SAY {go_on}" = "ESPERANDO · DI {go_on}"
 "WAITING · SAY {phrase}, {go_on}" = "ESPERANDO · DI {phrase}, {go_on}"
 "WAKE PHRASE: {phrase}" = "FRASE DE ACTIVACIÓN: {phrase}"
+"WAKE WORD MUTED" = "PALABRA DE ACTIVACIÓN SILENCIADA"
+"WAKE WORD ON" = "PALABRA DE ACTIVACIÓN ACTIVADA"
 
 # Learning your voice
 "Learning your voice. Read this aloud in your usual voice, from where you usually talk to FSC, or say anything you like, in any language, for about 20 seconds:\n\n“Every morning I make a cup of tea and look out of the window. Some days the garden is full of birds, and some days it rains so hard that I can barely see the fence. I like to plan the day before anyone else is awake: what to cook, who to call, and which jobs can wait until tomorrow. When the kettle clicks off, the house starts to wake up too.”\n\nEsc stops." = "Aprendiendo tu voz. Lee esto en voz alta con tu voz de siempre, desde donde sueles hablar con FSC, o di lo que quieras, en cualquier idioma, durante unos 20 segundos:\n\n«Cada mañana me preparo una taza de té y miro por la ventana. Algunos días el jardín está lleno de pájaros, y otros llueve tanto que apenas veo la valla. Me gusta planear el día antes de que nadie más se despierte: qué cocinar, a quién llamar y qué tareas pueden esperar hasta mañana. Cuando el hervidor se apaga, la casa también empieza a despertarse.»\n\nEsc detiene."
@@ -208,6 +216,8 @@
 "Couldn't download the voice recognition model: {e}" = "No se pudo descargar el modelo de reconocimiento de voz: {e}"
 
 # Desktop notifications
+"Couldn't update to {version}: {e}" = "No se pudo actualizar a {version}: {e}"
+"Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours (not Program Files) and try again." = "No se puede actualizar: no se puede escribir en {folder}. Mueve la carpeta FishsticksAndCustard a un lugar tuyo (no Program Files) e inténtalo de nuevo."
 "Dictation copied ({why}): paste it with {keys}." = "Dictado copiado ({why}): pégalo con {keys}."
 "Dictation: {e}" = "Dictado: {e}"
 "Can't read the selection aloud: {why}." = "No se puede leer la selección en voz alta: {why}."

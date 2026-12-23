@@ -119,7 +119,12 @@ fn copy(read: File, mut file: File, mut terminal: Option<File>) {
             Ok(0) | Err(_) => return,
             Ok(_) => {}
         }
-        if line.trim_ascii_end() == MARK {
+        // After what was written before it, if that didn't end its line.
+        let mark = line.trim_ascii_end().strip_suffix(MARK).map(<[u8]>::len);
+        if let Some(rest) = mark {
+            line.truncate(rest);
+        }
+        if mark == Some(0) {
             MARKS.fetch_add(1, Ordering::AcqRel);
             continue;
         }
@@ -142,6 +147,9 @@ fn copy(read: File, mut file: File, mut terminal: Option<File>) {
         // Sync once the burst is over, not after every line of it.
         if reader.buffer().is_empty() {
             let _ = file.sync_data();
+        }
+        if mark.is_some() {
+            MARKS.fetch_add(1, Ordering::AcqRel);
         }
     }
 }

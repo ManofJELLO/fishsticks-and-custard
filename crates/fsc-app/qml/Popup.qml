@@ -68,6 +68,8 @@ FocusScope {
 
     function togglePast() {
         if (!root.pastOpen && !Backend.pastEnabled) return
+        // Ctrl+C mustn't copy a highlight that's out of sight.
+        root.dropPick()
         root.pastOpen = !root.pastOpen
         if (root.pastOpen) past.showList()
         else history.settle()
@@ -107,7 +109,8 @@ FocusScope {
             font.pixelSize: 9
             font.letterSpacing: 2
             font.bold: Look.brutal
-            color: root.fg(pastButton.hovered ? 0.95 : 0.72)
+            // A question waiting in the conversation behind shows here.
+            color: root.pastOpen && history.askKey !== 0 ? Look.popText(Backend.accent) : root.fg(pastButton.hovered ? 0.95 : 0.72)
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             transform: Translate { x: pastButtonFace.shift; y: pastButtonFace.shift }
@@ -175,6 +178,10 @@ FocusScope {
         }
         root.picked = item
     }
+    function dropPick() {
+        if (root.picked) root.picked.deselect()
+        root.picked = null
+    }
 
     Keys.onPressed: (event) => handleKey(event)
 
@@ -220,10 +227,7 @@ FocusScope {
         function onHidePopup() { if (root.pastOpen) root.togglePast() }
         // You sent a prompt: show this conversation, where its reply goes.
         function onScrollToEnd(force) { if (force && root.pastOpen) root.togglePast() }
-        function onClearPick() {
-            if (root.picked) root.picked.deselect()
-            root.picked = null
-        }
+        function onClearPick() { root.dropPick() }
     }
 
     // The desktop's colours, followed live.
@@ -297,6 +301,7 @@ FocusScope {
                 horizontalAlignment: Text.AlignRight
                 elide: Text.ElideRight
                 text: Backend.meta
+                textFormat: Text.PlainText
                 color: root.fg(0.72)
                 font.family: Backend.fontFamily
                 font.pixelSize: 10
@@ -361,8 +366,53 @@ FocusScope {
                 placing = false
             }
             onContentYChanged: if (!placing) stick = atEnd()
-            onContentHeightChanged: if (stick) toEnd()
-            onHeightChanged: if (stick) toEnd()
+            onContentHeightChanged: follow()
+            onHeightChanged: if (stick) { if (askKey !== 0) showAsk(); else toEnd() }
+
+            // While a permission question waits, the view doesn't follow the
+            // end: more text, another tool or a second question coming in
+            // below would move its buttons from under your pointer, and put
+            // another question's there. `askKey`: the question's block (0:
+            // none waiting), `askHeight` its height as last shown.
+            property int askKey: 0
+            property real askHeight: 0
+            function follow() {
+                if (!stick) return
+                if (askKey === 0) { toEnd(); return }
+                // Its own size is settled a moment after it's put in.
+                const item = lines.itemAt(askIndex())
+                if (item && item.height !== askHeight) showAsk()
+            }
+            function askIndex() {
+                for (let i = 0; i < blockModel.count; i++) {
+                    const b = blockModel.get(i)
+                    if (b.kind === "ask" && b.buttons !== "") return i
+                }
+                return -1
+            }
+            // Bring the waiting question into view: at the end, or as far
+            // up as shows it whole (its buttons, if it's taller than that).
+            function showAsk() {
+                const item = lines.itemAt(askIndex())
+                if (!item) return
+                blocks.forceLayout()
+                askHeight = item.height
+                const top = item.height <= height ? item.y : item.y + item.height - height
+                placing = true
+                contentY = Math.max(0, Math.min(top, contentHeight - height))
+                placing = false
+            }
+            // A card came, was answered or went: the first one waiting is
+            // the one being asked.
+            function asksChanged() {
+                const i = askIndex()
+                const key = i < 0 ? 0 : blockModel.get(i).key
+                if (key === askKey) return
+                askKey = key
+                if (!stick) return
+                if (key !== 0) showAsk()
+                else toEnd()
+            }
 
             // The area's height. It changes only when you act: open the
             // popup, send a prompt, press EXPAND or COLLAPSE. Streamed text
@@ -386,10 +436,14 @@ FocusScope {
             // Scrolled up to read: lines added, removed or resized above
             // the view (old exchanges trimmed, a card answered, a tool line
             // put above the reply) move the view by as much, so the text
-            // you're reading stays put.
+            // you're reading stays put. (A hidden line has no place of its
+            // own: the next one shown has.)
             function topOf(i) {
-                const item = lines.itemAt(i)
-                return item ? item.y : blocks.implicitHeight
+                for (; i < lines.count; i++) {
+                    const item = lines.itemAt(i)
+                    if (item && item.visible) return item.y
+                }
+                return blocks.implicitHeight
             }
             function shiftBy(d) {
                 if (d === 0) return
@@ -399,7 +453,7 @@ FocusScope {
                 placing = false
             }
             function insertLine(index, data) {
-                if (stick) { blockModel.insert(index, data); return }
+                if (stick && askKey === 0) { blockModel.insert(index, data); return }
                 blocks.forceLayout()
                 const at = topOf(index)
                 blockModel.insert(index, data)
@@ -407,21 +461,26 @@ FocusScope {
                 if (item && at <= contentY) shiftBy(item.height)
             }
             function updateLine(index, data) {
-                const item = stick ? null : lines.itemAt(index)
-                if (!item) { blockModel.set(index, data); return }
-                blocks.forceLayout()
-                const above = item.y + item.height <= contentY
-                const before = item.height
-                blockModel.set(index, data)
-                if (above) shiftBy(item.height - before)
+                const item = stick && askKey === 0 ? null : lines.itemAt(index)
+                if (!item) {
+                    blockModel.set(index, data)
+                } else {
+                    blocks.forceLayout()
+                    const above = topOf(index) + item.height <= contentY
+                    const before = item.height
+                    blockModel.set(index, data)
+                    if (above) shiftBy(item.height - before)
+                }
+                if (data.kind === "ask") asksChanged()
             }
             function removeLines(index, count) {
-                if (stick) { blockModel.remove(index, count); return }
+                if (stick && askKey === 0) { blockModel.remove(index, count); return }
                 blocks.forceLayout()
                 const top = topOf(index)
                 const bottom = topOf(index + count)
                 blockModel.remove(index, count)
                 shiftBy(-Math.max(0, Math.min(bottom, contentY) - top))
+                asksChanged()
             }
 
             Connections {
@@ -432,7 +491,8 @@ FocusScope {
                         history.stick = true
                         history.settle()
                     }
-                    if (history.stick) history.toEnd()
+                    if (force) history.toEnd()
+                    else history.follow()
                 }
             }
 
@@ -475,6 +535,7 @@ FocusScope {
                 function onHistoryClear() {
                     root.picked = null
                     blockModel.clear()
+                    history.askKey = 0
                     history.stick = true
                 }
             }
@@ -559,6 +620,7 @@ FocusScope {
                     verticalAlignment: Text.AlignVCenter
                     visible: entry.text.length === 0 && Backend.liveText !== ""
                     text: Backend.liveText
+                    textFormat: Text.PlainText
                     elide: Text.ElideLeft
                     maximumLineCount: 1
                     color: root.fg(0.6)

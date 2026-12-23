@@ -122,6 +122,7 @@
 "COLOURS: {name}" = "颜色：{name}"
 "CONVERSATION COPIED" = "对话已复制"
 "CONVERSATION ENDED" = "对话已结束"
+"COPIED" = "已复制"
 "COPIED · {keys} PASTES" = "已复制 · 按 {keys} 粘贴"
 "COULDN'T TYPE OR COPY IT" = "无法输入或复制"
 "DICTATING" = "听写中"
@@ -129,6 +130,8 @@
 "DOWNLOAD FAILED" = "下载失败"
 "DOWNLOADING LIVE TEXT · {pct}%" = "正在下载实时文字 · {pct}%"
 "DOWNLOADING LIVE TEXT…" = "正在下载实时文字…"
+"DOWNLOADING UPDATE · {pct}%" = "正在下载更新 · {pct}%"
+"DOWNLOADING UPDATE…" = "正在下载更新…"
 "DOWNLOADING VOICE RECOGNITION · {pct}%" = "正在下载声音识别 · {pct}%"
 "DOWNLOADING VOICE RECOGNITION…" = "正在下载声音识别…"
 "DOWNLOADING VOICE · {pct}%" = "正在下载声音 · {pct}%"
@@ -158,6 +161,7 @@
 "NEW SESSION" = "新会话"
 "NO FAST GPU · USING A SMALLER SPEECH MODEL" = "没有快速 GPU · 改用较小的语音模型"
 "NO LIVE TEXT IN {name} YET" = "{name}暂无实时文字"
+"NO REPLY" = "没有回复"
 "NO SPEECH MODEL · FSC FETCH-MODELS" = "没有语音模型 · FSC FETCH-MODELS"
 "NO VOICE · FSC FETCH-MODELS" = "没有声音 · FSC FETCH-MODELS"
 "NOTHING SELECTED" = "未选择任何内容"
@@ -182,6 +186,8 @@
 "TALKING FASTER · {pct}%" = "语速加快 · {pct}%"
 "TALKING SLOWER · {pct}%" = "语速放慢 · {pct}%"
 "TYPING…" = "输入中…"
+"UPDATE FAILED" = "更新失败"
+"UPDATING · RESTARTING" = "正在更新 · 重启中"
 "VOICE AS LOUD AS IT GOES · {pct}%" = "音量已最大 · {pct}%"
 "VOICE AS QUIET AS IT GOES · {pct}%" = "音量已最小 · {pct}%"
 "VOICE DOWNLOAD FAILED" = "声音下载失败"
@@ -197,6 +203,8 @@
 "WAITING · SAY {go_on}" = "等待中 · 请说“{go_on}”"
 "WAITING · SAY {phrase}, {go_on}" = "等待中 · 请说“{phrase}，{go_on}”"
 "WAKE PHRASE: {phrase}" = "唤醒词：{phrase}"
+"WAKE WORD MUTED" = "唤醒词已静音"
+"WAKE WORD ON" = "唤醒词已开启"
 
 # Learning your voice
 "Learning your voice. Read this aloud in your usual voice, from where you usually talk to FSC, or say anything you like, in any language, for about 20 seconds:\n\n“Every morning I make a cup of tea and look out of the window. Some days the garden is full of birds, and some days it rains so hard that I can barely see the fence. I like to plan the day before anyone else is awake: what to cook, who to call, and which jobs can wait until tomorrow. When the kettle clicks off, the house starts to wake up too.”\n\nEsc stops." = "正在学习你的声音。请在平时对 FSC 说话的位置，用平常的声音朗读下面这段，或者用任何语言随便说大约 20 秒：\n\n“每天早上，我都会泡一杯茶，看看窗外。有些日子，花园里满是鸟儿；有些日子，雨下得很大，我几乎看不见篱笆。我喜欢在别人醒来之前安排好一天：做什么饭、给谁打电话、哪些事可以等到明天。水壶咔哒一声关掉时，整个屋子也开始醒来。”\n\n按 Esc 停止。"
@@ -209,6 +217,8 @@
 "Couldn't download the voice recognition model: {e}" = "无法下载声音识别模型：{e}"
 
 # Desktop notifications
+"Couldn't update to {version}: {e}" = "无法更新到 {version}：{e}"
+"Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours (not Program Files) and try again." = "无法更新：{folder} 无法写入。请把 FishsticksAndCustard 文件夹移到你自己的位置（不要放在 Program Files），然后再试一次。"
 "Dictation copied ({why}): paste it with {keys}." = "听写内容已复制（{why}）：按 {keys} 粘贴。"
 "Dictation: {e}" = "听写：{e}"
 "Can't read the selection aloud: {why}." = "无法朗读所选内容：{why}。"

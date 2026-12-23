@@ -786,7 +786,7 @@ impl qobject::Backend {
 
     pub fn copy_text(self: Pin<&mut Self>, text: &QString) {
         qobject::set_clipboard(text);
-        self.with_ctl(|c| c.flash_meta("COPIED"));
+        self.with_ctl(|c| c.flash_meta(fsc_core::ui_text::tr("COPIED")));
     }
 
     pub fn read_aloud(self: Pin<&mut Self>, key: f64) {

@@ -37,7 +37,7 @@ Flickable {
         contentY = 0
     }
 
-    // "2026-12-07 16:30:12" -> "7 DEC 16:30"
+    // "2026-12-07 16:30:12" -> "7 DEC 2026 · 16:30"
     function when(started) {
         const m = /^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)/.exec(started)
         if (!m) return started
@@ -105,6 +105,7 @@ Flickable {
                     Text {
                         width: parent.width
                         text: past.when(row.modelData.started) + " · " + row.modelData.computer.toUpperCase()
+                        textFormat: Text.PlainText
                         elide: Text.ElideRight
                         font.family: Backend.fontFamily
                         font.pixelSize: 9
@@ -140,6 +141,7 @@ Flickable {
                   ? "‹ " + Backend.tr("ALL", Backend.lang) + " · " + past.when(past.shown.started) + " · " + past.shown.computer.toUpperCase()
                     + " · " + past.shown.agent.toUpperCase()
                   : ""
+            textFormat: Text.PlainText
             elide: Text.ElideRight
             font.family: Backend.fontFamily
             font.pixelSize: 9
@@ -166,7 +168,7 @@ Flickable {
                     width: parent.width
                     // The same marks as the live conversation's prompts
                     // (󰍬 spoken, › typed).
-                    text: (exchange.modelData.spoken ? "󰍬 " : "› ") + exchange.modelData.question
+                    content: (exchange.modelData.spoken ? "󰍬 " : "› ") + exchange.modelData.question
                     popup: past.popup
                     color: past.fg(0.55)
                     font.pixelSize: 13
@@ -174,7 +176,7 @@ Flickable {
                 Line {
                     visible: exchange.modelData.answer.length > 0
                     width: parent.width
-                    text: exchange.modelData.answer
+                    content: exchange.modelData.answer
                     popup: past.popup
                     color: past.fg(0.95)
                     font.pixelSize: 15

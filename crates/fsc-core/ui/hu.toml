@@ -121,6 +121,7 @@
 "COLOURS: {name}" = "SZÍNEK: {name}"
 "CONVERSATION COPIED" = "BESZÉLGETÉS MÁSOLVA"
 "CONVERSATION ENDED" = "BESZÉLGETÉS VÉGE"
+"COPIED" = "MÁSOLVA"
 "COPIED · {keys} PASTES" = "MÁSOLVA · {keys} BEILLESZT"
 "COULDN'T TYPE OR COPY IT" = "NEM SIKERÜLT BEÍRNI VAGY MÁSOLNI"
 "DICTATING" = "DIKTÁLÁS"
@@ -128,6 +129,8 @@
 "DOWNLOAD FAILED" = "A LETÖLTÉS NEM SIKERÜLT"
 "DOWNLOADING LIVE TEXT · {pct}%" = "ÉLŐ SZÖVEG LETÖLTÉSE · {pct}%"
 "DOWNLOADING LIVE TEXT…" = "ÉLŐ SZÖVEG LETÖLTÉSE…"
+"DOWNLOADING UPDATE · {pct}%" = "FRISSÍTÉS LETÖLTÉSE · {pct}%"
+"DOWNLOADING UPDATE…" = "FRISSÍTÉS LETÖLTÉSE…"
 "DOWNLOADING VOICE RECOGNITION · {pct}%" = "HANGFELISMERÉS LETÖLTÉSE · {pct}%"
 "DOWNLOADING VOICE RECOGNITION…" = "HANGFELISMERÉS LETÖLTÉSE…"
 "DOWNLOADING VOICE · {pct}%" = "HANG LETÖLTÉSE · {pct}%"
@@ -157,6 +160,7 @@
 "NEW SESSION" = "ÚJ MUNKAMENET"
 "NO FAST GPU · USING A SMALLER SPEECH MODEL" = "NINCS GYORS GPU · KISEBB BESZÉDMODELL"
 "NO LIVE TEXT IN {name} YET" = "MÉG NINCS ÉLŐ SZÖVEG: {name}"
+"NO REPLY" = "NINCS VÁLASZ"
 "NO SPEECH MODEL · FSC FETCH-MODELS" = "NINCS BESZÉDMODELL · FSC FETCH-MODELS"
 "NO VOICE · FSC FETCH-MODELS" = "NINCS HANG · FSC FETCH-MODELS"
 "NOTHING SELECTED" = "NINCS KIJELÖLÉS"
@@ -181,6 +185,8 @@
 "TALKING FASTER · {pct}%" = "GYORSABBAN BESZÉL · {pct}%"
 "TALKING SLOWER · {pct}%" = "LASSABBAN BESZÉL · {pct}%"
 "TYPING…" = "GÉPEL…"
+"UPDATE FAILED" = "A FRISSÍTÉS NEM SIKERÜLT"
+"UPDATING · RESTARTING" = "FRISSÍTÉS · ÚJRAINDÍTÁS"
 "VOICE AS LOUD AS IT GOES · {pct}%" = "HANG A LEGHANGOSABB · {pct}%"
 "VOICE AS QUIET AS IT GOES · {pct}%" = "HANG A LEGHALKABB · {pct}%"
 "VOICE DOWNLOAD FAILED" = "A HANG LETÖLTÉSE NEM SIKERÜLT"
@@ -196,6 +202,8 @@
 "WAITING · SAY {go_on}" = "VÁROK · MONDD: {go_on}"
 "WAITING · SAY {phrase}, {go_on}" = "VÁROK · MONDD: {phrase}, {go_on}"
 "WAKE PHRASE: {phrase}" = "ÉBRESZTŐSZÓ: {phrase}"
+"WAKE WORD MUTED" = "ÉBRESZTŐSZÓ NÉMÍTVA"
+"WAKE WORD ON" = "ÉBRESZTŐSZÓ BE"
 
 # Learning your voice
 "Learning your voice. Read this aloud in your usual voice, from where you usually talk to FSC, or say anything you like, in any language, for about 20 seconds:\n\n“Every morning I make a cup of tea and look out of the window. Some days the garden is full of birds, and some days it rains so hard that I can barely see the fence. I like to plan the day before anyone else is awake: what to cook, who to call, and which jobs can wait until tomorrow. When the kettle clicks off, the house starts to wake up too.”\n\nEsc stops." = "Tanulom a hangodat. Olvasd fel ezt a szokásos hangodon, onnan, ahonnan általában az FSC-hez beszélsz, vagy mondj bármit, bármilyen nyelven, körülbelül 20 másodpercig:\n\n„Minden reggel főzök egy csésze teát, és kinézek az ablakon. Van, amikor a kert tele van madarakkal, máskor olyan erősen esik, hogy alig látom a kerítést. Szeretem megtervezni a napot, mielőtt bárki más felébred: mit főzzek, kit hívjak fel, és mely munkák várhatnak holnapig. Amikor a vízforraló kikapcsol, a ház is ébredezni kezd.”\n\nAz Esc leállítja."
@@ -208,6 +216,8 @@
 "Couldn't download the voice recognition model: {e}" = "Nem sikerült letölteni a hangfelismerő modellt: {e}"
 
 # Desktop notifications
+"Couldn't update to {version}: {e}" = "Nem sikerült frissíteni erre: {version}: {e}"
+"Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours (not Program Files) and try again." = "Nem lehet frissíteni: a(z) {folder} mappába nem lehet írni. Tedd át a FishsticksAndCustard mappát egy saját helyedre (ne a Program Files mappába), és próbáld újra."
 "Dictation copied ({why}): paste it with {keys}." = "Diktálás másolva ({why}): illeszd be ezzel: {keys}."
 "Dictation: {e}" = "Diktálás: {e}"
 "Can't read the selection aloud: {why}." = "A kijelölés nem olvasható fel: {why}."

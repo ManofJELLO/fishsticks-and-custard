@@ -121,6 +121,7 @@
 "COLOURS: {name}" = "ЦВЕТА: {name}"
 "CONVERSATION COPIED" = "РАЗГОВОР СКОПИРОВАН"
 "CONVERSATION ENDED" = "РАЗГОВОР ЗАВЕРШЁН"
+"COPIED" = "СКОПИРОВАНО"
 "COPIED · {keys} PASTES" = "СКОПИРОВАНО · {keys} ВСТАВЛЯЕТ"
 "COULDN'T TYPE OR COPY IT" = "НЕ УДАЛОСЬ НАПЕЧАТАТЬ ИЛИ СКОПИРОВАТЬ"
 "DICTATING" = "ДИКТОВКА"
@@ -128,6 +129,8 @@
 "DOWNLOAD FAILED" = "ЗАГРУЗКА НЕ УДАЛАСЬ"
 "DOWNLOADING LIVE TEXT · {pct}%" = "ЗАГРУЖАЮ ТЕКСТ В РЕАЛЬНОМ ВРЕМЕНИ · {pct}%"
 "DOWNLOADING LIVE TEXT…" = "ЗАГРУЖАЮ ТЕКСТ В РЕАЛЬНОМ ВРЕМЕНИ…"
+"DOWNLOADING UPDATE · {pct}%" = "ЗАГРУЖАЮ ОБНОВЛЕНИЕ · {pct}%"
+"DOWNLOADING UPDATE…" = "ЗАГРУЖАЮ ОБНОВЛЕНИЕ…"
 "DOWNLOADING VOICE RECOGNITION · {pct}%" = "ЗАГРУЖАЮ РАСПОЗНАВАНИЕ ГОЛОСА · {pct}%"
 "DOWNLOADING VOICE RECOGNITION…" = "ЗАГРУЖАЮ РАСПОЗНАВАНИЕ ГОЛОСА…"
 "DOWNLOADING VOICE · {pct}%" = "ЗАГРУЖАЮ ГОЛОС · {pct}%"
@@ -157,6 +160,7 @@
 "NEW SESSION" = "НОВЫЙ СЕАНС"
 "NO FAST GPU · USING A SMALLER SPEECH MODEL" = "НЕТ БЫСТРОГО GPU · МОДЕЛЬ РЕЧИ МЕНЬШЕ"
 "NO LIVE TEXT IN {name} YET" = "ТЕКСТА В РЕАЛЬНОМ ВРЕМЕНИ ПОКА НЕТ: {name}"
+"NO REPLY" = "НЕТ ОТВЕТА"
 "NO SPEECH MODEL · FSC FETCH-MODELS" = "НЕТ МОДЕЛИ РЕЧИ · FSC FETCH-MODELS"
 "NO VOICE · FSC FETCH-MODELS" = "НЕТ ГОЛОСА · FSC FETCH-MODELS"
 "NOTHING SELECTED" = "НИЧЕГО НЕ ВЫДЕЛЕНО"
@@ -181,6 +185,8 @@
 "TALKING FASTER · {pct}%" = "ГОВОРЮ БЫСТРЕЕ · {pct}%"
 "TALKING SLOWER · {pct}%" = "ГОВОРЮ МЕДЛЕННЕЕ · {pct}%"
 "TYPING…" = "ПЕЧАТАЮ…"
+"UPDATE FAILED" = "НЕ УДАЛОСЬ ОБНОВИТЬ"
+"UPDATING · RESTARTING" = "ОБНОВЛЕНИЕ · ПЕРЕЗАПУСК"
 "VOICE AS LOUD AS IT GOES · {pct}%" = "ГОЛОС НА МАКСИМУМ · {pct}%"
 "VOICE AS QUIET AS IT GOES · {pct}%" = "ГОЛОС НА МИНИМУМ · {pct}%"
 "VOICE DOWNLOAD FAILED" = "НЕ УДАЛОСЬ ЗАГРУЗИТЬ ГОЛОС"
@@ -196,6 +202,8 @@
 "WAITING · SAY {go_on}" = "ЖДУ · СКАЖИТЕ {go_on}"
 "WAITING · SAY {phrase}, {go_on}" = "ЖДУ · СКАЖИТЕ {phrase}, {go_on}"
 "WAKE PHRASE: {phrase}" = "СЛОВО АКТИВАЦИИ: {phrase}"
+"WAKE WORD MUTED" = "СЛОВО АКТИВАЦИИ ОТКЛЮЧЕНО"
+"WAKE WORD ON" = "СЛОВО АКТИВАЦИИ ВКЛЮЧЕНО"
 
 # Learning your voice
 "Learning your voice. Read this aloud in your usual voice, from where you usually talk to FSC, or say anything you like, in any language, for about 20 seconds:\n\n“Every morning I make a cup of tea and look out of the window. Some days the garden is full of birds, and some days it rains so hard that I can barely see the fence. I like to plan the day before anyone else is awake: what to cook, who to call, and which jobs can wait until tomorrow. When the kettle clicks off, the house starts to wake up too.”\n\nEsc stops." = "Изучаю ваш голос. Прочитайте это вслух обычным голосом, оттуда, откуда вы обычно говорите с FSC, или говорите что угодно, на любом языке, около 20 секунд:\n\n«Каждое утро я завариваю чашку чая и смотрю в окно. Иногда сад полон птиц, а иногда дождь льёт так сильно, что я едва вижу забор. Я люблю планировать день, пока все ещё спят: что приготовить, кому позвонить и какие дела подождут до завтра. Когда чайник щёлкает, дом тоже начинает просыпаться.»\n\nEsc останавливает."
@@ -208,6 +216,8 @@
 "Couldn't download the voice recognition model: {e}" = "Не удалось загрузить модель распознавания голоса: {e}"
 
 # Desktop notifications
+"Couldn't update to {version}: {e}" = "Не удалось обновить до {version}: {e}"
+"Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours (not Program Files) and try again." = "Не удаётся обновить: в {folder} нельзя записывать. Перенеси папку FishsticksAndCustard в своё место (не в Program Files) и попробуй снова."
 "Dictation copied ({why}): paste it with {keys}." = "Диктовка скопирована ({why}): вставьте её через {keys}."
 "Dictation: {e}" = "Диктовка: {e}"
 "Can't read the selection aloud: {why}." = "Не удаётся прочитать выделение вслух: {why}."

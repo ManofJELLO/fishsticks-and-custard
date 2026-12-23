@@ -7,6 +7,15 @@ TextEdit {
     id: line
 
     property Item popup
+    // What it says. New text that only adds to the old (a reply arriving)
+    // keeps what's highlighted, which setting `text` drops.
+    property string content
+    onContentChanged: {
+        const from = selectionStart, to = selectionEnd, back = cursorPosition === from
+        const keep = from < to && content.startsWith(text)
+        text = content
+        if (keep) select(back ? to : from, back ? from : to)
+    }
 
     readOnly: true
     selectByMouse: true

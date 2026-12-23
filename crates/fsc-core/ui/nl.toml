@@ -121,6 +121,7 @@
 "COLOURS: {name}" = "KLEUREN: {name}"
 "CONVERSATION COPIED" = "GESPREK GEKOPIEERD"
 "CONVERSATION ENDED" = "GESPREK BEËINDIGD"
+"COPIED" = "GEKOPIEERD"
 "COPIED · {keys} PASTES" = "GEKOPIEERD · {keys} PLAKT"
 "COULDN'T TYPE OR COPY IT" = "KON NIET TYPEN OF KOPIËREN"
 "DICTATING" = "DICTEERT"
@@ -128,6 +129,8 @@
 "DOWNLOAD FAILED" = "DOWNLOAD MISLUKT"
 "DOWNLOADING LIVE TEXT · {pct}%" = "LIVE TEKST DOWNLOADEN · {pct}%"
 "DOWNLOADING LIVE TEXT…" = "LIVE TEKST DOWNLOADEN…"
+"DOWNLOADING UPDATE · {pct}%" = "UPDATE DOWNLOADEN · {pct}%"
+"DOWNLOADING UPDATE…" = "UPDATE DOWNLOADEN…"
 "DOWNLOADING VOICE RECOGNITION · {pct}%" = "STEMHERKENNING DOWNLOADEN · {pct}%"
 "DOWNLOADING VOICE RECOGNITION…" = "STEMHERKENNING DOWNLOADEN…"
 "DOWNLOADING VOICE · {pct}%" = "STEM DOWNLOADEN · {pct}%"
@@ -157,6 +160,7 @@
 "NEW SESSION" = "NIEUWE SESSIE"
 "NO FAST GPU · USING A SMALLER SPEECH MODEL" = "GEEN SNELLE GPU · KLEINER SPRAAKMODEL"
 "NO LIVE TEXT IN {name} YET" = "NOG GEEN LIVE TEKST IN HET {name}"
+"NO REPLY" = "GEEN ANTWOORD"
 "NO SPEECH MODEL · FSC FETCH-MODELS" = "GEEN SPRAAKMODEL · FSC FETCH-MODELS"
 "NO VOICE · FSC FETCH-MODELS" = "GEEN STEM · FSC FETCH-MODELS"
 "NOTHING SELECTED" = "NIETS GESELECTEERD"
@@ -181,6 +185,8 @@
 "TALKING FASTER · {pct}%" = "PRAAT SNELLER · {pct}%"
 "TALKING SLOWER · {pct}%" = "PRAAT LANGZAMER · {pct}%"
 "TYPING…" = "TYPT…"
+"UPDATE FAILED" = "BIJWERKEN MISLUKT"
+"UPDATING · RESTARTING" = "BIJWERKEN · HERSTARTEN"
 "VOICE AS LOUD AS IT GOES · {pct}%" = "STEM ZO LUID ALS HET GAAT · {pct}%"
 "VOICE AS QUIET AS IT GOES · {pct}%" = "STEM ZO ZACHT ALS HET GAAT · {pct}%"
 "VOICE DOWNLOAD FAILED" = "STEM DOWNLOADEN MISLUKT"
@@ -196,6 +202,8 @@
 "WAITING · SAY {go_on}" = "WACHT · ZEG {go_on}"
 "WAITING · SAY {phrase}, {go_on}" = "WACHT · ZEG {phrase}, {go_on}"
 "WAKE PHRASE: {phrase}" = "WEKWOORD: {phrase}"
+"WAKE WORD MUTED" = "WEKWOORD GEDEMPT"
+"WAKE WORD ON" = "WEKWOORD AAN"
 
 # Learning your voice
 "Learning your voice. Read this aloud in your usual voice, from where you usually talk to FSC, or say anything you like, in any language, for about 20 seconds:\n\n“Every morning I make a cup of tea and look out of the window. Some days the garden is full of birds, and some days it rains so hard that I can barely see the fence. I like to plan the day before anyone else is awake: what to cook, who to call, and which jobs can wait until tomorrow. When the kettle clicks off, the house starts to wake up too.”\n\nEsc stops." = "Ik leer je stem. Lees dit hardop voor met je gewone stem, vanaf de plek waar je meestal met FSC praat, of zeg ongeveer 20 seconden lang wat je wilt, in elke taal:\n\n‘Elke ochtend zet ik een kop thee en kijk ik uit het raam. Sommige dagen zit de tuin vol vogels, en op andere regent het zo hard dat ik het hek nauwelijks zie. Ik plan de dag graag voordat iemand anders wakker is: wat ik kook, wie ik bel en welke klusjes tot morgen kunnen wachten. Als de waterkoker afslaat, wordt ook het huis langzaam wakker.’\n\nEsc stopt."
@@ -208,6 +216,8 @@
 "Couldn't download the voice recognition model: {e}" = "Kon het stemherkenningsmodel niet downloaden: {e}"
 
 # Desktop notifications
+"Couldn't update to {version}: {e}" = "Bijwerken naar {version} mislukt: {e}"
+"Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours (not Program Files) and try again." = "Kan niet bijwerken: in {folder} kan niet worden geschreven. Verplaats de map FishsticksAndCustard naar een eigen plek (niet Program Files) en probeer het opnieuw."
 "Dictation copied ({why}): paste it with {keys}." = "Dictaat gekopieerd ({why}): plak het met {keys}."
 "Dictation: {e}" = "Dictaat: {e}"
 "Can't read the selection aloud: {why}." = "Kan de selectie niet voorlezen: {why}."

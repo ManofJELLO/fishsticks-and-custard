@@ -121,6 +121,7 @@
 "COLOURS: {name}" = "FARGER: {name}"
 "CONVERSATION COPIED" = "SAMTALE KOPIERT"
 "CONVERSATION ENDED" = "SAMTALE AVSLUTTET"
+"COPIED" = "KOPIERT"
 "COPIED · {keys} PASTES" = "KOPIERT · {keys} LIMER INN"
 "COULDN'T TYPE OR COPY IT" = "KUNNE IKKE SKRIVE ELLER KOPIERE"
 "DICTATING" = "DIKTERER"
@@ -128,6 +129,8 @@
 "DOWNLOAD FAILED" = "NEDLASTING MISLYKTES"
 "DOWNLOADING LIVE TEXT · {pct}%" = "LASTER NED DIREKTETEKST · {pct} %"
 "DOWNLOADING LIVE TEXT…" = "LASTER NED DIREKTETEKST…"
+"DOWNLOADING UPDATE · {pct}%" = "LASTER NED OPPDATERING · {pct} %"
+"DOWNLOADING UPDATE…" = "LASTER NED OPPDATERING…"
 "DOWNLOADING VOICE RECOGNITION · {pct}%" = "LASTER NED STEMMEGJENKJENNING · {pct} %"
 "DOWNLOADING VOICE RECOGNITION…" = "LASTER NED STEMMEGJENKJENNING…"
 "DOWNLOADING VOICE · {pct}%" = "LASTER NED STEMME · {pct} %"
@@ -157,6 +160,7 @@
 "NEW SESSION" = "NY ØKT"
 "NO FAST GPU · USING A SMALLER SPEECH MODEL" = "INGEN RASK GPU · MINDRE TALEMODELL"
 "NO LIVE TEXT IN {name} YET" = "INGEN DIREKTETEKST PÅ {name} ENNÅ"
+"NO REPLY" = "IKKE NOE SVAR"
 "NO SPEECH MODEL · FSC FETCH-MODELS" = "INGEN TALEMODELL · FSC FETCH-MODELS"
 "NO VOICE · FSC FETCH-MODELS" = "INGEN STEMME · FSC FETCH-MODELS"
 "NOTHING SELECTED" = "INGENTING MARKERT"
@@ -181,6 +185,8 @@
 "TALKING FASTER · {pct}%" = "SNAKKER RASKERE · {pct} %"
 "TALKING SLOWER · {pct}%" = "SNAKKER SAKTERE · {pct} %"
 "TYPING…" = "SKRIVER…"
+"UPDATE FAILED" = "OPPDATERINGEN MISLYKTES"
+"UPDATING · RESTARTING" = "OPPDATERER · STARTER PÅ NYTT"
 "VOICE AS LOUD AS IT GOES · {pct}%" = "STEMMEN SÅ HØYT SOM MULIG · {pct} %"
 "VOICE AS QUIET AS IT GOES · {pct}%" = "STEMMEN SÅ LAVT SOM MULIG · {pct} %"
 "VOICE DOWNLOAD FAILED" = "KUNNE IKKE LASTE NED STEMMEN"
@@ -196,6 +202,8 @@
 "WAITING · SAY {go_on}" = "VENTER · SI {go_on}"
 "WAITING · SAY {phrase}, {go_on}" = "VENTER · SI {phrase}, {go_on}"
 "WAKE PHRASE: {phrase}" = "VEKKEORD: {phrase}"
+"WAKE WORD MUTED" = "VEKKEORD SLÅTT AV"
+"WAKE WORD ON" = "VEKKEORD SLÅTT PÅ"
 
 # Learning your voice
 "Learning your voice. Read this aloud in your usual voice, from where you usually talk to FSC, or say anything you like, in any language, for about 20 seconds:\n\n“Every morning I make a cup of tea and look out of the window. Some days the garden is full of birds, and some days it rains so hard that I can barely see the fence. I like to plan the day before anyone else is awake: what to cook, who to call, and which jobs can wait until tomorrow. When the kettle clicks off, the house starts to wake up too.”\n\nEsc stops." = "Jeg lærer stemmen din. Les dette høyt med vanlig stemme, fra der du pleier å snakke med FSC, eller si hva du vil, på hvilket som helst språk, i omtrent 20 sekunder:\n\n«Hver morgen lager jeg en kopp te og ser ut av vinduet. Noen dager er hagen full av fugler, og andre dager regner det så mye at jeg knapt ser gjerdet. Jeg liker å planlegge dagen før noen andre er våkne: hva jeg skal lage, hvem jeg skal ringe, og hvilke oppgaver som kan vente til i morgen. Når vannkokeren slår seg av, begynner huset også å våkne.»\n\nEsc stopper."
@@ -208,6 +216,8 @@
 "Couldn't download the voice recognition model: {e}" = "Kunne ikke laste ned modellen for stemmegjenkjenning: {e}"
 
 # Desktop notifications
+"Couldn't update to {version}: {e}" = "Kunne ikke oppdatere til {version}: {e}"
+"Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours (not Program Files) and try again." = "Kan ikke oppdatere: det går ikke an å skrive i {folder}. Flytt mappen FishsticksAndCustard til et sted som er ditt eget (ikke Program Files), og prøv igjen."
 "Dictation copied ({why}): paste it with {keys}." = "Diktat kopiert ({why}): lim det inn med {keys}."
 "Dictation: {e}" = "Diktat: {e}"
 "Can't read the selection aloud: {why}." = "Kan ikke lese opp markeringen: {why}."

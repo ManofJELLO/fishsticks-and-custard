@@ -30,15 +30,23 @@ Window {
 
     Component.onCompleted: {
         Backend.layerMargins(LayerShell.Window)
-        // On the monitor named in the config, else wherever the compositor
-        // puts it (the focused one).
+        win.pickScreen()
+    }
+
+    // On the monitor named in the config, else wherever the compositor puts
+    // it (the focused one). Again each time it opens: a monitor can be
+    // plugged in, or unplugged, while fscd runs.
+    property bool missing: false
+    function pickScreen() {
         let found = null
         for (const s of Qt.application.screens) {
             if (s.name === Backend.monitor) found = s
         }
-        if (Backend.monitor !== "" && !found) {
+        const lost = Backend.monitor !== "" && !found
+        if (lost && !win.missing) {
             console.warn("fsc: monitor " + Backend.monitor + " not found; using the focused one")
         }
+        win.missing = lost
         if (found) {
             LayerShell.Window.wantsToBeOnActiveScreen = false
             win.screen = found
@@ -75,6 +83,7 @@ Window {
     Connections {
         target: Backend
         function onShowPopup(focus) {
+            if (!win.visible && Backend.monitor !== "") win.pickScreen()
             win.visible = true
             win.fit()
             if (focus) {

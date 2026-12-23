@@ -121,6 +121,7 @@
 "COLOURS: {name}" = "VÄRIT: {name}"
 "CONVERSATION COPIED" = "KESKUSTELU KOPIOITU"
 "CONVERSATION ENDED" = "KESKUSTELU PÄÄTTYI"
+"COPIED" = "KOPIOITU"
 "COPIED · {keys} PASTES" = "KOPIOITU · {keys} LIITTÄÄ"
 "COULDN'T TYPE OR COPY IT" = "KIRJOITUS TAI KOPIOINTI EI ONNISTUNUT"
 "DICTATING" = "SANELU"
@@ -128,6 +129,8 @@
 "DOWNLOAD FAILED" = "LATAUS EPÄONNISTUI"
 "DOWNLOADING LIVE TEXT · {pct}%" = "LADATAAN REAALIAIKAISTA TEKSTIÄ · {pct} %"
 "DOWNLOADING LIVE TEXT…" = "LADATAAN REAALIAIKAISTA TEKSTIÄ…"
+"DOWNLOADING UPDATE · {pct}%" = "LADATAAN PÄIVITYSTÄ · {pct} %"
+"DOWNLOADING UPDATE…" = "LADATAAN PÄIVITYSTÄ…"
 "DOWNLOADING VOICE RECOGNITION · {pct}%" = "LADATAAN PUHUJANTUNNISTUSTA · {pct} %"
 "DOWNLOADING VOICE RECOGNITION…" = "LADATAAN PUHUJANTUNNISTUSTA…"
 "DOWNLOADING VOICE · {pct}%" = "LADATAAN ÄÄNTÄ · {pct} %"
@@ -157,6 +160,7 @@
 "NEW SESSION" = "UUSI ISTUNTO"
 "NO FAST GPU · USING A SMALLER SPEECH MODEL" = "EI NOPEAA GPU:TA · PIENEMPI PUHEMALLI"
 "NO LIVE TEXT IN {name} YET" = "REAALIAIKAISTA TEKSTIÄ EI VIELÄ KIELELLÄ {name}"
+"NO REPLY" = "EI VASTAUSTA"
 "NO SPEECH MODEL · FSC FETCH-MODELS" = "EI PUHEMALLIA · FSC FETCH-MODELS"
 "NO VOICE · FSC FETCH-MODELS" = "EI ÄÄNTÄ · FSC FETCH-MODELS"
 "NOTHING SELECTED" = "MITÄÄN EI OLE VALITTU"
@@ -181,6 +185,8 @@
 "TALKING FASTER · {pct}%" = "PUHUU NOPEAMMIN · {pct} %"
 "TALKING SLOWER · {pct}%" = "PUHUU HITAAMMIN · {pct} %"
 "TYPING…" = "KIRJOITTAA…"
+"UPDATE FAILED" = "PÄIVITYS EPÄONNISTUI"
+"UPDATING · RESTARTING" = "PÄIVITETÄÄN · KÄYNNISTETÄÄN UUDELLEEN"
 "VOICE AS LOUD AS IT GOES · {pct}%" = "ÄÄNI NIIN KOVALLA KUIN VOI · {pct} %"
 "VOICE AS QUIET AS IT GOES · {pct}%" = "ÄÄNI NIIN HILJAA KUIN VOI · {pct} %"
 "VOICE DOWNLOAD FAILED" = "ÄÄNEN LATAUS EPÄONNISTUI"
@@ -196,6 +202,8 @@
 "WAITING · SAY {go_on}" = "ODOTTAA · SANO {go_on}"
 "WAITING · SAY {phrase}, {go_on}" = "ODOTTAA · SANO {phrase}, {go_on}"
 "WAKE PHRASE: {phrase}" = "HERÄTYSSANA: {phrase}"
+"WAKE WORD MUTED" = "HERÄTYSSANA MYKISTETTY"
+"WAKE WORD ON" = "HERÄTYSSANA PÄÄLLÄ"
 
 # Learning your voice
 "Learning your voice. Read this aloud in your usual voice, from where you usually talk to FSC, or say anything you like, in any language, for about 20 seconds:\n\n“Every morning I make a cup of tea and look out of the window. Some days the garden is full of birds, and some days it rains so hard that I can barely see the fence. I like to plan the day before anyone else is awake: what to cook, who to call, and which jobs can wait until tomorrow. When the kettle clicks off, the house starts to wake up too.”\n\nEsc stops." = "Opettelen ääntäsi. Lue tämä ääneen tavallisella äänelläsi siitä, mistä yleensä puhut FSC:lle, tai sano mitä tahansa, millä kielellä tahansa, noin 20 sekunnin ajan:\n\n”Joka aamu keitän kupin teetä ja katson ulos ikkunasta. Joinakin päivinä puutarha on täynnä lintuja, ja joskus sataa niin rankasti, että tuskin näen aitaa. Suunnittelen päivän mielelläni ennen kuin kukaan muu on hereillä: mitä laitan ruoaksi, kenelle soitan ja mitkä työt voivat odottaa huomiseen. Kun vedenkeitin napsahtaa pois päältä, talokin alkaa herätä.”\n\nEsc pysäyttää."
@@ -208,6 +216,8 @@
 "Couldn't download the voice recognition model: {e}" = "Puhujantunnistusmallin lataus ei onnistunut: {e}"
 
 # Desktop notifications
+"Couldn't update to {version}: {e}" = "Päivitys versioon {version} epäonnistui: {e}"
+"Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours (not Program Files) and try again." = "Päivitys ei onnistu: kansioon {folder} ei voi kirjoittaa. Siirrä FishsticksAndCustard-kansio johonkin omaan paikkaasi (ei Program Files) ja yritä uudelleen."
 "Dictation copied ({why}): paste it with {keys}." = "Sanelu kopioitu ({why}): liitä se näppäimillä {keys}."
 "Dictation: {e}" = "Sanelu: {e}"
 "Can't read the selection aloud: {why}." = "Valintaa ei voi lukea ääneen: {why}."

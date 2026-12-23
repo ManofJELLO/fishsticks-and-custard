@@ -146,6 +146,10 @@ with nothing changed here: update the crate, or replace it as chrono was (with j
 
 Previews without running the app:
 - `fscd --dump-icons DIR` writes every tray icon variant as a PNG.
+- `FSC_QML_TESTS=1 cargo test -p fsc-app qml` runs the popup's and tray's own QML with a
+  stand-in for the Rust side (`crates/fsc-app/qml-tests/`), without a window. It needs
+  Qt's `qmltestrunner` and QML modules, so without the variable it's skipped; CI sets it
+  on Linux.
 - `FSC_VIZ_PNG=DIR cargo test -p fsc-app preview -- --ignored` renders the visualiser
   and the layer-mode panel.
 - `FSC_SHOT=FILE.png` saves the popup to that PNG every second while it's up. With

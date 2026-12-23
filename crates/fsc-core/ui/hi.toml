@@ -122,6 +122,7 @@
 "COLOURS: {name}" = "रंग: {name}"
 "CONVERSATION COPIED" = "बातचीत कॉपी हुई"
 "CONVERSATION ENDED" = "बातचीत खत्म"
+"COPIED" = "कॉपी हुआ"
 "COPIED · {keys} PASTES" = "कॉपी हुआ · {keys} से पेस्ट करें"
 "COULDN'T TYPE OR COPY IT" = "लिखा या कॉपी नहीं किया जा सका"
 "DICTATING" = "डिक्टेशन चल रहा है"
@@ -129,6 +130,8 @@
 "DOWNLOAD FAILED" = "डाउनलोड नहीं हुआ"
 "DOWNLOADING LIVE TEXT · {pct}%" = "लाइव टेक्स्ट डाउनलोड हो रहा है · {pct}%"
 "DOWNLOADING LIVE TEXT…" = "लाइव टेक्स्ट डाउनलोड हो रहा है…"
+"DOWNLOADING UPDATE · {pct}%" = "अपडेट डाउनलोड हो रहा है · {pct}%"
+"DOWNLOADING UPDATE…" = "अपडेट डाउनलोड हो रहा है…"
 "DOWNLOADING VOICE RECOGNITION · {pct}%" = "आवाज़ पहचान डाउनलोड हो रही है · {pct}%"
 "DOWNLOADING VOICE RECOGNITION…" = "आवाज़ पहचान डाउनलोड हो रही है…"
 "DOWNLOADING VOICE · {pct}%" = "आवाज़ डाउनलोड हो रही है · {pct}%"
@@ -158,6 +161,7 @@
 "NEW SESSION" = "नया सत्र"
 "NO FAST GPU · USING A SMALLER SPEECH MODEL" = "तेज़ GPU नहीं · छोटा स्पीच मॉडल"
 "NO LIVE TEXT IN {name} YET" = "{name} में अभी लाइव टेक्स्ट नहीं"
+"NO REPLY" = "कोई जवाब नहीं"
 "NO SPEECH MODEL · FSC FETCH-MODELS" = "स्पीच मॉडल नहीं · FSC FETCH-MODELS"
 "NO VOICE · FSC FETCH-MODELS" = "आवाज़ नहीं · FSC FETCH-MODELS"
 "NOTHING SELECTED" = "कुछ चुना नहीं गया"
@@ -182,6 +186,8 @@
 "TALKING FASTER · {pct}%" = "तेज़ बोल रहा है · {pct}%"
 "TALKING SLOWER · {pct}%" = "धीरे बोल रहा है · {pct}%"
 "TYPING…" = "लिख रहा है…"
+"UPDATE FAILED" = "अपडेट नहीं हुआ"
+"UPDATING · RESTARTING" = "अपडेट हो रहा है · फिर से शुरू हो रहा है"
 "VOICE AS LOUD AS IT GOES · {pct}%" = "आवाज़ सबसे तेज़ · {pct}%"
 "VOICE AS QUIET AS IT GOES · {pct}%" = "आवाज़ सबसे धीमी · {pct}%"
 "VOICE DOWNLOAD FAILED" = "आवाज़ डाउनलोड नहीं हुई"
@@ -197,6 +203,8 @@
 "WAITING · SAY {go_on}" = "इंतज़ार · कहें “{go_on}”"
 "WAITING · SAY {phrase}, {go_on}" = "इंतज़ार · कहें “{phrase}, {go_on}”"
 "WAKE PHRASE: {phrase}" = "जगाने का शब्द: {phrase}"
+"WAKE WORD MUTED" = "जगाने का शब्द बंद"
+"WAKE WORD ON" = "जगाने का शब्द चालू"
 
 # Learning your voice
 "Learning your voice. Read this aloud in your usual voice, from where you usually talk to FSC, or say anything you like, in any language, for about 20 seconds:\n\n“Every morning I make a cup of tea and look out of the window. Some days the garden is full of birds, and some days it rains so hard that I can barely see the fence. I like to plan the day before anyone else is awake: what to cook, who to call, and which jobs can wait until tomorrow. When the kettle clicks off, the house starts to wake up too.”\n\nEsc stops." = "आपकी आवाज़ सीख रहा हूँ। जहाँ से आप आमतौर पर FSC से बात करते हैं, वहीं से अपनी सामान्य आवाज़ में इसे ज़ोर से पढ़ें, या किसी भी भाषा में लगभग 20 सेकंड तक कुछ भी बोलें:\n\n“हर सुबह मैं एक कप चाय बनाता हूँ और खिड़की से बाहर देखता हूँ। किसी दिन बगीचा पक्षियों से भरा होता है, और किसी दिन इतनी तेज़ बारिश होती है कि मुझे बाड़ मुश्किल से दिखती है। मुझे सबके जागने से पहले दिन की योजना बनाना अच्छा लगता है: क्या पकाना है, किसे फ़ोन करना है, और कौन से काम कल तक रुक सकते हैं। जब केतली क्लिक करके बंद होती है, तो घर भी जागने लगता है।”\n\nEsc से रुकेगा।"
@@ -209,6 +217,8 @@
 "Couldn't download the voice recognition model: {e}" = "आवाज़ पहचान मॉडल डाउनलोड नहीं हो सका: {e}"
 
 # Desktop notifications
+"Couldn't update to {version}: {e}" = "{version} पर अपडेट नहीं हो सका: {e}"
+"Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours (not Program Files) and try again." = "अपडेट नहीं हो सकता: {folder} में लिखा नहीं जा सकता। FishsticksAndCustard फ़ोल्डर को अपनी किसी जगह पर ले जाएँ (Program Files में नहीं) और फिर कोशिश करें।"
 "Dictation copied ({why}): paste it with {keys}." = "डिक्टेशन कॉपी हुआ ({why}): {keys} से पेस्ट करें।"
 "Dictation: {e}" = "डिक्टेशन: {e}"
 "Can't read the selection aloud: {why}." = "चुना हुआ हिस्सा पढ़कर नहीं सुनाया जा सकता: {why}।"

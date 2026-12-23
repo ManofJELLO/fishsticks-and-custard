@@ -33,6 +33,8 @@ mod theme;
 mod tray;
 mod tray_menu;
 mod tray_qt;
+#[cfg(all(test, target_os = "linux"))]
+mod qml_tests;
 #[cfg(test)]
 mod ui_keys;
 mod wait;

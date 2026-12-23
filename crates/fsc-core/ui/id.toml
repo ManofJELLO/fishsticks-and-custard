@@ -121,6 +121,7 @@
 "COLOURS: {name}" = "WARNA: {name}"
 "CONVERSATION COPIED" = "PERCAKAPAN DISALIN"
 "CONVERSATION ENDED" = "PERCAKAPAN SELESAI"
+"COPIED" = "DISALIN"
 "COPIED · {keys} PASTES" = "DISALIN · {keys} UNTUK MENEMPEL"
 "COULDN'T TYPE OR COPY IT" = "TIDAK BISA MENGETIK ATAU MENYALIN"
 "DICTATING" = "MENDIKTE"
@@ -128,6 +129,8 @@
 "DOWNLOAD FAILED" = "GAGAL MENGUNDUH"
 "DOWNLOADING LIVE TEXT · {pct}%" = "MENGUNDUH TEKS LANGSUNG · {pct}%"
 "DOWNLOADING LIVE TEXT…" = "MENGUNDUH TEKS LANGSUNG…"
+"DOWNLOADING UPDATE · {pct}%" = "MENGUNDUH PEMBARUAN · {pct}%"
+"DOWNLOADING UPDATE…" = "MENGUNDUH PEMBARUAN…"
 "DOWNLOADING VOICE RECOGNITION · {pct}%" = "MENGUNDUH PENGENAL SUARA · {pct}%"
 "DOWNLOADING VOICE RECOGNITION…" = "MENGUNDUH PENGENAL SUARA…"
 "DOWNLOADING VOICE · {pct}%" = "MENGUNDUH SUARA · {pct}%"
@@ -157,6 +160,7 @@
 "NEW SESSION" = "SESI BARU"
 "NO FAST GPU · USING A SMALLER SPEECH MODEL" = "TIDAK ADA GPU CEPAT · MODEL UCAPAN LEBIH KECIL"
 "NO LIVE TEXT IN {name} YET" = "BELUM ADA TEKS LANGSUNG UNTUK {name}"
+"NO REPLY" = "TIDAK ADA JAWABAN"
 "NO SPEECH MODEL · FSC FETCH-MODELS" = "TIDAK ADA MODEL UCAPAN · FSC FETCH-MODELS"
 "NO VOICE · FSC FETCH-MODELS" = "TIDAK ADA SUARA · FSC FETCH-MODELS"
 "NOTHING SELECTED" = "TIDAK ADA YANG DIPILIH"
@@ -181,6 +185,8 @@
 "TALKING FASTER · {pct}%" = "BICARA LEBIH CEPAT · {pct}%"
 "TALKING SLOWER · {pct}%" = "BICARA LEBIH LAMBAT · {pct}%"
 "TYPING…" = "MENGETIK…"
+"UPDATE FAILED" = "PEMBARUAN GAGAL"
+"UPDATING · RESTARTING" = "MEMPERBARUI · MEMULAI ULANG"
 "VOICE AS LOUD AS IT GOES · {pct}%" = "SUARA PALING KERAS · {pct}%"
 "VOICE AS QUIET AS IT GOES · {pct}%" = "SUARA PALING PELAN · {pct}%"
 "VOICE DOWNLOAD FAILED" = "GAGAL MENGUNDUH SUARA"
@@ -196,6 +202,8 @@
 "WAITING · SAY {go_on}" = "MENUNGGU · KATAKAN {go_on}"
 "WAITING · SAY {phrase}, {go_on}" = "MENUNGGU · KATAKAN {phrase}, {go_on}"
 "WAKE PHRASE: {phrase}" = "KATA PEMANGGIL: {phrase}"
+"WAKE WORD MUTED" = "KATA PEMANGGIL DIBISUKAN"
+"WAKE WORD ON" = "KATA PEMANGGIL NYALA"
 
 # Learning your voice
 "Learning your voice. Read this aloud in your usual voice, from where you usually talk to FSC, or say anything you like, in any language, for about 20 seconds:\n\n“Every morning I make a cup of tea and look out of the window. Some days the garden is full of birds, and some days it rains so hard that I can barely see the fence. I like to plan the day before anyone else is awake: what to cook, who to call, and which jobs can wait until tomorrow. When the kettle clicks off, the house starts to wake up too.”\n\nEsc stops." = "Mempelajari suara Anda. Bacakan ini dengan suara biasa Anda, dari tempat Anda biasa berbicara dengan FSC, atau katakan apa saja, dalam bahasa apa pun, selama sekitar 20 detik:\n\n“Setiap pagi saya membuat secangkir teh dan memandang ke luar jendela. Kadang taman penuh burung, kadang hujan begitu deras sampai saya hampir tidak bisa melihat pagar. Saya suka merencanakan hari sebelum orang lain bangun: mau masak apa, menelepon siapa, dan pekerjaan mana yang bisa menunggu sampai besok. Saat ketel berbunyi klik dan mati, rumah pun mulai bangun.”\n\nEsc untuk berhenti."
@@ -208,6 +216,8 @@
 "Couldn't download the voice recognition model: {e}" = "Tidak bisa mengunduh model pengenal suara: {e}"
 
 # Desktop notifications
+"Couldn't update to {version}: {e}" = "Gagal memperbarui ke {version}: {e}"
+"Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours (not Program Files) and try again." = "Tidak bisa memperbarui: {folder} tidak bisa ditulisi. Pindahkan folder FishsticksAndCustard ke tempat milikmu (bukan Program Files) lalu coba lagi."
 "Dictation copied ({why}): paste it with {keys}." = "Dikte disalin ({why}): tempel dengan {keys}."
 "Dictation: {e}" = "Dikte: {e}"
 "Can't read the selection aloud: {why}." = "Tidak bisa membacakan pilihan: {why}."
