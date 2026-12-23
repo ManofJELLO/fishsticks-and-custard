@@ -19,6 +19,8 @@ mod claude_ask;
 use std::collections::VecDeque;
 use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::mpsc;
 
 use crate::config::{AgentKind, Config};
@@ -377,6 +379,28 @@ pub(crate) trait Conn: Send {
     fn new_session(&mut self, home: &Path, prompt: &str) -> impl Future<Output = Result<Vec<Event>, String>> + Send;
     /// Stop the agent and say why it ended (exit status, last stderr lines).
     fn close(self) -> impl Future<Output = String> + Send;
+}
+
+/// Claude's system prompt, written for each session in the home (the other
+/// agents are sent theirs). It has the remembered facts in it.
+const PROMPT_FILE: &str = ".session-prompt.md";
+
+/// Log what an agent says on stderr, and keep the last few lines for saying
+/// why it ended. Read as bytes: on Windows it may not be UTF-8, which must
+/// not end the reading.
+async fn log_stderr(err: tokio::process::ChildStderr, name: String, last: Arc<Mutex<VecDeque<String>>>) {
+    let mut err = BufReader::new(err);
+    let mut line = Vec::new();
+    while err.read_until(b'\n', &mut line).await.is_ok_and(|n| n > 0) {
+        let text = String::from_utf8_lossy(&line).trim_end().to_string();
+        line.clear();
+        eprintln!("{name}: {text}");
+        let mut last = last.lock().unwrap_or_else(|e| e.into_inner());
+        last.push_back(text);
+        if last.len() > 5 {
+            last.pop_front();
+        }
+    }
 }
 
 /// Create the assistant's working directory with the default persona.
@@ -783,6 +807,8 @@ impl<B: Backend, F: Fn(AgentEvent)> Session<B, F> {
                 if let Err(e) = memory::forget(&self.files) {
                     eprintln!("fsc: could not delete memory: {e}");
                 }
+                // The facts are in this too; Claude's next session writes it again.
+                let _ = std::fs::remove_file(self.home.join(PROMPT_FILE));
                 if self.turn.active && self.turn.internal {
                     // A save was in flight: say it's cancelled (a quit may be waiting on it).
                     (self.emit)(AgentEvent::MemorySaved { ok: false, facts: 0, error: Some("cancelled by forget".into()) });

@@ -156,6 +156,13 @@ pub fn simplified(s: &str) -> String {
     s.chars().map(|c| TRADITIONAL.iter().find(|(t, _)| *t == c).map_or(c, |(_, simple)| *simple)).collect()
 }
 
+/// `s` in lower case, for comparing words. Turkish writes a capital "i" as
+/// "İ", which on its own lowers to an "i" and a separate dot: "İptal" has to
+/// match "iptal".
+pub fn lower(s: &str) -> String {
+    s.replace('İ', "i").to_lowercase()
+}
+
 /// `s` with a space either side of each Chinese character, so Chinese
 /// splits into words as spaced languages do. Other text is unchanged.
 pub fn spaced(s: &str) -> String {
@@ -257,24 +264,26 @@ fn resolve_with(setting: &str, locale: &str) -> Spoken {
     }
 }
 
-/// The desktop's language: LC_ALL, else LC_MESSAGES, else LANG.
+/// The desktop's language: LC_ALL, else LC_MESSAGES, else LANG, else (macOS
+/// and Windows set none of them for an app) what the system says.
 pub fn locale() -> String {
     ["LC_ALL", "LC_MESSAGES", "LANG"]
         .iter()
         .filter_map(|k| std::env::var(k).ok())
         .find(|v| !v.trim().is_empty())
-        .unwrap_or_default()
+        .unwrap_or_else(|| crate::system::language().to_string())
 }
 
-/// "de_DE.UTF-8@euro" -> ("de", "DE"). "C" and "POSIX" are no language.
+/// "de_DE.UTF-8@euro" -> ("de", "DE"), and "zh-Hant-TW" (as macOS and Windows
+/// have it, with the script) -> ("zh", "TW"). "C" and "POSIX" are no language.
 fn parse_locale(locale: &str) -> (String, String) {
     let base = locale.split(['.', '@']).next().unwrap_or("").trim();
     if base.is_empty() || base == "C" || base == "POSIX" {
         return (String::new(), String::new());
     }
-    let mut parts = base.splitn(2, ['_', '-']);
+    let mut parts = base.split(['_', '-']);
     let lang = parts.next().unwrap_or("").to_lowercase();
-    let region = parts.next().unwrap_or("").to_uppercase();
+    let region = parts.find(|p| p.len() == 2).unwrap_or("").to_uppercase();
     (lang, region)
 }
 
@@ -1459,6 +1468,8 @@ mod tests {
     fn locales() {
         assert_eq!(parse_locale("de_DE.UTF-8@euro"), ("de".into(), "DE".into()));
         assert_eq!(parse_locale("pt-BR"), ("pt".into(), "BR".into()));
+        assert_eq!(parse_locale("zh-Hant-TW"), ("zh".into(), "TW".into()));
+        assert_eq!(parse_locale("es-419"), ("es".into(), String::new()));
         assert_eq!(parse_locale("C.UTF-8"), (String::new(), String::new()));
         let r = resolve_with("", "de_DE.UTF-8");
         assert_eq!((r.whisper.as_str(), r.code, r.region.as_str()), ("de", "de", "DE"));

@@ -72,12 +72,9 @@ pub fn save(home: &Path, facts: &[String]) -> std::io::Result<()> {
     if facts.is_empty() {
         return forget(home);
     }
-    let tmp = home.join("memory.md.tmp");
-    std::fs::write(&tmp, format!("{HEADER}{}\n", facts.join("\n")))?;
-    std::fs::rename(tmp, path(home))
+    crate::paths::replace_file(&path(home), &format!("{HEADER}{}\n", facts.join("\n")))
 }
 
-/// persona + remembered facts, for `--append-system-prompt-file`.
 /// The system prompt: the persona, how memory works, and what's remembered.
 /// `saves`: memory is on, so this session's facts are saved when it ends.
 pub fn session_prompt(persona: &str, facts: &[String], saves: bool) -> String {
@@ -101,8 +98,9 @@ From earlier conversations. Use it naturally; don't recite it unless asked.\n\n{
     out
 }
 
-/// `facts` with `more` added after them (those not already there), at most
-/// `MAX_FACTS`. Near-duplicates are left for the next memory update to merge.
+/// `facts` with `more` added after them (those not already there). It may be
+/// more than `MAX_FACTS`: which to drop, and which are near-duplicates, is for
+/// the next memory update to say, not for the order they're in.
 pub fn union(facts: &[String], more: &[String]) -> Vec<String> {
     let mut out = facts.to_vec();
     for f in more {
@@ -110,7 +108,6 @@ pub fn union(facts: &[String], more: &[String]) -> Vec<String> {
             out.push(f.clone());
         }
     }
-    out.truncate(MAX_FACTS);
     out
 }
 
@@ -213,11 +210,11 @@ mod tests {
     }
 
     #[test]
-    fn union_keeps_order_and_cap() {
+    fn union_keeps_order_and_every_fact() {
         let a = facts(&["- a", "- b"]);
         assert_eq!(union(&a, &facts(&["- b", "- c"])), facts(&["- a", "- b", "- c"]));
         let many: Vec<String> = (0..50).map(|i| format!("- {i}")).collect();
-        assert_eq!(union(&a, &many).len(), MAX_FACTS);
+        assert_eq!(union(&a, &many).len(), 52);
         assert_eq!(union(&a, &many)[..2], a[..]);
     }
 

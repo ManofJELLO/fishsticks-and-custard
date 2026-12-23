@@ -71,7 +71,23 @@
       "Read(~/Library/Application Support/BraveSoftware/**)",
       "Read(~/Library/Application Support/Vivaldi/**)",
       "Read(~/Library/Application Support/Microsoft Edge/**)",
-      "Read(~/Library/Application Support/Arc/**)"
+      "Read(~/Library/Application Support/Arc/**)",
+      "Read(~/AppData/Local/Google/Chrome/**)",
+      "Read(~/AppData/Local/Chromium/**)",
+      "Read(~/AppData/Local/BraveSoftware/**)",
+      "Read(~/AppData/Local/Vivaldi/**)",
+      "Read(~/AppData/Local/Microsoft/Edge/**)",
+      "Read(~/AppData/Roaming/Mozilla/**)",
+      "Read(~/AppData/Roaming/librewolf/**)",
+      "Read(~/AppData/Roaming/zen/**)",
+      "Read(~/AppData/Roaming/Opera Software/**)",
+      "Read(~/AppData/Local/Microsoft/Credentials/**)",
+      "Read(~/AppData/Roaming/Microsoft/Credentials/**)",
+      "Read(~/AppData/Roaming/Microsoft/Protect/**)",
+      "Read(~/AppData/Local/Microsoft/Vault/**)",
+      "Read(~/AppData/Roaming/gnupg/**)",
+      "Read(~/AppData/Roaming/GitHub CLI/**)",
+      "Read(~/AppData/Roaming/rclone/**)"
     ]
   }
 }

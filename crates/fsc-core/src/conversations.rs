@@ -16,6 +16,8 @@ use crate::config::Config;
 const MARK: &str = "<!-- Fishsticks & Custard conversation";
 const YOU: &str = "**You:**";
 const YOU_SPOKEN: &str = "**You (spoken):**";
+/// Before each further line of a question.
+const INDENT: &str = "    ";
 
 /// Where saved conversations go.
 pub fn dir(cfg: &Config) -> PathBuf {
@@ -68,7 +70,8 @@ impl Conversation {
         let mut out = format!("# {title}\n\n{MARK} · {} · {} · {} -->\n", self.started, self.computer, self.agent);
         for e in &self.exchanges {
             let who = if e.spoken { YOU_SPOKEN } else { YOU };
-            out.push_str(&format!("\n{who} {}\n", e.question.trim()));
+            // More lines of it are set in, to tell them from the reply.
+            out.push_str(&format!("\n{who} {}\n", e.question.trim().replace('\n', &format!("\n{INDENT}"))));
             let answer = e.answer.trim();
             if !answer.is_empty() {
                 out.push_str(&format!("\n{answer}\n"));
@@ -128,13 +131,21 @@ pub fn list(dir: &Path) -> Vec<Summary> {
 pub fn read(path: &Path) -> std::io::Result<Vec<Exchange>> {
     let text = std::fs::read_to_string(path)?;
     let mut out: Vec<Exchange> = Vec::new();
+    // Until the empty line after it, a question goes on.
+    let mut asking = false;
     for line in text.lines() {
         let asked = line.strip_prefix(YOU_SPOKEN).map(|q| (q, true)).or_else(|| line.strip_prefix(YOU).map(|q| (q, false)));
         match (asked, out.last_mut()) {
             (Some((q, spoken)), _) => {
-                out.push(Exchange { question: q.trim().to_string(), spoken, answer: String::new() })
+                out.push(Exchange { question: q.trim().to_string(), spoken, answer: String::new() });
+                asking = true;
+            }
+            (None, Some(e)) if asking && !line.is_empty() => {
+                e.question.push('\n');
+                e.question.push_str(line.strip_prefix(INDENT).unwrap_or(line));
             }
             (None, Some(e)) => {
+                asking = false;
                 e.answer.push_str(line);
                 e.answer.push('\n');
             }
@@ -200,6 +211,11 @@ mod tests {
         assert_eq!(l.len(), 1);
         assert_eq!((l[0].title.as_str(), l[0].started.as_str(), l[0].computer.as_str(), l[0].agent.as_str()),
                    ("What time is it?", "2026-12-07 16:30:12", "arch desktop", "Claude"));
+        // A question of several lines, one of them empty.
+        let mut c = c;
+        c.exchanges[0].question = "Fix this:\n\nfn main() {\n    x\n}".into();
+        save(&dir, &c, 25).unwrap();
+        assert_eq!(read(&dir.join(c.file_name())).unwrap(), c.exchanges);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

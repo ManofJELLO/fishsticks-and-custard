@@ -324,7 +324,7 @@ fn run_into_next(words: &[(String, usize)], original: &[&str], target: &str, tar
 }
 
 fn normalize(s: &str) -> String {
-    fsc_core::lang::spaced(&fsc_core::lang::simplified(&s.to_lowercase()))
+    fsc_core::lang::spaced(&fsc_core::lang::simplified(&fsc_core::lang::lower(s)))
         .replace('&', " and ")
         .chars()
         .map(|c| if fsc_core::lang::is_word_char(c) { c } else { ' ' })

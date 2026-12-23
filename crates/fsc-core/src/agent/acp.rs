@@ -165,19 +165,7 @@ impl Backend for Acp {
         };
         let stderr = Arc::new(Mutex::new(VecDeque::new()));
         if let Some(err) = child.stderr.take() {
-            let buf = stderr.clone();
-            let name = self.program.clone();
-            tokio::spawn(async move {
-                let mut lines = BufReader::new(err).lines();
-                while let Ok(Some(l)) = lines.next_line().await {
-                    eprintln!("{name}: {l}");
-                    let mut b = buf.lock().unwrap();
-                    b.push_back(l);
-                    if b.len() > 5 {
-                        b.pop_front();
-                    }
-                }
-            });
+            tokio::spawn(super::log_stderr(err, self.program.clone(), stderr.clone()));
         }
         let mut conn = AcpConn::new(Box::new(stdout), Box::new(stdin), self.settings.clone());
         conn.child = Some(child);
@@ -782,8 +770,10 @@ fn save_pictures(cwd: &Path, images: &[super::Image]) -> std::io::Result<Vec<Str
     Ok(paths)
 }
 
-/// The tool call names a path among `permission::SECRET_PATHS`, so it's
-/// asked about whatever its kind. A relative path is from `cwd`, where the
+/// The tool call names a path among `permission::SECRET_PATHS`, or searches
+/// a folder with one in it, so it's asked about whatever its kind. Agents
+/// name their arguments as they like, so every text in it that could be a
+/// path counts, and every word of a command. A relative path is from `cwd`, where the
 /// agent works ("../../../.ssh/id_ed25519" from the workspace is in
 /// ~/.ssh), and "~" is home. Without a home to compare with, every path
 /// counts as secret: asking is the safe way to be wrong.
@@ -791,6 +781,8 @@ fn touches_secret(call: &Value, cwd: &Path) -> bool {
     // No home known: every read could be a secret one.
     let Some(home) = crate::paths::home() else { return true };
     let resolve = |p: &str| -> PathBuf {
+        let p = p.strip_prefix("file://").unwrap_or(p);
+        let p = &p.replace("${HOME}", "~").replace("$HOME", "~");
         match p.strip_prefix('~') {
             Some("") => home.clone(),
             Some(rest) if rest.starts_with(['/', '\\']) => home.join(rest.trim_start_matches(['/', '\\'])),
@@ -798,12 +790,22 @@ fn touches_secret(call: &Value, cwd: &Path) -> bool {
             _ => cwd.join(p),
         }
     };
-    let input = &call["rawInput"];
-    let located = call["locations"].as_array().into_iter().flatten().map(|l| &l["path"]);
-    let named = ["path", "file_path", "filePath", "abs_path", "AbsolutePath", "SearchPath", "DirectoryPath"]
-        .into_iter()
-        .map(|k| &input[k]);
-    located.chain(named).filter_map(Value::as_str).any(|p| crate::permission::is_secret(&resolve(p), &home))
+    let mut texts: Vec<&str> = call["locations"].as_array().into_iter().flatten().filter_map(|l| l["path"].as_str()).collect();
+    let mut inside = vec![&call["rawInput"]];
+    while let Some(v) = inside.pop() {
+        match v {
+            Value::String(s) => texts.push(s),
+            Value::Array(a) => inside.extend(a),
+            Value::Object(o) => inside.extend(o.values()),
+            _ => {}
+        }
+    }
+    let secret = if tool_kind(call) == "search" { crate::permission::holds_secret } else { crate::permission::is_secret };
+    let pathlike = |p: &str| p.starts_with(['~', '.', '$']) || p.contains(['/', '\\']);
+    texts.into_iter().any(|text| {
+        let words = text.split(|c: char| c.is_whitespace() || "\"'`;|&<>()=,".contains(c));
+        std::iter::once(text).chain(words).filter(|p| pathlike(p)).any(|p| secret(&resolve(p), &home))
+    })
 }
 
 /// Where ACP agents work: see the module docs.
@@ -905,6 +907,25 @@ mod tests {
         assert!(!touches_secret(&read(&format!("{home}/notes.txt")), &cwd));
         assert!(!touches_secret(&read("notes.txt"), &cwd));
         assert!(!touches_secret(&json!({ "kind": "read", "title": "Read notes.txt" }), &cwd));
+        // Whatever the argument is called, and in a command.
+        assert!(touches_secret(&json!({ "kind": "read", "rawInput": { "target": { "files": ["~/.netrc"] } } }), &cwd));
+        assert!(touches_secret(&json!({ "kind": "read", "rawInput": { "command": ["bash", "-c", "cat '$HOME/.ssh/id_rsa'|head"] } }), &cwd));
+        assert!(!touches_secret(&json!({ "kind": "read", "rawInput": { "command": "cat ~/notes.txt" } }), &cwd));
+        assert!(!touches_secret(&json!({ "kind": "search", "rawInput": { "query": "what is ssh?" } }), &cwd));
+    }
+
+    /// Searching a folder reads what's in it, secrets too.
+    #[test]
+    fn searching_around_a_secret_asks() {
+        let home = crate::paths::home().unwrap();
+        let cwd = home.join(".local/share/fsc/home/workspace");
+        let search = |path: &str| json!({ "kind": "search", "rawInput": { "pattern": "KEY", "path": path } });
+        let any = crate::permission::SECRET_PATHS.iter().any(|p| home.join(p.trim_start_matches("~/").trim_end_matches("/**")).exists());
+        assert_eq!(touches_secret(&search("~"), &cwd), any);
+        assert_eq!(touches_secret(&search("/"), &cwd), any);
+        assert!(touches_secret(&search("~/.ssh"), &cwd));
+        assert!(!touches_secret(&search("~/no-such-folder"), &cwd));
+        assert!(!touches_secret(&json!({ "kind": "read", "rawInput": { "path": "~" } }), &cwd));
     }
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 

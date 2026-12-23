@@ -78,12 +78,41 @@ pub const SECRET_PATHS: &[&str] = &[
     "~/Library/Application Support/Vivaldi/**",
     "~/Library/Application Support/Microsoft Edge/**",
     "~/Library/Application Support/Arc/**",
+    // Windows: browser profiles, and its own stores of passwords and keys.
+    "~/AppData/Local/Google/Chrome/**",
+    "~/AppData/Local/Chromium/**",
+    "~/AppData/Local/BraveSoftware/**",
+    "~/AppData/Local/Vivaldi/**",
+    "~/AppData/Local/Microsoft/Edge/**",
+    "~/AppData/Roaming/Mozilla/**",
+    "~/AppData/Roaming/librewolf/**",
+    "~/AppData/Roaming/zen/**",
+    "~/AppData/Roaming/Opera Software/**",
+    "~/AppData/Local/Microsoft/Credentials/**",
+    "~/AppData/Roaming/Microsoft/Credentials/**",
+    "~/AppData/Roaming/Microsoft/Protect/**",
+    "~/AppData/Local/Microsoft/Vault/**",
+    "~/AppData/Roaming/gnupg/**",
+    "~/AppData/Roaming/GitHub CLI/**",
+    "~/AppData/Roaming/rclone/**",
 ];
 
 /// `path` is, or is inside, one of the [`SECRET_PATHS`] under `home`.
 /// `..` is resolved first, and symlinks too when the path exists, so
 /// `~/notes/../.ssh/id_ed25519` and links into `~/.ssh` are caught.
 pub fn is_secret(path: &std::path::Path, home: &std::path::Path) -> bool {
+    near_secret(path, home, under)
+}
+
+/// `path` is one of the [`SECRET_PATHS`], in one, or a folder with one in it:
+/// searching all of `~` reads `~/.ssh` too.
+pub fn holds_secret(path: &std::path::Path, home: &std::path::Path) -> bool {
+    is_secret(path, home) || near_secret(path, home, |p, secret| under(secret, p) && secret.exists())
+}
+
+/// `near(path, secret)` for any of the secret paths, each as written and as
+/// it really is.
+fn near_secret(path: &std::path::Path, home: &std::path::Path, near: fn(&std::path::Path, &std::path::Path) -> bool) -> bool {
     use std::path::{Component, PathBuf};
     let path = if path.is_absolute() { path.to_path_buf() } else { home.join(path) };
     let mut lexical = PathBuf::new();
@@ -97,12 +126,15 @@ pub fn is_secret(path: &std::path::Path, home: &std::path::Path) -> bool {
         }
     }
     let real = std::fs::canonicalize(&lexical).ok();
+    // The system follows a link before the ".." after it, so that can be
+    // somewhere else again.
+    let followed = std::fs::canonicalize(&path).ok();
     SECRET_PATHS.iter().any(|pattern| {
         let rest = pattern.trim_start_matches("~/").trim_end_matches("/**");
         let secret = home.join(rest);
         let real_secret = std::fs::canonicalize(&secret).ok();
-        let inside = |p: &std::path::Path| under(p, &secret) || real_secret.as_deref().is_some_and(|s| under(p, s));
-        inside(&lexical) || real.as_deref().is_some_and(inside)
+        let close = |p: &std::path::Path| near(p, &secret) || real_secret.as_deref().is_some_and(|s| near(p, s));
+        close(&lexical) || [&real, &followed].into_iter().flatten().any(|p| close(p))
     })
 }
 
@@ -214,8 +246,7 @@ pub fn parse_answer(text: &str, lang: &Language) -> Option<Answer> {
 
 /// A reply, or a listed phrase, as lower-case words without punctuation.
 fn words_of(text: &str) -> Vec<String> {
-    let t: String = text
-        .to_lowercase()
+    let t: String = crate::lang::lower(text)
         .replace(['’', '‘'], "'")
         .chars()
         .map(|c| if crate::lang::is_word_char(c) || c == '\'' { c } else { ' ' })
@@ -314,6 +345,28 @@ mod tests {
         assert!(is_secret(std::path::Path::new("/Users/u/Library/Keychains/login.keychain-db"), mac));
         assert!(is_secret(std::path::Path::new("/Users/u/Library/Application Support/Google/Chrome/Default/Cookies"), mac));
         assert!(!is_secret(std::path::Path::new("/Users/u/Library/Application Support/fsc/config.toml"), mac));
+        let win = |p: &str| is_secret(&home.join("AppData").join(p), home);
+        assert!(win("Local/Google/Chrome/User Data/Default/Login Data") && win("Roaming/Mozilla/Firefox/Profiles/x/logins.json"));
+        assert!(!win("Local/fsc/state/fscd.log"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn secrets_through_links_and_around_them() {
+        let home = std::env::temp_dir().join(format!("fsc-secret-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join(".ssh/keys")).unwrap();
+        std::fs::create_dir_all(home.join("notes")).unwrap();
+        std::fs::write(home.join(".ssh/id"), "key").unwrap();
+        std::os::unix::fs::symlink(home.join(".ssh/keys"), home.join("notes/link")).unwrap();
+        // The system reads ~/.ssh/id here, though it looks like ~/notes/id.
+        let around = home.join("notes/link/../id");
+        assert!(around.exists() && is_secret(&around, &home));
+        assert!(is_secret(&home.join("notes/link"), &home));
+        // A folder with a secret in it isn't one itself, but searching it is.
+        assert!(!is_secret(&home, &home) && holds_secret(&home, &home));
+        assert!(!holds_secret(&home.join("notes"), &home) && holds_secret(&home.join(".ssh/id"), &home));
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     /// macOS and Windows ignore case in paths, so the check must too.
@@ -432,7 +485,8 @@ mod tests {
         check("pl", &[("No dobra.", Some(Once)), ("No.", None), ("No nie.", Some(Deny))]);
         check("cs", &[("No jasně.", Some(Once)), ("Ne.", Some(Deny))]);
         check("nl", &[("Is goed.", Some(Once)), ("Nee.", Some(Deny))]);
-        check("tr", &[("Evet.", Some(Once)), ("Hayır.", Some(Deny)), ("Sorun yok.", Some(Once)), ("Evet, her zaman.", Some(Always))]);
+        check("tr", &[("Evet.", Some(Once)), ("Hayır.", Some(Deny)), ("Sorun yok.", Some(Once)), ("Evet, her zaman.", Some(Always)),
+            ("İstemiyorum.", Some(Deny)), ("İptal.", Some(Deny)), ("İzin veriyorum.", Some(Once))]);
         check("hu", &[("Igen.", Some(Once)), ("Nem.", Some(Deny)), ("Nem vagyok biztos.", None), ("Igen, mindig.", Some(Always))]);
         // Every language: its yes means yes, its no means no.
         for l in &crate::lang::LANGUAGES {

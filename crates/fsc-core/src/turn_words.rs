@@ -19,7 +19,8 @@ pub enum Ending {
 
 /// Sounds made while thinking, in any language: more is coming, even when
 /// whisper puts a question mark after one. ("Eh?" isn't here: it can end a
-/// question.) None may be a word that ends a sentence in another language.
+/// question.) They're taken out of what's said (`without_thinking`), so none
+/// may be a word in another language, but for "um": see `um_is_a_word`.
 const THINKING: &[&str] = &[
     "um", "umm", "uh", "uhm", "hmm", "hm", "äh", "ähm", "öhm", "euh", "heu", "ehm", "eee", "yyy", "ăă", "îm", "ıı", "э", "эм", "ээ",
     "ờ", "ừm", "उम", "अं", "음",
@@ -30,10 +31,23 @@ const THINKING: &[&str] = &[
 /// in English ("Hum.", "Ah." after a question).
 const THINKING_IN: &[(&str, &[&str])] = &[("en", &["er", "erm", "hum", "ah"]), ("uk", &["ем"])];
 
+/// "Um" is an everyday word in German ("um acht Uhr") and Portuguese ("um
+/// minuto"), and may be in a language that isn't one of ours, or isn't known
+/// ("auto"). Drawn out ("umm"), it's still a sound.
+fn um_is_a_word(language: &str) -> bool {
+    matches!(language, "de" | "pt") || lang::find(language).is_none()
+}
+
 /// A sound made while thinking, in `language` (whisper's code), drawn out
-/// or not: "um", "Ummm", "hmmm", "uhh".
+/// or not: "um", "Ummm", "hmmm", "uhh". `word` as written: "ER" is a
+/// hospital's, and a tune is to "hum", where whisper writes the sound "Hum.".
 pub fn is_thinking(word: &str, language: &str) -> bool {
-    let word = word.to_lowercase();
+    let initials = word.chars().count() > 1 && word.chars().all(char::is_uppercase);
+    let word_too = matches!(word, "hum" | "err" | "Err") || (word.eq_ignore_ascii_case("um") && um_is_a_word(language));
+    if initials || word_too {
+        return false;
+    }
+    let word = lang::lower(word);
     let mut short = String::new();
     for c in word.chars() {
         if !short.ends_with(c) {
@@ -60,7 +74,9 @@ pub fn without_thinking(text: &str, language: &str) -> String {
     let mut ended_thinking = false;
     for token in text.split_whitespace() {
         let word = token.trim_matches(|c: char| !lang::is_word_char(c));
-        ended_thinking = !word.is_empty() && is_thinking(word, language);
+        // "Hum a tune": the sound has a mark after it.
+        let verb = word == "Hum" && token.ends_with(word);
+        ended_thinking = !word.is_empty() && !verb && is_thinking(word, language);
         if !ended_thinking {
             let token = if std::mem::take(&mut capital) {
                 let mut c = token.chars();
@@ -82,11 +98,20 @@ pub fn without_thinking(text: &str, language: &str) -> String {
             *prev = format!("{}{mark}", prev.trim_end_matches([',', ';', ':', '…']));
         }
     }
+    // Vietnamese "ừm" is a sound, and on its own a yes.
+    if out.is_empty() && lang::find(language).is_some_and(|l| l.answers.consent.contains(&bare(text).as_str())) {
+        return text.to_string();
+    }
     let mut text = out.join(" ");
     while ended_thinking && text.ends_with([',', ';', ':']) {
         text.pop();
     }
     text
+}
+
+/// `text` in lower case, without the marks around it.
+fn bare(text: &str) -> String {
+    lang::lower(text.trim_matches(|c: char| !lang::is_word_char(c)))
 }
 
 /// Per language, words a sentence doesn't end on: conjunctions, the
@@ -128,8 +153,8 @@ const ZH_DANGLING: &[&str] =
 /// How `text` (a transcript, in `language`, whisper's code) ends.
 pub fn ending(text: &str, language: &str) -> Ending {
     let t = text.trim();
-    let last = t.rsplit(|c: char| !lang::is_word_char(c)).find(|w| !w.is_empty()).unwrap_or("").to_lowercase();
-    if is_thinking(&last, language) || (language == "zh" && t.trim_end_matches(|c: char| !lang::is_word_char(c)).ends_with(['嗯', '呃'])) {
+    let last = t.rsplit(|c: char| !lang::is_word_char(c)).find(|w| !w.is_empty()).unwrap_or("");
+    if is_thinking(last, language) || (language == "zh" && t.trim_end_matches(|c: char| !lang::is_word_char(c)).ends_with(['嗯', '呃'])) {
         return Ending::Unfinished;
     }
     if t.ends_with(['?', '!', '？', '！']) {
@@ -138,7 +163,7 @@ pub fn ending(text: &str, language: &str) -> Ending {
     if t.ends_with(['…', ',', '，', '、', '-', '–', '—', ';', ':']) || t.ends_with("..") {
         return Ending::Unfinished;
     }
-    let t = t.trim_end_matches(|c: char| !lang::is_word_char(c)).to_lowercase();
+    let t = lang::lower(t.trim_end_matches(|c: char| !lang::is_word_char(c)));
     if t.is_empty() {
         return Ending::Unknown;
     }
@@ -176,6 +201,22 @@ mod tests {
         assert_eq!(w("Who is the umpire? Ahmed."), "Who is the umpire? Ahmed.");
         assert_eq!(without_thinking("Wo wohnt er?", "de"), "Wo wohnt er?");
         assert_eq!(without_thinking("Äh, wie spät ist es?", "de"), "Wie spät ist es?");
+        // A sound in one language, a word in another (0.25.1 took these out).
+        for (language, said) in [
+            ("de", "Weck mich um sieben."),
+            ("de", "Dreh dich um."),
+            ("pt", "Coloque um temporizador de dez minutos."),
+            ("auto", "Stell einen Wecker um acht Uhr."),
+            ("en", "Where's the nearest ER?"),
+            ("en", "Hum a tune for me."),
+            ("en", "Can you hum?"),
+            ("en", "To err is human."),
+        ] {
+            assert_eq!(without_thinking(said, language), said);
+        }
+        assert_eq!(without_thinking("Umm, weck mich um acht.", "de"), "Weck mich um acht.");
+        assert_eq!(without_thinking("Ừm.", "vi"), "Ừm.");
+        assert_eq!(without_thinking("Ừm, mấy giờ rồi?", "vi"), "Mấy giờ rồi?");
         assert!(is_thinking("Hmmm", "en") && is_thinking("uhh", "en") && !is_thinking("er", "de"));
     }
 
@@ -209,6 +250,8 @@ mod tests {
         assert_eq!(ending("Ved du hvad klokken er?", "da"), Ending::Finished);
         assert_eq!(ending("I want to, er?", "en"), Ending::Unfinished);
         assert_eq!(ending("Я ем.", "ru"), Ending::Unknown);
+        assert_eq!(ending("Dreh dich um.", "de"), Ending::Unknown);
+        assert_eq!(ending("Take me to the ER.", "en"), Ending::Unknown);
         assert_eq!(ending("Lösch das.", "de"), Ending::Unknown);
         assert_eq!(ending("Kommst du mit", "de"), Ending::Unknown);
         assert_eq!(ending("Dis-le.", "fr"), Ending::Unknown);

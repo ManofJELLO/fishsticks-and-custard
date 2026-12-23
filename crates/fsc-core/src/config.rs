@@ -970,11 +970,7 @@ impl Config {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        // Write a copy and rename it over, so a crash can't leave half a file.
-        let tmp = path.with_extension("toml.new");
-        std::fs::write(&tmp, new).with_context(|| format!("writing {}", tmp.display()))?;
-        std::fs::rename(&tmp, &path).with_context(|| format!("replacing {}", path.display()))?;
-        Ok(())
+        crate::paths::replace_file(&path, &new).with_context(|| format!("replacing {}", path.display()))
     }
 
     /// Whether config.toml sets `key` in `table` (false if there's no file).

@@ -37,7 +37,6 @@ pub fn spoken_names() -> &'static str {
     })
 }
 
-/// os-release(5): /etc first, /usr/lib as the fallback.
 /// This computer's name ("arch-desktop", "Anns-MacBook-Air"), or
 /// "computer" if it can't be told.
 pub fn computer_name() -> String {
@@ -77,8 +76,44 @@ pub fn processor() -> String {
     name.map(|n| n.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|n| !n.is_empty()).unwrap_or_else(|| std::env::consts::ARCH.into())
 }
 
+/// os-release(5): /etc first, /usr/lib as the fallback.
 fn os_release() -> Option<String> {
     ["/etc/os-release", "/usr/lib/os-release"].iter().find_map(|f| std::fs::read_to_string(f).ok())
+}
+
+/// The language the system is shown in ("de-DE"), on macOS and Windows,
+/// where no environment variable has it. Empty elsewhere, or if it can't be
+/// told.
+pub fn language() -> &'static str {
+    static ONCE: OnceLock<String> = OnceLock::new();
+    ONCE.get_or_init(|| {
+        #[cfg(target_os = "macos")]
+        {
+            let out = std::process::Command::new("/usr/bin/defaults").args(["read", "-g", "AppleLanguages"]).output().ok();
+            out.and_then(|o| String::from_utf8(o.stdout).ok()).and_then(|t| first_apple_language(&t)).unwrap_or_default()
+        }
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName};
+            let mut name = [0u16; 85]; // LOCALE_NAME_MAX_LENGTH
+            // SAFETY: the buffer is as long as it's said to be.
+            let n = unsafe { LCIDToLocaleName(GetUserDefaultUILanguage() as u32, name.as_mut_ptr(), name.len() as i32, 0) };
+            // The length counts the NUL at the end; 0 is a failure.
+            String::from_utf16_lossy(&name[..(n.max(1) - 1) as usize])
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
+        {
+            String::new()
+        }
+    })
+}
+
+/// The first language in what `defaults read -g AppleLanguages` prints:
+/// `(`, `    "de-DE",`, `    "en-GB"`, `)`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn first_apple_language(text: &str) -> Option<String> {
+    let first = text.lines().map(|l| l.trim().trim_end_matches(',').trim_matches('"')).find(|l| !l.is_empty() && *l != "(")?;
+    (first != ")").then(|| first.to_string())
 }
 
 fn env(key: &str) -> Option<String> {
@@ -195,6 +230,14 @@ mod tests {
         assert_eq!(desktop_words(Some(":"), None), None);
         assert_eq!(desktop_words(Some("X-Cinnamon"), Some("x11")).as_deref(), Some("Cinnamon desktop on X11"));
         assert_eq!(desktop_words(None, None), None);
+    }
+
+    #[test]
+    fn the_first_apple_language() {
+        assert_eq!(first_apple_language("(\n    \"de-DE\",\n    \"en-GB\"\n)\n").as_deref(), Some("de-DE"));
+        assert_eq!(first_apple_language("(\n    fr\n)\n").as_deref(), Some("fr"));
+        assert_eq!(first_apple_language("(\n)\n"), None);
+        assert_eq!(first_apple_language(""), None);
     }
 
     #[test]

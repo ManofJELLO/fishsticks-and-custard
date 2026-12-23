@@ -361,8 +361,7 @@ fn spaceless(language: &str) -> bool {
 /// Lower case, punctuation out, one space between words (none without
 /// spaces), and the spellings whisper varies on made one.
 fn normalise(text: &str, spaceless: bool) -> String {
-    let t: String = text
-        .to_lowercase()
+    let t: String = lang::lower(text)
         .chars()
         .filter_map(|c| match c {
             '’' | '‘' | '`' | '\'' => Some('\''),
@@ -454,6 +453,7 @@ mod tests {
         assert_eq!(heard("Ещё раз.", "ru"), Some(SpokenCommand::Repeat));
         assert_eq!(heard("Еще раз", "ru"), Some(SpokenCommand::Repeat));
         assert_eq!(heard("Opreşte-te!", "ro"), Some(SpokenCommand::Stop));
+        assert_eq!(heard("İptal.", "tr"), Some(SpokenCommand::Stop));
         assert_eq!(heard("ज़ोर से बोलो।", "hi"), Some(SpokenCommand::Louder));
         assert_eq!(heard("जोर से बोलो", "hi"), Some(SpokenCommand::Louder));
         // Without spaces.

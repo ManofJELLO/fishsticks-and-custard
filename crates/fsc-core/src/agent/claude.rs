@@ -34,8 +34,8 @@ const SETTINGS: &str = include_str!("../../../../voice-home/.claude/settings.loc
 /// 1: Edit/Write/NotebookEdit denied. 2: they're asked about instead.
 /// 3: also in the `settings.json` seeded before 0.5.0, whose denials won.
 /// 4: opening a web page asks; reading `permission::SECRET_PATHS` is denied.
-/// 5: the macOS ones among them too (`ADDED_IN_5`).
-const SETTINGS_VERSION: u32 = 5;
+/// 5: the macOS ones among them too (`ADDED_IN_5`). 6: the Windows ones.
+const SETTINGS_VERSION: u32 = 6;
 /// The secret paths added in settings version 5. Only these are added to
 /// a home at version 4, so one the user took out stays out.
 const ADDED_IN_5: &[&str] = &[
@@ -54,6 +54,8 @@ const ADDED_IN_5: &[&str] = &[
     "~/Library/Application Support/Microsoft Edge/**",
     "~/Library/Application Support/Arc/**",
 ];
+/// In version 6, the Windows ones: everything under this.
+const ADDED_IN_6: &str = "~/AppData/";
 const SETTINGS_VERSION_FILE: &str = ".claude/fsc-settings-version";
 
 pub(crate) struct ClaudeCli {
@@ -205,11 +207,11 @@ fn migrate_settings(text: &str, from: u32) -> Option<String> {
             allow.retain(|r| r != "WebFetch");
         }
     }
-    if from < 5 {
+    if from < 6 {
         // ...and whatever it says, keys and passwords stay out of reach.
         let perms = v.as_object_mut()?.entry("permissions").or_insert_with(|| json!({}));
         let deny = perms.as_object_mut()?.entry("deny").or_insert_with(|| json!([])).as_array_mut()?;
-        let new = crate::permission::SECRET_PATHS.iter().filter(|p| from < 4 || ADDED_IN_5.contains(p));
+        let new = crate::permission::SECRET_PATHS.iter().filter(|p| from < 4 || (from < 5 && ADDED_IN_5.contains(p)) || p.starts_with(ADDED_IN_6));
         for path in new {
             let rule = Value::from(format!("Read({path})"));
             if !deny.contains(&rule) {
@@ -240,13 +242,37 @@ pub(crate) struct ClaudeConn {
     model: String,
     mode: String,
     models: Option<Vec<Choice>>,
+    /// Changes of model or mode the CLI hasn't answered: what to go back to
+    /// if it refuses.
+    setting_requests: Vec<SettingRequest>,
+}
+
+struct SettingRequest {
+    id: String,
+    which: Setting,
+    before: String,
+}
+
+/// The change of setting that `line` refuses, and why. One it accepts is
+/// just taken off the list.
+fn refused_setting(requests: &mut Vec<SettingRequest>, line: &str) -> Option<(SettingRequest, String)> {
+    if requests.is_empty() || !line.contains("control_response") {
+        return None;
+    }
+    let v: Value = serde_json::from_str(line).ok()?;
+    let r = &v["response"];
+    let i = requests.iter().position(|s| v["type"] == "control_response" && r["request_id"] == s.id.as_str())?;
+    let request = requests.remove(i);
+    (r["subtype"] == "error").then(|| (request, r["error"].as_str().unwrap_or("it didn't say why").to_string()))
 }
 
 impl ClaudeConn {
-    async fn control(&mut self, request: Value) -> std::io::Result<()> {
+    /// Send a request of ours. Returns its id.
+    async fn control(&mut self, request: Value) -> std::io::Result<String> {
         self.req_id += 1;
         let id = format!("fsc_{}", self.req_id);
-        self.control_as(&id, request).await
+        self.control_as(&id, request).await?;
+        Ok(id)
     }
 
     async fn control_as(&mut self, id: &str, request: Value) -> std::io::Result<()> {
@@ -282,6 +308,16 @@ impl Conn for ClaudeConn {
         if let Some(e) = self.init_reply(line) {
             return vec![e];
         }
+        if let Some((SettingRequest { which, before, .. }, why)) = refused_setting(&mut self.setting_requests, line) {
+            eprintln!("fsc: claude wouldn't change its {which:?}: {why}");
+            let (what, slot) = match which {
+                Setting::Model => ("model", &mut self.model),
+                Setting::Mode => ("mode", &mut self.mode),
+            };
+            *slot = before;
+            let choices = choices(&self.model, &self.mode, self.models.clone());
+            return vec![Event::Choices(choices), Event::Notice(format!("{what} not changed: {why}"))];
+        }
         let (event, reply) = parse_line(line, &mut self.pending);
         self.outbox.extend(reply);
         event.into_iter().collect()
@@ -303,7 +339,7 @@ impl Conn for ClaudeConn {
     }
 
     async fn interrupt(&mut self) -> std::io::Result<()> {
-        self.control(json!({ "subtype": "interrupt" })).await
+        self.control(json!({ "subtype": "interrupt" })).await.map(drop)
     }
 
     async fn set(&mut self, which: Setting, value: &str) -> Result<Applied, String> {
@@ -314,11 +350,13 @@ impl Conn for ClaudeConn {
             Setting::Model => json!({ "subtype": "set_model", "model": value }),
             Setting::Mode => json!({ "subtype": "set_permission_mode", "mode": value }),
         };
-        self.control(request).await.map_err(|e| e.to_string())?;
-        match which {
-            Setting::Model => self.model = value.into(),
-            Setting::Mode => self.mode = value.into(),
-        }
+        let id = self.control(request).await.map_err(|e| e.to_string())?;
+        let slot = match which {
+            Setting::Model => &mut self.model,
+            Setting::Mode => &mut self.mode,
+        };
+        let before = std::mem::replace(slot, value.into());
+        self.setting_requests.push(SettingRequest { id, which, before });
         Ok(Applied::Live)
     }
 
@@ -371,20 +409,21 @@ fn start(cfg: &ClaudeConfig, screen: Option<&super::ScreenServer>, home: &Path, 
         "stream-json",
         "--verbose",
         "--include-partial-messages",
-        "--model",
-        &cfg.model,
         "--setting-sources",
         &cfg.setting_sources,
         // Ask us (over stdin/stdout) when a tool needs permission.
         "--permission-prompt-tool",
         "stdio",
     ]);
+    if !cfg.model.is_empty() {
+        cmd.arg("--model").arg(&cfg.model);
+    }
     if !cfg.permission_mode.is_empty() {
         cmd.arg("--permission-mode").arg(&cfg.permission_mode);
     }
     // Fall back to the bare persona if the combined prompt can't be written.
     let persona = home.join("persona.md");
-    let prompt_file = home.join(".session-prompt.md");
+    let prompt_file = home.join(super::PROMPT_FILE);
     let prompt_file = match std::fs::write(&prompt_file, prompt) {
         Ok(()) => Some(prompt_file),
         Err(e) => {
@@ -431,18 +470,7 @@ fn start(cfg: &ClaudeConfig, screen: Option<&super::ScreenServer>, home: &Path, 
     };
     let stderr_buf = Arc::new(Mutex::new(VecDeque::new()));
     if let Some(err) = child.stderr.take() {
-        let buf = stderr_buf.clone();
-        tokio::spawn(async move {
-            let mut lines = BufReader::new(err).lines();
-            while let Ok(Some(l)) = lines.next_line().await {
-                eprintln!("claude: {l}");
-                let mut b = buf.lock().unwrap();
-                b.push_back(l);
-                if b.len() > 5 {
-                    b.pop_front();
-                }
-            }
-        });
+        tokio::spawn(super::log_stderr(err, "claude".into(), stderr_buf.clone()));
     }
     Ok(ClaudeConn {
         child,
@@ -456,6 +484,7 @@ fn start(cfg: &ClaudeConfig, screen: Option<&super::ScreenServer>, home: &Path, 
         model: cfg.model.clone(),
         mode: cfg.permission_mode.clone(),
         models: None,
+        setting_requests: Vec::new(),
     })
 }
 
@@ -670,12 +699,12 @@ mod tests {
         assert_eq!(read(&legacy)["permissions"]["allow"], json!(["Read"]));
         assert!(deny(&local).contains(&json!("Bash(rm:*)")));
         assert!(deny(&local).contains(&json!("Read(~/.ssh/**)")));
-        assert_eq!(std::fs::read_to_string(home.join(SETTINGS_VERSION_FILE)).unwrap().trim(), "5");
+        assert_eq!(std::fs::read_to_string(home.join(SETTINGS_VERSION_FILE)).unwrap().trim(), SETTINGS_VERSION.to_string());
         std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]
-    fn version_5_adds_only_the_macos_secrets() {
+    fn later_versions_add_only_their_own_secrets() {
         for p in ADDED_IN_5 {
             assert!(crate::permission::SECRET_PATHS.contains(p), "{p} isn't in SECRET_PATHS");
         }
@@ -683,9 +712,15 @@ mod tests {
         let v4 = r#"{"permissions":{"deny":["Read(~/.ssh/**)"]}}"#;
         let v: Value = serde_json::from_str(&migrate_settings(v4, 4).unwrap()).unwrap();
         let deny = v["permissions"]["deny"].as_array().unwrap();
-        assert_eq!(deny.len(), 1 + ADDED_IN_5.len());
+        let windows = crate::permission::SECRET_PATHS.iter().filter(|p| p.starts_with(ADDED_IN_6)).count();
+        assert_eq!(deny.len(), 1 + ADDED_IN_5.len() + windows);
         assert!(deny.contains(&json!("Read(~/Library/Keychains/**)")));
         assert!(!deny.contains(&json!("Read(~/.aws/**)")));
+        // At version 5, the Windows ones alone.
+        let v: Value = serde_json::from_str(&migrate_settings(v4, 5).unwrap()).unwrap();
+        let deny = v["permissions"]["deny"].as_array().unwrap();
+        assert_eq!(deny.len(), 1 + windows);
+        assert!(deny.contains(&json!("Read(~/AppData/Roaming/Mozilla/**)")));
     }
 
     #[test]
@@ -779,6 +814,23 @@ mod tests {
         let (e, _) = parse(json!({"type": "result", "subtype": "success", "is_error": false, "result": "done"}));
         assert!(matches!(e, Some(Event::TurnEnd { ok: true, error: None })));
         assert!(parse_line("not json", &mut Vec::new()).0.is_none());
+    }
+
+    #[test]
+    fn a_refused_model_is_noticed() {
+        let request = |id: &str| SettingRequest { id: id.into(), which: Setting::Model, before: "sonnet".into() };
+        let mut waiting = vec![request("fsc_1"), request("fsc_2")];
+        let answer = |id: &str, r: Value| {
+            let mut response = json!({ "request_id": id });
+            response.as_object_mut().unwrap().extend(r.as_object().unwrap().clone());
+            json!({ "type": "control_response", "response": response }).to_string()
+        };
+        assert!(refused_setting(&mut waiting, &answer("fsc_9", json!({ "subtype": "error", "error": "no" }))).is_none());
+        assert!(refused_setting(&mut waiting, &answer("fsc_1", json!({ "subtype": "success" }))).is_none());
+        assert_eq!(waiting.len(), 1);
+        let (r, why) = refused_setting(&mut waiting, &answer("fsc_2", json!({ "subtype": "error", "error": "no such model" }))).unwrap();
+        assert_eq!((r.before.as_str(), why.as_str()), ("sonnet", "no such model"));
+        assert!(waiting.is_empty());
     }
 
     #[test]

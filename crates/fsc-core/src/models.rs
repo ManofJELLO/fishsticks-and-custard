@@ -430,9 +430,8 @@ fn encode_url(url: &str) -> String {
     out
 }
 
-/// What's not downloaded, or doesn't check out (`verified`, which may hash
-/// a file the first time: not for the UI thread).
-/// The models it can't do without that aren't there (or don't check out).
+/// The models it can't do without that aren't there, or don't check out
+/// (`verified`, which may hash a file the first time: not for the UI thread).
 pub fn missing(v: &VoiceConfig) -> Vec<ModelFile> {
     to_fetch(v).into_iter().filter(|m| !m.optional).collect()
 }

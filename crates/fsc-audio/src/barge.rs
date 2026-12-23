@@ -175,7 +175,7 @@ pub(crate) fn spaceless(language: &str) -> bool {
 pub(crate) fn strip<'a>(text: &str, words: impl Iterator<Item = &'a &'a str>) -> String {
     let mut words: Vec<String> = words.map(|w| w.to_lowercase()).filter(|w| !w.is_empty()).collect();
     words.sort_by_key(|w| std::cmp::Reverse(w.chars().count()));
-    words.iter().fold(text.to_lowercase(), |t, w| t.replace(w.as_str(), " "))
+    words.iter().fold(fsc_core::lang::lower(text), |t, w| t.replace(w.as_str(), " "))
 }
 
 /// How many words `text` has; without spaces, how many letters.
@@ -185,7 +185,7 @@ pub(crate) fn word_count(text: &str, language: &str) -> usize {
 
 /// The words in `text`, lower case, punctuation left out.
 pub(crate) fn words_of(text: &str) -> Vec<String> {
-    text.to_lowercase()
+    fsc_core::lang::lower(text)
         .split(|c: char| !(c.is_alphanumeric() || c == '\''))
         .filter(|w| !w.is_empty())
         .map(str::to_string)
@@ -197,7 +197,7 @@ pub(crate) fn says_stop(text: &str, language: &str) -> bool {
     if spaceless(language) {
         // A no-word can be part of any other ("不错", "对不对"): only the
         // longer stop phrases count anywhere, and they alone otherwise.
-        let text = text.to_lowercase();
+        let text = fsc_core::lang::lower(text);
         return STOP_WORDS.iter().any(|w| w.chars().count() > 1 && !w.is_ascii() && text.contains(w)) || only_stop(&text, language);
     }
     let deny = fsc_core::lang::find(language).map_or(&[][..], |l| l.answers.deny);
@@ -221,7 +221,7 @@ pub(crate) fn only_stop(text: &str, language: &str) -> bool {
         let fill: Vec<String> = fillers().map(|w| w.to_lowercase()).collect();
         !found || words_of(&stopped).iter().any(|w| !fill.contains(w))
     };
-    !left && stopped.trim() != text.trim().to_lowercase()
+    !left && stopped.trim() != fsc_core::lang::lower(text.trim())
 }
 
 /// Most of `heard` is words from `spoken`: our own voice coming back.
