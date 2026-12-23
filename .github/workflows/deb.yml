@@ -41,8 +41,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { image: "debian:trixie", suite: debian13 }
-          - { image: "ubuntu:26.04", suite: ubuntu26.04 }
+          - { image: "debian:trixie", suite: debian13, cache: debian13-any-cpu-linux }
+          - { image: "ubuntu:26.04", suite: ubuntu26.04, cache: ubuntu26.04-any-cpu-build }
     runs-on: ubuntu-latest
     container: ${{ matrix.image }}
     env:
@@ -84,9 +84,14 @@ jobs:
           echo "ref=$REF cargo=$cargo_ver"
           [ "$REF" = "v$cargo_ver" ] || { echo "::error::the tag and the Cargo version must match"; exit 1; }
 
+      # Debian's is what ci.yml's linux job built on main. A tag's own cache
+      # couldn't be used by the next tag, and all of them together would push
+      # the useful ones out (10 GB in all), so only a run on main saves one:
+      # Ubuntu's, by running this by hand there now and then.
       - uses: Swatinem/rust-cache@v2.9.3
         with:
-          key: ${{ matrix.suite }}-any-cpu
+          shared-key: ${{ matrix.cache }}
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.suite != 'debian13' }}
 
       - name: Build
         shell: bash

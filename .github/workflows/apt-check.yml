@@ -47,3 +47,11 @@ jobs:
           apt-get install -y fishsticks-and-custard
           apt-cache policy fishsticks-and-custard
           fsc --version
+
+      # After a release: it's that one, not the one before it still being served.
+      - name: It's the version just released
+        if: startsWith(github.event.workflow_run.head_branch, 'v')
+        env:
+          TAG: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          [ "$(fsc --version)" = "fsc ${TAG#v}" ] || { echo "::error::apt installed $(fsc --version), not $TAG"; exit 1; }

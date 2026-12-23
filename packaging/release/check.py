@@ -259,6 +259,7 @@ def check_model_pins():
         heads = {
             "PIPER_REV": json.loads(get("https://huggingface.co/api/models/rhasspy/piper-voices"))["sha"],
             "WHISPER_REV": json.loads(get("https://huggingface.co/api/models/ggerganov/whisper.cpp"))["sha"],
+            "SPEAKER_REV": json.loads(get("https://huggingface.co/api/models/csukuangfj/speaker-embedding-models"))["sha"],
             "SILERO_REV": json.loads(get("https://api.github.com/repos/snakers4/silero-vad/commits"
                                          "?path=src/silero_vad/data/silero_vad.onnx&per_page=1"))[0]["sha"],
         }

@@ -62,7 +62,7 @@ Maintainer: ManofJELLO <4743336+ManofJELLO@users.noreply.github.com>
 Installed-Size: $(du -sk --exclude=DEBIAN "$stage" | cut -f1)
 Depends: $shlibs,
  $runtime
-Recommends: mesa-vulkan-drivers, libnotify-bin, wl-clipboard, wtype
+Recommends: mesa-vulkan-drivers, libnotify-bin, wl-clipboard, wtype, xdg-utils
 Suggests: grim, slurp, fonts-noto-cjk, fonts-noto-core
 Section: utils
 Priority: optional

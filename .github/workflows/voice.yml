@@ -16,9 +16,12 @@ on:
     paths:
       - "crates/fsc-audio/**"
       - "crates/fsc-core/src/commands.rs"
+      - "crates/fsc-core/src/lang.rs"
+      - "crates/fsc-core/src/models.rs"
       - "crates/fsc-core/src/turn_words.rs"
       - "crates/fsc-core/src/model_hashes.rs"
       - "Cargo.lock"
+      - "packaging/cpu-code/**"
       - ".github/workflows/voice.yml"
   schedule:
     - cron: "17 5 * * 1"

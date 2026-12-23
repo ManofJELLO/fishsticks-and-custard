@@ -97,25 +97,40 @@ def main():
     ]
     told, end = {}, time.monotonic() + GIVE_UP
     while time.monotonic() < end:
-        for item in list(todo):
-            name, repo, file, edit = item
-            if sha := checksum(tag, name):
-                publish(repo, file, edit, version, sha)
-                todo.remove(item)
-        runs = json.loads(out("gh", "run", "list", "-R", REPO, "--branch", tag, "--limit", "20",
-                              "--json", "workflowName,status,conclusion,databaseId"))
-        # Newest first: a rerun replaces the one before it.
-        for r in reversed(runs):
-            if r["status"] == "completed" and told.get(r["workflowName"]) != (r["databaseId"], r["conclusion"]):
-                told[r["workflowName"]] = (r["databaseId"], r["conclusion"])
-                say(f"{r['workflowName']}: {r['conclusion']} ({r['databaseId']})")
-        if WORKFLOWS <= told.keys():
-            bad = [w for w in WORKFLOWS if told[w][1] != "success"]
-            if bad or not todo:
-                return say(f"{tag}: " + (f"FAILED: {', '.join(bad)}" if bad else "everything is out")) or bool(bad)
+        try:
+            done = look(tag, version, todo, told)
+        except (subprocess.CalledProcessError, json.JSONDecodeError) as e:
+            # The network, or GitHub for a moment: it all can be done again.
+            why = (getattr(e, "stderr", None) or str(e)).strip().splitlines()
+            say(f"trying again: {why[-1] if why else e}")
+            done = None
+        if done is not None:
+            return done
         time.sleep(EVERY)
     say(f"{tag}: gave up waiting")
     return 1
+
+
+def look(tag, version, todo, told):
+    """Do what can be done now. The exit status once it's all over, else None."""
+    for item in list(todo):
+        name, repo, file, edit = item
+        if sha := checksum(tag, name):
+            publish(repo, file, edit, version, sha)
+            todo.remove(item)
+    runs = json.loads(out("gh", "run", "list", "-R", REPO, "--branch", tag, "--limit", "20",
+                          "--json", "workflowName,status,conclusion,databaseId"))
+    # Newest first: a rerun replaces the one before it.
+    for r in reversed(runs):
+        if r["status"] == "completed" and told.get(r["workflowName"]) != (r["databaseId"], r["conclusion"]):
+            told[r["workflowName"]] = (r["databaseId"], r["conclusion"])
+            say(f"{r['workflowName']}: {r['conclusion']} ({r['databaseId']})")
+    if WORKFLOWS <= told.keys():
+        bad = [w for w in WORKFLOWS if told[w][1] != "success"]
+        if bad or not todo:
+            say(f"{tag}: " + (f"FAILED: {', '.join(bad)}" if bad else "everything is out"))
+            return int(bool(bad))
+    return None
 
 
 if __name__ == "__main__":

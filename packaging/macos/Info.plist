@@ -32,5 +32,9 @@
          refuses the microphone without asking. -->
     <key>NSMicrophoneUsageDescription</key>
     <string>Fishsticks &amp; Custard listens for its wake phrase and for what you ask it. Speech is turned into text on this Mac.</string>
+    <!-- For [context] window: which app is in front, asked of System Events.
+         Without this key macOS says no without asking. -->
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Fishsticks &amp; Custard asks which app you're in, to send its name with your question.</string>
 </dict>
 </plist>
