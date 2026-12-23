@@ -22,7 +22,7 @@ struct FscTray {
 
 impl FscTray {
     fn send(&self, cmd: Command) {
-        let _ = self.tx.try_send(AppEvent::Command(cmd, None));
+        let _ = self.tx.try_send(AppEvent::Command(cmd, None, crate::Asked::now("tray")));
     }
 }
 

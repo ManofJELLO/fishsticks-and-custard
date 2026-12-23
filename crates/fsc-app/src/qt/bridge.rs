@@ -182,6 +182,9 @@ pub mod qobject {
         #[qproperty(i32, viz_height, cxx_name = "vizHeight")]
         #[qproperty(i32, status_height, cxx_name = "statusHeight")]
         #[qproperty(i32, status_width, cxx_name = "statusWidth")]
+        /// The popup was shown, and its next frame on screen is to be
+        /// reported (`onScreen`) for the log's timings.
+        #[qproperty(bool, awaiting_frame, cxx_name = "awaitingFrame")]
         #[qproperty(QString, shot)]
         /// The screen's device pixel ratio, for drawing sharp on HiDPI.
         #[qproperty(f64, scale)]
@@ -236,6 +239,11 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "showPopup"]
         fn show_popup(self: Pin<&mut Backend>, focus: bool);
+
+        /// A frame is on screen while `awaitingFrame`.
+        #[qinvokable]
+        #[cxx_name = "onScreen"]
+        fn on_screen(self: Pin<&mut Backend>);
 
         #[qsignal]
         #[cxx_name = "hidePopup"]
@@ -456,6 +464,7 @@ pub struct BackendRust {
     status_height: i32,
     /// Room kept for the widest status word in the language shown.
     status_width: i32,
+    awaiting_frame: bool,
     /// `FSC_SHOT`: render the popup to this PNG and quit (a development aid
     /// for checking the look without a compositor or taking focus).
     shot: QString,
@@ -650,9 +659,11 @@ impl qobject::Backend {
                     // `frame` only shows those that changed.
                     self.as_mut().repaint(&QString::from("viz"));
                     self.as_mut().repaint(&QString::from("status"));
+                    self.as_mut().set_awaiting_frame(true);
                     self.as_mut().show_popup(focus);
                 }
                 Effect::Hide => {
+                    self.as_mut().set_awaiting_frame(false);
                     self.as_mut().set_shown(false);
                     self.as_mut().hide_popup();
                 }
@@ -750,6 +761,14 @@ impl qobject::Backend {
 
     pub fn copy_history(self: Pin<&mut Self>) {
         self.with_ctl(Controller::copy_history);
+    }
+
+    pub fn on_screen(mut self: Pin<&mut Self>) {
+        self.as_mut().set_awaiting_frame(false);
+        // Only the log changes: no need to show anything afterwards.
+        if let Some(c) = self.as_mut().rust_mut().ctl.as_mut() {
+            c.on_screen();
+        }
     }
 
     pub fn tr(&self, key: &QString, _lang: &QString) -> QString {

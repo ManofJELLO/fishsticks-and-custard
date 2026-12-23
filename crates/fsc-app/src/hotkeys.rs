@@ -78,7 +78,7 @@ pub fn start(keys: &KeysConfig, tx: async_channel::Sender<AppEvent>) -> Option<H
             HotKeyState::Pressed if Some(e.id) == read_id => Command::Read,
             _ => return,
         };
-        let _ = tx.try_send(AppEvent::Command(cmd, None));
+        let _ = tx.try_send(AppEvent::Command(cmd, None, crate::Asked::now("key")));
     }));
     Some(Hotkeys { _manager: manager })
 }

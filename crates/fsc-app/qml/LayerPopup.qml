@@ -25,6 +25,9 @@ Window {
     // `fsc show` mustn't take the keyboard; `fsc toggle`/`type` ask for it.
     LayerShell.Window.activateOnShow: false
 
+    // For the log's timings: the first frame on screen after it was asked up.
+    onFrameSwapped: if (Backend.awaitingFrame && win.visible) Backend.onScreen()
+
     Component.onCompleted: {
         Backend.layerMargins(LayerShell.Window)
         // On the monitor named in the config, else wherever the compositor

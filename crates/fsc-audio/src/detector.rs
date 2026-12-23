@@ -21,6 +21,10 @@ pub(crate) struct WakeDetector {
     pub(crate) pending: Vec<f32>,
     /// The current speech segment, if one is in progress.
     pub(crate) seg: Option<Vec<f32>>,
+    /// How much of `seg`'s start came before the speech did (the audio kept
+    /// from before it began), for the log's timings. `None`: the segment
+    /// carries on from other talk, so when this speech began isn't known.
+    pub(crate) lead_in: Option<usize>,
     pub(crate) onset: Onset,
     pub(crate) pause: Pause,
     /// Once the phrase is heard, whose speech keeps the segment going.
@@ -171,8 +175,10 @@ impl WakeDetector {
                     let excess = self.preroll.len().saturating_sub(PREROLL);
                     self.preroll.drain(..excess);
                     if self.onset.step(p) {
-                        let seg = self.preroll.drain(..).collect();
+                        let seg: Vec<f32> = self.preroll.drain(..).collect();
+                        let lead_in = seg.len().saturating_sub(ONSET_CHUNKS as usize * CHUNK);
                         self.start(seg, EARLY_CHECK, wake::Lead::Fillers);
+                        self.lead_in = Some(lead_in);
                     }
                 }
                 Some(seg) => {
@@ -241,6 +247,12 @@ impl WakeDetector {
         }
     }
 
+    /// How long the speech in the segment in progress has gone on, in
+    /// seconds of audio (for the log's timings): if it began after quiet.
+    pub(crate) fn speech_so_far(&self) -> Option<f32> {
+        Some(self.seg.as_ref()?.len().saturating_sub(self.lead_in?) as f32 / MIC_RATE as f32)
+    }
+
     /// What's happened since last asked (see `spotted`).
     pub(crate) fn take_news(&mut self) -> WakeNews {
         WakeNews {
@@ -258,6 +270,7 @@ impl WakeDetector {
 
     pub(crate) fn start(&mut self, seg: Vec<f32>, check_at: usize, lead: wake::Lead) {
         self.seg = Some(seg);
+        self.lead_in = None;
         self.pause = Pause::default();
         self.ender = turn::Ender::new(self.turn.clone());
         self.live = None;

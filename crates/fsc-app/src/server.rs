@@ -38,13 +38,14 @@ async fn handle(stream: Conn, tx: async_channel::Sender<AppEvent>) -> Result<()>
     let (r, mut w) = tokio::io::split(stream);
     let mut lines = BufReader::new(r).lines();
     while let Some(line) = lines.next_line().await? {
+        let asked = crate::Asked::now("fsc command");
         let reply = match serde_json::from_str::<Command>(&line) {
             Ok(Command::Quit) => {
                 // Answer before handing over: once the UI quits, the runtime
                 // (and this task) may be gone before a reply could be written.
                 w.write_all(b"{\"ok\":true}\n").await?;
                 w.flush().await?;
-                tx.send(AppEvent::Command(Command::Quit, None)).await?;
+                tx.send(AppEvent::Command(Command::Quit, None, asked)).await?;
                 return Ok(());
             }
             Ok(Command::Look) => match look(tx.clone()).await {
@@ -69,7 +70,7 @@ async fn handle(stream: Conn, tx: async_channel::Sender<AppEvent>) -> Result<()>
             },
             Ok(cmd) => {
                 let (otx, orx) = oneshot::channel();
-                tx.send(AppEvent::Command(cmd, Some(otx))).await?;
+                tx.send(AppEvent::Command(cmd, Some(otx), asked)).await?;
                 match tokio::time::timeout(Duration::from_secs(3), orx).await {
                     Ok(Ok(r)) => r,
                     _ => Reply::err("no reply from UI"),

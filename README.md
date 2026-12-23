@@ -557,6 +557,7 @@ full list.
 | `fsc history [n] [--open]` | Lists saved conversations, or prints one; `--open` shows them in the popup. |
 | `fsc settings` | Opens your settings. |
 | `fsc log [--path]` | Shows the log in your file manager and prints where it is; `--path` only prints. Works when the assistant isn't running. |
+| `fsc report` | Quit the assistant first. Tests how fast this PC hears and speaks, then saves a report with that and with how quick it was in use: the popup coming up, the wake phrase, answers. Nothing you said is in it. |
 | `fsc setup-keys [--remove]` | Linux: puts the keys from `[keys]` in your desktop's shortcuts, or takes them out. |
 | `fsc autostart on\|off` | Linux: starts the assistant when you log in, or stops doing that. |
 | `fsc quit` | Closes the assistant. |
@@ -928,6 +929,11 @@ list to be asked again, or add one to `deny` to refuse it every time.
   on Windows, where File Explorer hides `AppData`, that's `.\fsc.exe log`, or press
   Win+R and enter `%LOCALAPPDATA%\fsc\state`. The log from the run before is kept as
   `fscd.log.old`, which is the one to look at after a crash or freeze.
+- **If it feels slow:** the log times each wait. `popup on screen after` counts from the
+  key, tray click, command or wake phrase to the popup being drawn; `wake phrase spotted`
+  says how far into what you said it knew the phrase; `mic live after`, `transcribed …
+  in` and `answered after` cover listening, hearing and the answer. `fsc report` adds
+  them up: how often, the middle time and the longest.
 - **Reporting a problem:** [open an issue](https://github.com/ManofJELLO/fishsticks-and-custard/issues/new/choose)
   and attach the log. It doesn't hold the conversation, but it does note what it heard
   around the wake phrase, so look it over before you post it.

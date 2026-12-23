@@ -1252,6 +1252,11 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         }
         if news.spotted && !self.own_voice() {
             self.spotted = true;
+            // For the log's timings (`fsc report` gathers them): with the
+            // popup's "on screen after", how long the phrase took to show.
+            if let Some(into) = det.speech_so_far() {
+                eprintln!("fsc: wake phrase spotted {into:.1}s into the speech");
+            }
             if ours && let Some(s) = &self.speaking {
                 s.player.pause(true);
                 self.paused = Some(Instant::now());

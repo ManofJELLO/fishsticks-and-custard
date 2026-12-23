@@ -51,6 +51,7 @@ Window {
         }
     }
     onFrameSwapped: {
+        if (Backend.awaitingFrame && win.visible) Backend.onScreen()
         if (win.restyleDue && win.visible) {
             win.restyleDue = false
             Backend.floatWindow(win, false)

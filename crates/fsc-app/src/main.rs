@@ -61,8 +61,22 @@ pub enum Capture {
     Restore(bool),
 }
 
+/// When a command came in, and from where: the log times the popup from it.
+#[derive(Clone, Copy, Debug)]
+pub struct Asked {
+    pub at: std::time::Instant,
+    /// "key", "tray", "fsc command" (a key bound to it, or a script), …
+    pub by: &'static str,
+}
+
+impl Asked {
+    pub fn now(by: &'static str) -> Self {
+        Self { at: std::time::Instant::now(), by }
+    }
+}
+
 pub enum AppEvent {
-    Command(Command, Option<oneshot::Sender<Reply>>),
+    Command(Command, Option<oneshot::Sender<Reply>>, Asked),
     Agent(AgentEvent),
     Audio(fsc_audio::AudioEvent),
     Theme(ThemeMode),
@@ -293,7 +307,7 @@ fn run() -> Result<()> {
             if !platform::quit_signal().await {
                 return;
             }
-            let _ = tx.send(AppEvent::Command(Command::Quit, None)).await;
+            let _ = tx.send(AppEvent::Command(Command::Quit, None, Asked::now("signal"))).await;
             platform::quit_signal().await;
             eprintln!("fsc: second signal, exiting now");
             server::cleanup();

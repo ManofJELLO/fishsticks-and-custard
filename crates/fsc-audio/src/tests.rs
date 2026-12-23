@@ -481,9 +481,19 @@ fn wake_detector_end_to_end() {
         let t = Instant::now();
         // In real time, as a mic delivers it, so transcriptions keep pace.
         let news = |det: &mut WakeDetector| {
+            let into = det.speech_so_far();
             let n = det.take_news();
             if n != WakeNews::default() {
                 eprintln!("  {:.2}s {n:?}", t.elapsed().as_secs_f32());
+            }
+            // The log's "spotted … into the speech": the phrase and a little
+            // after it, not the quiet before. Over other talk, nothing: when
+            // the phrase began isn't known.
+            if n.spotted
+                && let Some(into) = into
+            {
+                eprintln!("  spotted {into:.2}s into the speech");
+                assert!((0.6..3.5).contains(&into), "spotted {into:.2}s into the speech");
             }
         };
         for c in audio.chunks(MIC_RATE as usize / 50) {

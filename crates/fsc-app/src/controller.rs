@@ -23,7 +23,7 @@ use fsc_core::ui_text::{fill, tr, upper};
 mod updates;
 pub use updates::UpdateEvent;
 
-use crate::AppEvent;
+use crate::{AppEvent, Asked};
 use crate::draw::{Canvas, Frame, dotfont, panel, viz::Viz};
 use crate::history::{Card, History, Kind};
 use crate::icon::IconState;
@@ -427,6 +427,10 @@ pub struct Controller {
     scroll_force: bool,
     /// The status line's text, to say again when a flash is over.
     meta: String,
+    /// The command being carried out: when and where it was asked.
+    asked: Option<Asked>,
+    /// The popup was asked to come up, and isn't on screen yet.
+    showing: Option<Asked>,
 }
 
 impl Controller {
@@ -543,6 +547,8 @@ impl Controller {
             flush_pending: false,
             scroll_force: false,
             meta: String::new(),
+            asked: None,
+            showing: None,
         };
         c.restore_meta();
         c.use_palette_source();
@@ -594,8 +600,8 @@ impl Controller {
 
     pub fn handle(&mut self, ev: AppEvent) {
         match ev {
-            AppEvent::Command(cmd, reply) => {
-                let r = self.command(cmd);
+            AppEvent::Command(cmd, reply, asked) => {
+                let r = self.command_from(cmd, asked);
                 if let Some(tx) = reply {
                     let _ = tx.send(r);
                 }
@@ -665,6 +671,14 @@ impl Controller {
                 }
             }
         }
+    }
+
+    /// `command`, for the log's timings knowing when and where it was asked.
+    pub fn command_from(&mut self, cmd: Command, asked: Asked) -> Reply {
+        self.asked = Some(asked);
+        let r = self.command(cmd);
+        self.asked = None;
+        r
     }
 
     pub fn command(&mut self, cmd: Command) -> Reply {
@@ -2557,7 +2571,9 @@ impl Controller {
         self.st.spot = Spot::Hearing;
         self.st.spot_opened = !self.open;
         self.st.viz.set_spectrum(None);
+        self.asked = Some(Asked::now("wake phrase"));
         self.show(false);
+        self.asked = None;
         self.refresh();
     }
 
@@ -2587,7 +2603,9 @@ impl Controller {
             return; // closed while it was being said
         }
         self.st.spot_opened = false;
+        self.asked = Some(Asked::now("wake phrase"));
         self.show(false);
+        self.asked = None;
         let start_conversation = self.cfg.voice.conversation && !self.st.conversation;
         self.st.empty_follow_ups = 0;
         if start_conversation {
@@ -2973,6 +2991,10 @@ impl Controller {
     }
 
     fn show(&mut self, focus: bool) {
+        if !self.open && !self.headless() {
+            // Timed until it's on screen (`on_screen`), from when it was asked.
+            self.showing = Some(self.asked.unwrap_or(Asked::now("")));
+        }
         if !self.open && self.cfg.context.window {
             // Before the popup takes focus: what the user was looking at.
             self.st.outside = crate::screen::outside();
@@ -2983,6 +3005,15 @@ impl Controller {
             return;
         }
         self.effects.push(Effect::Show { focus });
+    }
+
+    /// The popup's first frame since it was asked to come up is on screen:
+    /// how long that took goes in the log (`fsc report` gathers it).
+    pub fn on_screen(&mut self) {
+        if let Some(a) = self.showing.take() {
+            let by = if a.by.is_empty() { String::new() } else { format!(" ({})", a.by) };
+            eprintln!("fsc: popup on screen after {:.3}s{by}", a.at.elapsed().as_secs_f32());
+        }
     }
 
     pub fn hide(&mut self) {
@@ -2999,6 +3030,7 @@ impl Controller {
         }
         self.st.spot_opened = false;
         self.open = false;
+        self.showing = None;
         self.st.outside = (None, None);
         if self.st.attached.take().is_some() {
             self.effects.push(Effect::Attached(false));
