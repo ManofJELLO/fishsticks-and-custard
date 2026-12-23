@@ -55,7 +55,7 @@ impl Controller {
     /// At start (Windows): clear what an earlier update left, and look for
     /// a newer version soon unless `[updates] check` is off.
     pub(super) fn start_updates(&mut self) {
-        if !cfg!(windows) {
+        if !cfg!(windows) || cfg!(test) {
             return;
         }
         if let Ok(Install::Folder(dir)) = update::install() {

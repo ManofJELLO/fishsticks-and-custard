@@ -9,7 +9,7 @@ pub fn notify(text: &str) {
     if text.trim().chars().count() > 280 {
         body.push('…');
     }
-    if body.is_empty() {
+    if body.is_empty() || cfg!(test) {
         return;
     }
     #[cfg(target_os = "linux")]

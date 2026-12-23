@@ -406,7 +406,8 @@ wants to do and the exact command, address or file. You can answer in four ways:
   when the agent offers it.
 - **DENY** refuses. Closing the popup also counts as no.
 - **By voice:** if you asked out loud, it also asks out loud (*"May I open a web page?
-  Yes or no?"*). Answer *yes* or *no*. **ALWAYS** takes a click: anything within earshot,
+  Yes or no?"*). Answer *yes* or *no*. If you typed, press the talk key and say it.
+  **ALWAYS** takes a click: anything within earshot,
   such as a video or a call on speaker, could say "always", so a spoken one only allows
   it this once.
 

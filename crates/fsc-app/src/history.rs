@@ -66,6 +66,9 @@ pub enum Op {
 pub const GAP_IN: u32 = 6;
 pub const GAP_BETWEEN: u32 = 16;
 
+/// Before a question that had a screenshot with it.
+pub const SHOT_MARK: &str = "󰹑 ";
+
 #[derive(Default)]
 pub struct History {
     blocks: Vec<Block>,
@@ -250,8 +253,12 @@ impl History {
         for b in self.blocks.iter().filter(|b| b.visible) {
             let text = b.text.trim();
             match b.kind {
-                // The mic/keyboard mark is an icon-font glyph; plain text gets "›".
-                Kind::Prompt => parts.push(format!("› {}", text.split_once(' ').map_or(text, |(_, q)| q))),
+                // The marks (mic or keyboard, a screenshot) are an icon
+                // font's glyphs; plain text gets "›".
+                Kind::Prompt => {
+                    let q = text.split_once(' ').map_or(text, |(_, q)| q);
+                    parts.push(format!("› {}", q.strip_prefix(SHOT_MARK).unwrap_or(q)));
+                }
                 Kind::Reply if !text.is_empty() => parts.push(text.to_string()),
                 _ => {}
             }
@@ -349,7 +356,7 @@ mod tests {
     fn copy_text_has_questions_and_replies() {
         let mut h = History::default();
         let g = h.new_group();
-        h.push(g, Kind::Prompt, "󰍬 what time is it");
+        h.push(g, Kind::Prompt, &format!("󰍬 {SHOT_MARK}what time is it"));
         h.push(g, Kind::Tool, "CLOCK");
         h.push(g, Kind::Reply, "Noon.");
         let hidden = h.push(g, Kind::Reply, "draft");

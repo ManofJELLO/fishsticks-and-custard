@@ -244,6 +244,21 @@ impl AgentHandle {
         Self { tx }
     }
 
+    /// For the app's tests: no agent, and what it was asked, in words,
+    /// since last asked.
+    #[doc(hidden)]
+    pub fn stand_in() -> (Self, impl FnMut() -> Vec<String>) {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let name = |r| match r {
+            Req::Ask(p) => format!("ask {}", p.text),
+            Req::Interrupt => "interrupt".into(),
+            Req::Answer { id, answer } => format!("{id} {answer:?}"),
+            Req::Rotate { .. } => "rotate".into(),
+            _ => "other".into(),
+        };
+        (Self { tx }, move || std::iter::from_fn(|| rx.try_recv().ok()).map(name).collect())
+    }
+
     /// Carry on with the agent `cfg` names: the current session ends
     /// (saving memory first if `save`, as `rotate`), and prompts asked
     /// meanwhile go to the new one.

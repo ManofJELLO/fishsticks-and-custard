@@ -114,6 +114,9 @@ pub enum AudioEvent {
     Dictated(String),
     /// Final text. Empty if nothing intelligible was heard.
     Transcript(String),
+    /// A `cancel` has been carried out. What was heard before this was for
+    /// what it called off (transcribing holds up the commands that follow).
+    Cancelled,
     /// A conversation follow-up waited `hang_up_after_secs` and nobody
     /// spoke. The mic is held until the UI ends the conversation.
     NobodySpoke,
@@ -193,6 +196,25 @@ pub struct AudioHandle {
 }
 
 impl AudioHandle {
+    /// For the app's tests: no engine, and what it was told, by name, since
+    /// last asked.
+    #[doc(hidden)]
+    pub fn stand_in() -> (Self, impl Fn() -> Vec<&'static str>) {
+        let (tx, rx) = mpsc::channel();
+        let name = |c| match c {
+            Cmd::Listen { dictate: true, .. } => "dictate",
+            Cmd::Listen { follow_up: true, .. } => "follow up",
+            Cmd::Listen { .. } => "listen",
+            Cmd::Finish => "finish",
+            Cmd::Cancel => "cancel",
+            Cmd::Speak(_) => "speak",
+            Cmd::StopSpeaking => "stop speaking",
+            Cmd::ReleaseMic => "release mic",
+            _ => "other",
+        };
+        (Self { tx }, move || rx.try_iter().map(name).collect())
+    }
+
     pub fn listen(&self) {
         let _ = self.tx.send(Cmd::Listen { follow_up: false, dictate: false });
     }
@@ -731,6 +753,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 {
                     self.park_mic(h.mic);
                 }
+                (self.emit)(AudioEvent::Cancelled);
             }
             Cmd::WakeEnabled(on) => {
                 self.wake_enabled = on;

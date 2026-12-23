@@ -1,0 +1,258 @@
+//! What the controller tells the agent and the audio engine, with neither
+//! there.
+
+use super::*;
+use fsc_core::lang::AskKind;
+
+type Told<T> = Box<dyn FnMut() -> Vec<T>>;
+
+struct Rig {
+    c: Controller,
+    agent: Told<String>,
+    audio: Told<&'static str>,
+    _events: async_channel::Receiver<AppEvent>,
+    _rt: tokio::runtime::Runtime,
+}
+
+impl Rig {
+    /// The popup is up, and a voice and whisper are loaded.
+    fn new(change: impl FnOnce(&mut Config)) -> Self {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let _in = rt.enter();
+        let mut cfg = Config::default();
+        cfg.voice.language = "en".into();
+        change(&mut cfg);
+        let (agent, asked) = AgentHandle::stand_in();
+        let (audio, told) = AudioHandle::stand_in();
+        let (tray, _) = mpsc::unbounded_channel();
+        let (tx, events) = async_channel::unbounded();
+        let mut c = Controller::new(cfg, Palette::new(ThemeMode::Dark, style::NOTHING_RED), None, agent, audio, tray, tx);
+        c.st.voice = Voice { stt: true, tts: true, loaded: true };
+        c.open = true;
+        drop(_in);
+        Rig { c, agent: Box::new(asked), audio: Box::new(told), _events: events, _rt: rt }
+    }
+
+    fn with<R>(&mut self, f: impl FnOnce(&mut Controller) -> R) -> R {
+        let _in = self._rt.enter();
+        f(&mut self.c)
+    }
+
+    fn agent(&mut self, e: AgentEvent) {
+        self.with(|c| c.agent_event(e));
+    }
+
+    fn audio(&mut self, e: AudioEvent) {
+        self.with(|c| c.audio_event(e));
+    }
+
+    fn told(&mut self) -> (Vec<String>, Vec<&'static str>) {
+        ((self.agent)(), (self.audio)())
+    }
+
+    fn permission(&mut self, id: &str) {
+        self.agent(AgentEvent::Permission(ask(id, AskKind::Command, "Command", "run a command", "ls")));
+    }
+}
+
+fn ask(id: &str, kind: AskKind, tool: &str, action: &str, detail: &str) -> PermissionAsk {
+    PermissionAsk {
+        id: id.into(),
+        tool: tool.into(),
+        action: action.into(),
+        detail: Some(detail.into()),
+        spoken: format!("May I {action}?"),
+        kind,
+        can_always: true,
+    }
+}
+
+fn done(interrupted: bool) -> AgentEvent {
+    AgentEvent::TurnDone { ok: true, interrupted, error: None }
+}
+
+#[test]
+fn a_cancelled_question_is_never_asked() {
+    let mut r = Rig::new(|_| {});
+    r.with(Controller::listen);
+    r.audio(AudioEvent::Transcribing);
+    r.with(Controller::stop_all);
+    // Talking again before the engine is done with the first.
+    r.with(Controller::listen);
+    r.told();
+    r.audio(AudioEvent::Transcript("the old question".into()));
+    assert!(r.told().0.is_empty());
+    assert!(r.c.st.listening.is_some());
+    r.audio(AudioEvent::Cancelled);
+    r.audio(AudioEvent::Transcript("the new one".into()));
+    assert_eq!(r.told().0, ["ask the new one"]);
+}
+
+#[test]
+fn the_talk_key_answers_a_permission_question() {
+    let mut r = Rig::new(|_| {});
+    r.with(|c| c.ask("list my files", false));
+    r.permission("a");
+    r.told();
+    r.with(Controller::listen);
+    let (agent, audio) = r.told();
+    assert!(agent.is_empty(), "the turn waits: {agent:?}");
+    assert!(audio.contains(&"listen"));
+    r.audio(AudioEvent::Transcript("Yes.".into()));
+    assert_eq!(r.told().0, ["a Once"]);
+    assert_eq!(r.c.st.claude, Phase::Working);
+    // So does the wake phrase; anything else said after it is a question.
+    r.permission("b");
+    r.audio(AudioEvent::Wake { command: Some("no".into()) });
+    assert_eq!(r.told().0, ["b Deny"]);
+    r.permission("c");
+    r.audio(AudioEvent::Wake { command: Some("what time is it".into()) });
+    assert_eq!(r.told().0, ["interrupt"]);
+}
+
+#[test]
+fn an_answer_goes_to_the_question_it_was_for() {
+    let mut r = Rig::new(|_| {});
+    r.with(|c| c.ask("tidy up", true));
+    r.permission("a");
+    r.permission("b");
+    r.with(Controller::listen);
+    r.audio(AudioEvent::Transcribing);
+    r.told();
+    // "Yes" is on its way when the agent takes the first one back.
+    r.agent(AgentEvent::PermissionClosed { id: "a".into() });
+    r.audio(AudioEvent::Transcript("Yes.".into()));
+    let (agent, audio) = r.told();
+    assert!(agent.is_empty(), "{agent:?}");
+    // The second is asked now.
+    assert!(audio.contains(&"cancel") && audio.contains(&"speak"), "{audio:?}");
+    // Clicking the last one while its answer is being heard: that's no prompt.
+    r.audio(AudioEvent::Cancelled);
+    r.with(Controller::listen);
+    r.audio(AudioEvent::Transcribing);
+    r.with(|c| c.answer_button("b", "ALLOW"));
+    r.audio(AudioEvent::Transcript("Yes.".into()));
+    assert_eq!(r.told().0, ["b Once"]);
+}
+
+#[test]
+fn a_question_with_no_turn_leaves_it_idle() {
+    let mut r = Rig::new(|_| {});
+    for close in [false, true] {
+        let (reply, answer) = tokio::sync::oneshot::channel();
+        r.with(|c| c.capture_event(crate::Capture::Begin { ask: true, reply }));
+        assert_eq!(r.c.st.claude, Phase::Asking);
+        if close {
+            r.with(Controller::hide);
+        } else {
+            let id = r.c.st.asks[0].ask.id.clone();
+            r.with(|c| c.answer_button(&id, "DENY"));
+        }
+        assert!(answer.blocking_recv().unwrap().is_err());
+        assert_eq!(r.c.st.claude, Phase::Idle);
+    }
+    // One its tool gave up on doesn't stop the next.
+    r.c.open = true;
+    let (reply, gone) = tokio::sync::oneshot::channel();
+    r.with(|c| c.capture_event(crate::Capture::Begin { ask: true, reply }));
+    drop(gone);
+    let (reply, mut answer) = tokio::sync::oneshot::channel();
+    r.with(|c| c.capture_event(crate::Capture::Begin { ask: true, reply }));
+    assert!(answer.try_recv().is_err() && r.c.st.asks.len() == 1);
+}
+
+#[test]
+fn stopping_drops_the_question_waiting_for_it() {
+    for new in [false, true] {
+        let mut r = Rig::new(|_| {});
+        r.with(|c| c.ask("a long story", true));
+        r.with(|c| c.ask_or_queue("something else".into(), true));
+        r.with(if new { Controller::new_conversation } else { Controller::stop_all });
+        r.told();
+        r.agent(done(true));
+        assert!(r.told().0.is_empty());
+    }
+}
+
+#[test]
+fn speech_stopped_before_it_began_isnt_waited_for() {
+    let mut r = Rig::new(|_| {});
+    r.with(|c| c.ask("hello", true));
+    r.agent(AgentEvent::TextDelta("Hello there, how are you today?".into()));
+    r.agent(done(false));
+    r.c.st.conversation = true;
+    assert!(r.c.st.speech_pending);
+    let id = r.c.history.last_reply().unwrap();
+    r.with(|c| c.read_aloud(id));
+    r.told();
+    // Clicked again before a sound was made: the conversation goes on.
+    r.with(|c| c.read_aloud(id));
+    assert!(r.told().1.contains(&"follow up"));
+}
+
+#[test]
+fn nothing_is_said_into_dictation() {
+    let mut r = Rig::new(|c| c.voice.speak = SpeakMode::Always);
+    r.with(|c| c.ask("tell me about fish", false));
+    r.c.st.dictating = Some(Dictation { started: Instant::now(), target: None, heard: false });
+    r.told();
+    r.agent(AgentEvent::TextDelta("Fish live in the sea, and some in rivers. They swim. ".into()));
+    r.agent(done(false));
+    r.with(Controller::read);
+    let audio = r.told().1;
+    assert!(!audio.contains(&"speak") && !audio.contains(&"release mic"), "{audio:?}");
+}
+
+#[test]
+fn typing_takes_over_from_the_mic() {
+    let mut r = Rig::new(|_| {});
+    r.with(Controller::listen);
+    r.told();
+    assert!(r.with(|c| c.submit("typed instead")));
+    let (agent, audio) = r.told();
+    assert_eq!(agent, ["ask typed instead"]);
+    assert_eq!(audio[0], "cancel");
+}
+
+#[test]
+fn hanging_up_doesnt_close_on_the_wake_phrase() {
+    let mut r = Rig::new(|_| {});
+    r.with(Controller::hang_up);
+    r.audio(AudioEvent::WakeSpotted);
+    r.with(|c| c.timer_due(Timer::HangUp));
+    assert!(r.c.is_open());
+    r.audio(AudioEvent::WakeDropped);
+    r.with(|c| c.timer_due(Timer::HangUp));
+    assert!(!r.c.is_open());
+}
+
+#[test]
+fn a_reply_cut_short_is_still_saved() {
+    let dir = std::env::temp_dir().join(format!("fsc-test-saved-{}", std::process::id()));
+    let mut r = Rig::new(|c| {
+        c.history.save = true;
+        c.history.local = false;
+        c.agent.memory_path = Some(dir.clone());
+    });
+    r.with(|c| c.ask("why is the sky blue", false));
+    r.agent(AgentEvent::TextDelta("Because of the".into()));
+    r.with(Controller::new_conversation);
+    r.agent(done(true));
+    let saved = fsc_core::conversations::list(&fsc_core::conversations::dir(&r.c.cfg));
+    let all = fsc_core::conversations::read(&saved[0].path).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!((saved.len(), all.len()), (1, 1));
+    assert_eq!(all[0].question, "why is the sky blue");
+    assert!(all[0].answer.starts_with("Because of the") && all[0].answer.contains("stopped"));
+}
+
+#[test]
+fn only_the_screen_tool_allows_the_screen() {
+    let tool = |action: &str| is_screen_tool(&ask("a", AskKind::Tool, "Tool", action, ""));
+    assert!(tool("look at your screen") || is_screen_tool(&ask("a", AskKind::Tool, "Screen", "look at your screen", "")));
+    assert!(tool("fsc look at screen"));
+    let command = |detail: &str| is_screen_tool(&ask("a", AskKind::Command, "Command", "run a command", detail));
+    assert!(command("Tool: fsc/look_at_screen"));
+    assert!(!command("grep -r 'look at the screen' . && echo look_at_screen"));
+    assert!(!command("cat look_at_screen"));
+}
