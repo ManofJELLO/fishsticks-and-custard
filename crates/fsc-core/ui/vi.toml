@@ -56,6 +56,7 @@
 "Acrylic" = "Acrylic"
 "Colours" = "Màu"
 "Qt theme" = "Chủ đề Qt"
+"ADDED TO WHAT IT'S DOING" = "ĐÃ THÊM VÀO VIỆC ĐANG LÀM"
 "GTK theme" = "Chủ đề GTK"
 "App's own" = "Màu riêng của ứng dụng"
 "Settings…" = "Cài đặt…"
@@ -72,10 +73,13 @@
 "microphone not connected" = "micrô chưa kết nối"
 
 # Status line
+"NOT ASKED" = "CHƯA HỎI"
 "READY" = "SẴN SÀNG"
 "LISTENING" = "ĐANG NGHE"
 "HEARING" = "NHẬN DẠNG"
+"STILL LISTENING · SAY {stop} TO STOP IT" = "VẪN ĐANG NGHE · NÓI {stop} ĐỂ DỪNG"
 "THINKING" = "ĐANG NGHĨ"
+"WAITING ITS TURN" = "ĐANG CHỜ ĐẾN LƯỢT"
 "WORKING" = "ĐANG LÀM"
 "RESPONDING" = "TRẢ LỜI"
 "ALLOW?" = "CHO PHÉP?"

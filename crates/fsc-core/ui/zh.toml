@@ -56,6 +56,7 @@
 "Acrylic" = "亚克力"
 "Colours" = "颜色"
 "Qt theme" = "Qt 主题"
+"ADDED TO WHAT IT'S DOING" = "已加入正在进行的任务"
 "GTK theme" = "GTK 主题"
 "App's own" = "应用自带"
 "Settings…" = "设置…"
@@ -72,10 +73,13 @@
 "microphone not connected" = "麦克风未连接"
 
 # Status line
+"NOT ASKED" = "未提问"
 "READY" = "就绪"
 "LISTENING" = "聆听中"
 "HEARING" = "识别中"
+"STILL LISTENING · SAY {stop} TO STOP IT" = "仍在聆听 · 说“{stop}”即可停止"
 "THINKING" = "思考中"
+"WAITING ITS TURN" = "正在排队等候"
 "WORKING" = "工作中"
 "RESPONDING" = "回答中"
 "ALLOW?" = "允许？"

@@ -120,6 +120,9 @@ pub enum AudioEvent {
     /// A conversation follow-up waited `hang_up_after_secs` and nobody
     /// spoke. The mic is held until the UI ends the conversation.
     NobodySpoke,
+    /// It was listening for a follow-up, and nobody was speaking: it stopped,
+    /// so that the speech queued meanwhile can be heard.
+    GaveWay,
     SpeakingStarted,
     SpeakingDone,
     /// A `stop_speaking` has been carried out. Speaking events before this
@@ -154,7 +157,8 @@ pub enum AudioEvent {
 enum Cmd {
     /// `follow_up`: part of an ongoing conversation; wait for speech
     /// indefinitely instead of giving up after `no_speech_timeout_ms`.
-    Listen { follow_up: bool, dictate: bool },
+    /// `working`: the agent is working meanwhile, so the wait has no end.
+    Listen { follow_up: bool, dictate: bool, working: bool },
     /// While on, the mic stays open between utterances (headset stays in
     /// its two-way profile), like a phone call.
     Conversation(bool),
@@ -203,6 +207,7 @@ impl AudioHandle {
         let (tx, rx) = mpsc::channel();
         let name = |c| match c {
             Cmd::Listen { dictate: true, .. } => "dictate",
+            Cmd::Listen { working: true, .. } => "listen along",
             Cmd::Listen { follow_up: true, .. } => "follow up",
             Cmd::Listen { .. } => "listen",
             Cmd::Finish => "finish",
@@ -216,15 +221,21 @@ impl AudioHandle {
     }
 
     pub fn listen(&self) {
-        let _ = self.tx.send(Cmd::Listen { follow_up: false, dictate: false });
+        let _ = self.tx.send(Cmd::Listen { follow_up: false, dictate: false, working: false });
     }
     pub fn listen_follow_up(&self) {
-        let _ = self.tx.send(Cmd::Listen { follow_up: true, dictate: false });
+        let _ = self.tx.send(Cmd::Listen { follow_up: true, dictate: false, working: false });
+    }
+    /// Like `listen_follow_up`, while the agent works: nobody speaking for a
+    /// while isn't the end of the conversation. `listen_follow_up` after it
+    /// makes it the usual wait, from then on.
+    pub fn listen_along(&self) {
+        let _ = self.tx.send(Cmd::Listen { follow_up: true, dictate: false, working: true });
     }
     /// Hear what the user dictates: answered with `Dictated`, not
     /// `Transcript`. `finish` ends it.
     pub fn dictate(&self) {
-        let _ = self.tx.send(Cmd::Listen { follow_up: false, dictate: true });
+        let _ = self.tx.send(Cmd::Listen { follow_up: false, dictate: true, working: false });
     }
     pub fn set_conversation(&self, on: bool) {
         let _ = self.tx.send(Cmd::Conversation(on));
@@ -423,6 +434,8 @@ struct Engine<F> {
     /// Since when our speech has been held for the user ("wait"): it isn't
     /// resumed until they say to (or `HELD_MAX`).
     held_since: Option<Instant>,
+    /// When the user was last done speaking (`wait_for_user`).
+    speak_after: Option<Instant>,
     /// Takes our speech out of what the mic hears, and when it last did.
     echo: Option<(Echo, Instant)>,
     analyzer: Analyzer,
@@ -494,6 +507,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             asking: false,
             paused_from: None,
             held_since: None,
+            speak_after: None,
             echo: None,
             analyzer: Analyzer::default(),
             last_spectrum: Instant::now(),
@@ -632,7 +646,15 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                     self.idle_player();
                 }
             }
-            Cmd::Listen { follow_up, dictate } => {
+            Cmd::Listen { follow_up, dictate, working } => {
+                if follow_up && let Some(l) = self.listening.as_mut() {
+                    // Already: only how long it waits changes.
+                    if l.working && !working {
+                        l.live = l.live.map(|_| Instant::now());
+                    }
+                    l.working = working;
+                    return;
+                }
                 if self.learning.is_some() {
                     self.end_learning(Err("stopped".into()));
                 }
@@ -647,9 +669,12 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 if let Some(l) = self.listening.as_mut() {
                     // The talk key, while it waits for a follow-up: whoever
                     // pressed it is who to listen to, however quiet.
-                    if !follow_up {
-                        l.gate.open();
-                        l.anyone = true;
+                    l.gate.open();
+                    l.anyone = true;
+                    if std::mem::take(&mut l.working) {
+                        // With the reply to come, not for long.
+                        l.follow_up = false;
+                        l.live = l.live.map(|_| Instant::now());
                     }
                     return;
                 }
@@ -678,7 +703,12 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                     }
                 };
                 match opened {
-                    Ok(mic) => self.begin_listening(mic, follow_up, early, reused, dictate),
+                    Ok(mic) => {
+                        self.begin_listening(mic, follow_up, early, reused, dictate);
+                        if let Some(l) = self.listening.as_mut() {
+                            l.working = working;
+                        }
+                    }
                     Err(e) => {
                         match e.downcast_ref::<io::MicMissing>() {
                             // Said every time it's asked for, not just the first.
@@ -910,7 +940,9 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             // A follow-up waits for the other side of the "call" to speak,
             // but not forever.
             None => {
-                let limit = if l.follow_up {
+                let limit = if l.working {
+                    None
+                } else if l.follow_up {
                     (self.cfg.hang_up_after_secs > 0).then(|| Duration::from_secs(self.cfg.hang_up_after_secs as u64))
                 } else {
                     Some(Duration::from_millis(self.cfg.no_speech_timeout_ms as u64))
@@ -993,8 +1025,10 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     }
 
     fn finish(&mut self, l: Listening) {
-        let Listening { mic, mut pcm, speech_start, last_speech, follow_up, gate, ahead, dictate, .. } = l;
+        let Listening { mic, mut pcm, speech_start, last_speech, follow_up, gate, ahead, dictate, working, .. } = l;
         pcm.extend(mic.drain());
+        // What to do with what was said comes first: the reply waited for it.
+        self.speak_after = Some(Instant::now());
         if dictate {
             // Nothing to answer: the mic goes back to the wake phrase.
             self.park_mic(mic);
@@ -1049,7 +1083,8 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 // of the question.
                 let language = stt.language();
                 let text = match wake::match_wake_after(&text, &self.cfg.wake_phrase, wake::Lead::Fillers, &language) {
-                    Some(rest) if follow_up && !dictate && !rest.trim().is_empty() => rest,
+                    // Only the phrase, as if to wake it: it's listening already.
+                    Some(rest) if follow_up && !dictate && (working || !rest.trim().is_empty()) => rest,
                     _ => text,
                 };
                 (self.emit)(answer(dictate, turn_words::without_thinking(&text, &language)));
@@ -1101,6 +1136,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             last_speech: 0,
             onset: Onset::default(),
             gate: Gate::new(self.cfg.ignore_quieter_by, if follow_up { self.user } else { near::Voice::default() }),
+            working: false,
             anyone: !follow_up,
             going_on: 0,
             pause: 0,

@@ -55,6 +55,7 @@
 "Acrylic" = "Acrílico"
 "Colours" = "Colores"
 "Qt theme" = "Tema de Qt"
+"ADDED TO WHAT IT'S DOING" = "AÑADIDO A LO QUE ESTÁ HACIENDO"
 "GTK theme" = "Tema de GTK"
 "App's own" = "Los de la app"
 "Settings…" = "Ajustes…"
@@ -71,10 +72,13 @@
 "microphone not connected" = "micrófono no conectado"
 
 # Status line
+"NOT ASKED" = "NO PREGUNTADO"
 "READY" = "LISTO"
 "LISTENING" = "ESCUCHANDO"
 "HEARING" = "OYENDO"
+"STILL LISTENING · SAY {stop} TO STOP IT" = "SIGUE ESCUCHANDO · DI {stop} PARA PARARLO"
 "THINKING" = "PENSANDO"
+"WAITING ITS TURN" = "ESPERA SU TURNO"
 "WORKING" = "TRABAJANDO"
 "RESPONDING" = "RESPONDIENDO"
 "ALLOW?" = "¿PERMITIR?"

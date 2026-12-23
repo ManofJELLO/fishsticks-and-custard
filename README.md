@@ -338,9 +338,26 @@ for you to watch.
 both in one breath: *"Fishsticks and custard, how long do I boil an egg?"*
 
 **Keep talking:** after a spoken reply it listens again, like a phone call, so you can
-follow up without the wake phrase. While the status says **LISTENING** in red,
-what it hears goes to the agent. Press **Esc** to hang up. It also hangs up
+follow up without the wake phrase. While the status says **LISTENING**, or has
+the red dot beside it, what it hears goes to the agent. Press **Esc** to hang up. It also hangs up
 after a minute of silence.
+
+**Talk while it works:** in a conversation it goes on listening while the agent looks
+something up or does a job. The status says **THINKING** or **WORKING** with the red
+listening dot beside it, and changes to **LISTENING** when you speak. What you say doesn't
+stop the work:
+
+- Something new (*"what's the weather like?"*) waits its turn, and is asked once you've
+  heard the answer before it. The conversation shows it as **WAITING ITS TURN**.
+- More about the same thing, begun with *"also…"*, *"actually…"* or *"I meant…"*, is added
+  to what it's doing. Only Claude Code can take more while it works; with another agent it
+  waits its turn.
+- *"Stop"* or *"never mind"* ends the work, and drops what was waiting.
+
+An answer that's ready while you're speaking waits until you've finished. Typing works the
+same way, and so do the talk key and the wake phrase. Hanging up doesn't stop the work. To
+turn this off, set `keep_listening = false` under `[voice]`: anything new then stops the
+work, and it listens again after the reply.
 
 It ignores voices much quieter than yours, such as a TV or someone across the room. It
 knows how loud you are from the wake phrase and your first question. If it ignores you, the
@@ -377,7 +394,7 @@ Each works in every language FSC speaks (*"lauter"*, *"plus fort"*, *"大声点"
 English whatever the language. A single word is sometimes misheard: if so, say it again,
 or press **Esc**. To turn these off, set `commands = false` under `[voice]`.
 
-Outside a conversation, say the wake phrase while it's thinking or talking (*"Fishsticks
+Outside a conversation, say the wake phrase while it's working or talking (*"Fishsticks
 and custard, actually…"*), or press the talk key. It stops talking as soon as it hears the
 phrase, and carries on if it misheard. On speakers it takes its own voice out of what the
 mic hears, but a speaker much louder than you, right by the mic, can still drown you out:
@@ -834,6 +851,7 @@ Some settings you might want to change:
 | `[voice] commands` | Short spoken commands ("stop", "wait", "louder", "say that again", "new conversation"; see [Getting started](#getting-started)) are done by the assistant, not sent to the agent. On by default. |
 | `[voice] volume` | How loud its voice is: `1` as the voice comes. *"Louder"* and *"quieter"* change it. |
 | `[voice] interrupt` | In a conversation, talking over a spoken reply stops it and takes what you say as the next question (a nod lets it go on). On by default. |
+| `[voice] keep_listening` | Goes on listening while the agent works, in a conversation: what you say is added to the work or waits its turn, and only "stop" ends it. `false` makes anything new stop the work. On by default. |
 | `[voice] ignore_quieter_by` | In a conversation, how much quieter than you (in decibels, `9` by default) a voice must be to be ignored. Lower it if a TV still gets through, raise it if you're ignored, `0` turns it off. |
 | `[voice] only_my_voice` | Once it has learned your voice (see [Recognising your voice](#recognising-your-voice)): `"all"` (default) means only your voice wakes it and goes on with a conversation, `"follow-ups"` lets anyone wake it, and `"off"` lets anyone do both. |
 | `[voice] hang_up_after_secs` | Seconds of silence before a voice conversation hangs up. |

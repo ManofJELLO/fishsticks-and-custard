@@ -94,6 +94,7 @@ cancel_echo = true                       # take FSC's own voice out of what the 
 commands = true   # "stop", "wait"/"go on", "say that again", "louder"/"quieter", "faster"/"slower", "new conversation", "goodbye", "mute": done here, not sent to the agent
 volume = 1.0      # its voice: "louder" and "quieter" change this
 interrupt = true                         # in a conversation, talk over a spoken reply to stop it and say something new ("mm-hm" lets it go on)
+keep_listening = true                    # in a conversation, go on listening while the agent works: what you say is added or waits, only "stop" ends the work (false: anything new stops it)
 hold_mic_while_speaking = true           # needed for Bluetooth headsets
 conversation = true                      # keep listening after spoken replies until the popup closes
 hang_up_after_secs = 60                  # end a conversation after this much silence (0 = never)

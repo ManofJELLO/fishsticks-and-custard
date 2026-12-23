@@ -360,7 +360,8 @@ const REBUILD_WINDOW: Duration = Duration::from_secs(60);
 pub struct Mic {
     /// `voice.input_device` when it was opened.
     pub device: String,
-    stream: Stream,
+    /// (None in tests.)
+    stream: Option<Stream>,
     buf: Arc<Mutex<Vec<f32>>>,
     /// The stream's errors (`Trouble as u8`), e.g. the device was unplugged.
     trouble: Arc<AtomicU8>,
@@ -375,12 +376,25 @@ impl Mic {
         let stream = mic_stream(device_name, &buf, &trouble)?;
         Ok(Self {
             device: device_name.to_string(),
-            stream,
+            stream: Some(stream),
             buf,
             trouble,
             last_data: std::cell::Cell::new(Instant::now()),
             rebuilt: Vec::new(),
         })
+    }
+
+    /// One with nothing plugged in, that has heard `pcm`.
+    #[cfg(test)]
+    pub fn heard(pcm: &[f32]) -> Self {
+        Self {
+            device: String::new(),
+            stream: None,
+            buf: Arc::new(Mutex::new(pcm.to_vec())),
+            trouble: Arc::new(AtomicU8::new(Trouble::None as u8)),
+            last_data: std::cell::Cell::new(Instant::now()),
+            rebuilt: Vec::new(),
+        }
     }
 
     /// Take everything captured since the last call.
@@ -424,7 +438,7 @@ impl Mic {
         match mic_stream(&self.device, &self.buf, &trouble) {
             Ok(stream) => {
                 // The old stream goes only now, so the device is never let go.
-                self.stream = stream;
+                self.stream = Some(stream);
                 self.trouble = trouble;
                 self.last_data.set(Instant::now());
                 eprintln!("fsc: mic stream rebuilt");

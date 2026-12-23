@@ -55,6 +55,7 @@
 "Acrylic" = "Akryyli"
 "Colours" = "Värit"
 "Qt theme" = "Qt-teema"
+"ADDED TO WHAT IT'S DOING" = "LISÄTTY KÄYNNISSÄ OLEVAAN TEHTÄVÄÄN"
 "GTK theme" = "GTK-teema"
 "App's own" = "Sovelluksen omat"
 "Settings…" = "Asetukset…"
@@ -71,10 +72,13 @@
 "microphone not connected" = "mikrofoni ei kytketty"
 
 # Status line
+"NOT ASKED" = "EI KYSYTTY"
 "READY" = "VALMIS"
 "LISTENING" = "KUUNTELEE"
 "HEARING" = "TUNNISTAA"
+"STILL LISTENING · SAY {stop} TO STOP IT" = "KUUNTELEE YHÄ · SANO {stop}, NIIN SE LOPETTAA"
 "THINKING" = "MIETTII"
+"WAITING ITS TURN" = "ODOTTAA VUOROAAN"
 "WORKING" = "TYÖSKENTELEE"
 "RESPONDING" = "VASTAA"
 "ALLOW?" = "SALLITAANKO?"

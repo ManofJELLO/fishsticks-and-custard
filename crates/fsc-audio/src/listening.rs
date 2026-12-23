@@ -7,6 +7,8 @@ use super::*;
 pub(crate) struct Listening {
     pub(crate) mic: Mic,
     pub(crate) follow_up: bool,
+    /// The agent is working meanwhile: it waits for as long as that takes.
+    pub(crate) working: bool,
     /// When real (non-zero) audio started arriving.
     pub(crate) live: Option<Instant>,
     pub(crate) pcm: Vec<f32>,

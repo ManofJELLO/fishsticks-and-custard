@@ -354,13 +354,13 @@ const TABLE: &[Phrases] = &[
 ];
 
 /// A language written without spaces between words.
-fn spaceless(language: &str) -> bool {
+pub(crate) fn spaceless(language: &str) -> bool {
     matches!(language, "zh" | "ja" | "th")
 }
 
 /// Lower case, punctuation out, one space between words (none without
 /// spaces), and the spellings whisper varies on made one.
-fn normalise(text: &str, spaceless: bool) -> String {
+pub(crate) fn normalise(text: &str, spaceless: bool) -> String {
     let t: String = lang::lower(text)
         .chars()
         .filter_map(|c| match c {

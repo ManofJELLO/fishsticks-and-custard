@@ -245,6 +245,8 @@ pub(crate) struct ClaudeConn {
     /// Changes of model or mode the CLI hasn't answered: what to go back to
     /// if it refuses.
     setting_requests: Vec<SettingRequest>,
+    /// The ids of what was sent with `add` that the CLI hasn't read.
+    added: Vec<String>,
 }
 
 struct SettingRequest {
@@ -318,6 +320,9 @@ impl Conn for ClaudeConn {
             let choices = choices(&self.model, &self.mode, self.models.clone());
             return vec![Event::Choices(choices), Event::Notice(format!("{what} not changed: {why}"))];
         }
+        if read_added(&mut self.added, line) {
+            return vec![Event::Added];
+        }
         let (event, reply) = parse_line(line, &mut self.pending);
         self.outbox.extend(reply);
         event.into_iter().collect()
@@ -338,7 +343,22 @@ impl Conn for ClaudeConn {
         Ok(())
     }
 
+    /// The CLI reads it between two tools. With no more of those to come, it
+    /// ends the turn and answers it in the next.
+    async fn add(&mut self, text: &str, images: &[super::Image]) -> std::io::Result<bool> {
+        let id = message_id();
+        let msg = json!({ "type": "user", "uuid": id, "message": { "role": "user", "content": user_content(text, images) } });
+        write_line(&mut self.stdin, &msg).await?;
+        self.added.push(id);
+        Ok(true)
+    }
+
     async fn interrupt(&mut self) -> std::io::Result<()> {
+        // Stopping only ends the turn: the CLI would go on to answer these,
+        // taking up the work again.
+        for id in std::mem::take(&mut self.added) {
+            self.control(json!({ "subtype": "cancel_async_message", "message_uuid": id })).await?;
+        }
         self.control(json!({ "subtype": "interrupt" })).await.map(drop)
     }
 
@@ -409,6 +429,8 @@ fn start(cfg: &ClaudeConfig, screen: Option<&super::ScreenServer>, home: &Path, 
         "stream-json",
         "--verbose",
         "--include-partial-messages",
+        // Says when it has read a message (see `add`).
+        "--replay-user-messages",
         "--setting-sources",
         &cfg.setting_sources,
         // Ask us (over stdin/stdout) when a tool needs permission.
@@ -485,6 +507,7 @@ fn start(cfg: &ClaudeConfig, screen: Option<&super::ScreenServer>, home: &Path, 
         mode: cfg.permission_mode.clone(),
         models: None,
         setting_requests: Vec::new(),
+        added: Vec::new(),
     })
 }
 
@@ -497,6 +520,25 @@ async fn write_line(stdin: &mut ChildStdin, v: &Value) -> std::io::Result<()> {
 
 /// Read one line of CLI output: the event in it, if any, and a control
 /// response to send back, if one is needed.
+/// An id for a message of ours, as the CLI wants them: a UUID.
+fn message_id() -> String {
+    static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = LAST.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+    format!("{:08x}-{:04x}-4000-8000-{:012x}", now >> 32, now >> 16 & 0xffff, (now & 0xffff) << 32 | n & 0xffff_ffff)
+}
+
+/// Whether `line` is the CLI reading one of `added`: it's then taken off.
+fn read_added(added: &mut Vec<String>, line: &str) -> bool {
+    if added.is_empty() || !line.contains("isReplay") {
+        return false;
+    }
+    let Ok(v) = serde_json::from_str::<Value>(line) else { return false };
+    let Some(i) = added.iter().position(|id| v["isReplay"] == true && v["uuid"] == id.as_str()) else { return false };
+    added.remove(i);
+    true
+}
+
 fn parse_line(line: &str, pending: &mut Vec<Pending>) -> (Option<Event>, Option<Value>) {
     let Ok(v) = serde_json::from_str::<Value>(line) else { return (None, None) };
     let s = |v: &Value| v.as_str().unwrap_or_default().to_string();
@@ -621,6 +663,21 @@ mod tests {
         let s = super::super::ScreenServer { program: "/usr/bin/fsc".into(), always: false };
         assert_eq!(mcp_config(&s), json!({ "mcpServers": { "fsc": { "type": "stdio", "command": "/usr/bin/fsc", "args": ["mcp"] } } }));
         assert_eq!(super::super::SCREEN_TOOL, format!("mcp__fsc__{}", "look_at_screen"));
+    }
+
+    #[test]
+    fn what_was_added_is_read_once() {
+        let (a, b) = (message_id(), message_id());
+        assert!(a != b && a.len() == 36);
+        let mut added = vec![a.clone(), b.clone()];
+        let line = |id: &str, replay: bool| json!({ "type": "user", "uuid": id, "isReplay": replay, "message": { "content": "hi" } }).to_string();
+        assert!(!read_added(&mut added, &line("another", true)));
+        assert!(!read_added(&mut added, &line(&a, false)));
+        assert!(read_added(&mut added, &line(&a, true)));
+        assert!(!read_added(&mut added, &line(&a, true)));
+        assert_eq!(added, [b]);
+        // Those of ours it repeats aren't what tools gave back.
+        assert!(parse_line(&line(&a, true), &mut Vec::new()).0.is_none());
     }
 
     #[test]
@@ -941,5 +998,59 @@ mod real {
         agent.end(false);
         let _ = std::fs::remove_dir_all(&home);
         assert_eq!(seen, ["done true", "started", "done true"]);
+    }
+
+    /// Told more while a command runs: it's one turn, with that in the reply.
+    /// Then stopped with something unread: nothing of it is taken up again.
+    #[tokio::test]
+    #[ignore]
+    async fn real_claude_takes_more() {
+        let home = std::env::temp_dir().join(format!("fsc-real-claude-more-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let cfg = crate::config::Config {
+            claude: ClaudeConfig { model: "haiku".into(), ..Default::default() },
+            agent: crate::config::AgentConfig { memory: Some(false), ..Default::default() },
+            ..Default::default()
+        };
+        let agent = AgentHandle::spawn(&cfg, home.clone(), move |e| {
+            let _ = tx.send(e);
+        });
+        let mut seen = Vec::new();
+        for stop in [false, true] {
+            agent.ask("Use the Bash tool to run `sleep 6` (in the foreground), then reply with just the word apple.");
+            let mut text = String::new();
+            let wait = std::time::Duration::from_secs(60);
+            while let Ok(Some(e)) = tokio::time::timeout(wait, rx.recv()).await {
+                match e {
+                    AgentEvent::Permission(ask) => agent.answer(&ask.id, crate::permission::Answer::Once),
+                    AgentEvent::ToolRuns { .. } => {
+                        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                        agent.add("Also end your reply with the word banana.");
+                        if stop {
+                            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                            agent.interrupt();
+                        }
+                    }
+                    AgentEvent::TextDelta(t) => text.push_str(&t),
+                    AgentEvent::TurnDone { ok, interrupted, .. } => {
+                        seen.push(format!("done {ok} {interrupted} {}", text.to_lowercase().contains("banana")));
+                        break;
+                    }
+                    AgentEvent::Exited { reason } => {
+                        seen.push(reason);
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        // Quiet from here on.
+        while let Ok(Some(e)) = tokio::time::timeout(std::time::Duration::from_secs(8), rx.recv()).await {
+            seen.push(format!("{e:?}"));
+        }
+        agent.end(false);
+        let _ = std::fs::remove_dir_all(&home);
+        assert_eq!(seen, ["done true false true", "done true true false"]);
     }
 }

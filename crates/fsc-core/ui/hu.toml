@@ -55,6 +55,7 @@
 "Acrylic" = "Akril"
 "Colours" = "Színek"
 "Qt theme" = "Qt-téma"
+"ADDED TO WHAT IT'S DOING" = "HOZZÁADVA A FOLYAMATBAN LÉVŐHÖZ"
 "GTK theme" = "GTK-téma"
 "App's own" = "Az alkalmazás sajátja"
 "Settings…" = "Beállítások…"
@@ -71,10 +72,13 @@
 "microphone not connected" = "mikrofon nincs csatlakoztatva"
 
 # Status line
+"NOT ASKED" = "NEM LETT MEGKÉRDEZVE"
 "READY" = "KÉSZ"
 "LISTENING" = "FIGYEL"
 "HEARING" = "FELISMER"
+"STILL LISTENING · SAY {stop} TO STOP IT" = "MÉG FIGYEL · A LEÁLLÍTÁSHOZ MONDD: {stop}"
 "THINKING" = "GONDOLKODIK"
+"WAITING ITS TURN" = "A SORÁRA VÁR"
 "WORKING" = "DOLGOZIK"
 "RESPONDING" = "VÁLASZOL"
 "ALLOW?" = "ENGEDED?"

@@ -56,6 +56,7 @@
 "Acrylic" = "아크릴"
 "Colours" = "색상"
 "Qt theme" = "Qt 테마"
+"ADDED TO WHAT IT'S DOING" = "진행 중인 작업에 추가됨"
 "GTK theme" = "GTK 테마"
 "App's own" = "앱 자체 색상"
 "Settings…" = "설정…"
@@ -72,10 +73,13 @@
 "microphone not connected" = "마이크 연결 안 됨"
 
 # Status line
+"NOT ASKED" = "질문하지 않음"
 "READY" = "준비됨"
 "LISTENING" = "듣는 중"
 "HEARING" = "인식 중"
+"STILL LISTENING · SAY {stop} TO STOP IT" = "계속 듣는 중 · 중지하려면 {stop}라고 말하세요"
 "THINKING" = "생각 중"
+"WAITING ITS TURN" = "차례를 기다리는 중"
 "WORKING" = "작업 중"
 "RESPONDING" = "답변 중"
 "ALLOW?" = "허용할까요?"

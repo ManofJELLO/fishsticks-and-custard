@@ -55,6 +55,7 @@
 "Acrylic" = "Akryl"
 "Colours" = "Barvy"
 "Qt theme" = "Motiv Qt"
+"ADDED TO WHAT IT'S DOING" = "PŘIDÁNO K TOMU, CO DĚLÁ"
 "GTK theme" = "Motiv GTK"
 "App's own" = "Vlastní aplikace"
 "Settings…" = "Nastavení…"
@@ -71,10 +72,13 @@
 "microphone not connected" = "mikrofon nepřipojen"
 
 # Status line
+"NOT ASKED" = "NEZEPTÁNO"
 "READY" = "PŘIPRAVEN"
 "LISTENING" = "POSLOUCHÁ"
 "HEARING" = "ROZPOZNÁVÁ"
+"STILL LISTENING · SAY {stop} TO STOP IT" = "STÁLE POSLOUCHÁ · ŘEKNI {stop} PRO ZASTAVENÍ"
 "THINKING" = "PŘEMÝŠLÍ"
+"WAITING ITS TURN" = "ČEKÁ, AŽ PŘIJDE NA ŘADU"
 "WORKING" = "PRACUJE"
 "RESPONDING" = "ODPOVÍDÁ"
 "ALLOW?" = "POVOLIT?"

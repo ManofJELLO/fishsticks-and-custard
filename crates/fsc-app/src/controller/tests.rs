@@ -166,7 +166,7 @@ fn stopping_drops_the_question_waiting_for_it() {
     for new in [false, true] {
         let mut r = Rig::new(|_| {});
         r.with(|c| c.ask("a long story", true));
-        r.with(|c| c.ask_or_queue("something else".into(), true));
+        r.with(|c| c.ask_or_queue("something else".into(), true, false));
         r.with(if new { Controller::new_conversation } else { Controller::stop_all });
         r.told();
         r.agent(done(true));
@@ -255,4 +255,197 @@ fn only_the_screen_tool_allows_the_screen() {
     assert!(command("Tool: fsc/look_at_screen"));
     assert!(!command("grep -r 'look at the screen' . && echo look_at_screen"));
     assert!(!command("cat look_at_screen"));
+}
+
+/// A conversation, with the agent at work on a spoken question.
+fn at_work(change: impl FnOnce(&mut Config)) -> Rig {
+    let mut r = Rig::new(change);
+    r.with(Controller::listen);
+    r.audio(AudioEvent::Transcript("What's on my calendar?".into()));
+    r.agent(AgentEvent::ToolUse { name: "Calendar".into() });
+    r
+}
+
+/// The user says `text`, as the engine tells it.
+fn says(r: &mut Rig, text: &str) {
+    r.audio(AudioEvent::SpeechStarted);
+    r.audio(AudioEvent::Transcribing);
+    r.audio(AudioEvent::Transcript(text.into()));
+}
+
+#[test]
+fn it_listens_while_the_agent_works() {
+    let mut r = at_work(|_| {});
+    let (agent, audio) = r.told();
+    assert_eq!(agent, ["ask What's on my calendar?"]);
+    assert_eq!(audio.last(), Some(&"listen along"));
+    // It says it's working, until the user speaks.
+    assert_eq!(r.c.st.phase(), Phase::Working);
+    r.audio(AudioEvent::SpeechStarted);
+    assert_eq!(r.c.st.phase(), Phase::Listening);
+    // A noise: it goes on.
+    r.audio(AudioEvent::Transcribing);
+    r.audio(AudioEvent::Transcript(String::new()));
+    let (agent, audio) = r.told();
+    assert!(agent.is_empty() && audio == ["listen along"], "{agent:?} {audio:?}");
+    // The answer has right of way, and then it's a follow-up as ever.
+    r.agent(AgentEvent::TextDelta("You have two meetings today, both of them online. ".into()));
+    r.audio(AudioEvent::GaveWay);
+    r.audio(AudioEvent::SpeakingStarted);
+    r.agent(done(false));
+    r.told();
+    r.audio(AudioEvent::SpeakingDone);
+    assert_eq!(r.told().1, ["follow up"]);
+    // Off, it doesn't.
+    let mut r = at_work(|c| c.voice.keep_listening = false);
+    assert!(!r.told().1.contains(&"listen along"));
+}
+
+#[test]
+fn the_next_question_waits_its_turn() {
+    let mut r = at_work(|_| {});
+    r.told();
+    says(&mut r, "What's the weather like?");
+    says(&mut r, "And who won the match?");
+    let (agent, audio) = r.told();
+    assert!(agent.is_empty(), "nothing is stopped: {agent:?}");
+    assert_eq!(audio, ["listen along", "listen along"]);
+    assert!(r.c.history.text().contains("weather"));
+    assert_eq!(r.c.history.notes().matches("WAITING ITS TURN").count(), 2);
+    // The answer comes while the user is speaking again: it waits for them,
+    // and isn't taken for something they talked over.
+    r.audio(AudioEvent::SpeechStarted);
+    r.agent(AgentEvent::TextDelta("You have two meetings today, both of them online. ".into()));
+    r.agent(done(false));
+    r.audio(AudioEvent::Transcribing);
+    r.audio(AudioEvent::Transcript("What about tomorrow?".into()));
+    assert!(r.told().0.is_empty());
+    // Heard to the end, then each in turn.
+    r.audio(AudioEvent::SpeakingStarted);
+    assert!(r.told().0.is_empty());
+    r.audio(AudioEvent::SpeakingDone);
+    assert_eq!(r.told().0, ["ask What's the weather like?"]);
+    r.agent(done(false));
+    assert_eq!(r.told().0, ["ask And who won the match?"]);
+    r.agent(done(false));
+    assert_eq!(r.told().0, ["ask What about tomorrow?"]);
+    r.agent(done(false));
+    assert!(r.told().0.is_empty());
+    assert!(!r.c.history.notes().contains("WAITING"));
+}
+
+#[test]
+fn more_about_it_is_added_where_the_agent_can() {
+    let mut r = at_work(|_| {});
+    r.told();
+    says(&mut r, "Also check Sunday.");
+    let (agent, audio) = r.told();
+    assert!(agent.len() == 1 && agent[0].starts_with("add ") && agent[0].ends_with("Also check Sunday."), "{agent:?}");
+    assert_eq!(audio, ["listen along"]);
+    assert!(r.c.st.waiting.is_empty());
+    // Another agent can't: it waits.
+    let mut r = at_work(|c| c.agent.backend = AgentKind::Codex);
+    r.told();
+    says(&mut r, "Also check Sunday.");
+    assert!(r.told().0.is_empty());
+    r.agent(done(false));
+    assert_eq!(r.told().0, ["ask Also check Sunday."]);
+}
+
+#[test]
+fn stop_ends_the_work_and_what_waited() {
+    for commands in [true, false] {
+        for word in ["Stop.", "Never mind."] {
+            let mut r = at_work(|c| c.voice.commands = commands);
+            says(&mut r, "What's the weather like?");
+            r.told();
+            says(&mut r, word);
+            assert_eq!(r.told().0, ["interrupt"]);
+            assert!(r.c.history.notes().contains("NOT ASKED"));
+            r.agent(done(true));
+            let (agent, audio) = r.told();
+            assert!(agent.is_empty(), "{agent:?}");
+            assert_eq!(audio, ["follow up"]);
+        }
+    }
+}
+
+#[test]
+fn a_yes_begun_before_the_question_is_no_answer() {
+    let mut r = at_work(|_| {});
+    r.audio(AudioEvent::SpeechStarted);
+    r.permission("a");
+    r.told();
+    r.audio(AudioEvent::Transcribing);
+    r.audio(AudioEvent::Transcript("Yes.".into()));
+    assert!(r.told().0.is_empty());
+    assert_eq!(r.c.st.asks.len(), 1);
+    // Asked while nobody speaks: it stops listening along, to ask it.
+    let mut r = at_work(|_| {});
+    r.told();
+    r.permission("a");
+    let audio = r.told().1;
+    assert!(audio.contains(&"cancel") && audio.contains(&"speak"), "{audio:?}");
+    r.audio(AudioEvent::Cancelled);
+    r.audio(AudioEvent::SpeakingStarted);
+    r.audio(AudioEvent::SpeakingDone);
+    r.audio(AudioEvent::Transcript("Yes.".into()));
+    let (agent, audio) = r.told();
+    assert_eq!(agent, ["a Once"]);
+    assert_eq!(audio.last(), Some(&"listen along"));
+}
+
+#[test]
+fn the_talk_key_and_the_wake_phrase_dont_stop_the_work() {
+    // Typed, so nothing listens along.
+    let mut r = Rig::new(|_| {});
+    r.with(|c| c.ask("tidy my notes", false));
+    r.told();
+    r.with(Controller::listen);
+    says(&mut r, "What time is it?");
+    r.audio(AudioEvent::Wake { command: Some("and who won the match".into()) });
+    assert!(r.told().0.is_empty());
+    assert_eq!(r.c.st.waiting.len(), 2);
+    // Pressed while it listens along, which is over if nothing's said.
+    let mut r = at_work(|_| {});
+    r.told();
+    r.with(Controller::listen);
+    assert_eq!(r.told(), (vec![], vec!["listen"]));
+    assert_eq!(r.c.st.phase(), Phase::Listening);
+    r.audio(AudioEvent::Transcript(String::new()));
+    assert_eq!(r.told(), (vec![], vec!["listen along"]));
+    // Over the reply itself, it stops that as ever.
+    r.agent(AgentEvent::TextDelta("You have two meetings today, both of them online. ".into()));
+    r.audio(AudioEvent::GaveWay);
+    r.audio(AudioEvent::SpeakingStarted);
+    r.with(Controller::listen);
+    assert_eq!(r.told().0, ["interrupt"]);
+}
+
+#[test]
+fn typing_while_it_works_waits_too() {
+    let mut r = Rig::new(|_| {});
+    r.with(|c| c.ask("tidy my notes", false));
+    assert!(r.with(|c| c.submit("what time is it")));
+    assert!(r.with(|c| c.submit("actually, only today's")));
+    let agent = r.told().0;
+    assert!(agent.len() == 2 && agent[1].starts_with("add "), "{agent:?}");
+    r.agent(done(false));
+    assert_eq!(r.told().0, ["ask what time is it"]);
+    // Off, as before: it's told to wait.
+    let mut r = Rig::new(|c| c.voice.keep_listening = false);
+    r.with(|c| c.ask("tidy my notes", false));
+    assert!(!r.with(|c| c.submit("what time is it")));
+}
+
+#[test]
+fn hanging_up_leaves_the_work_and_what_waits() {
+    let mut r = at_work(|_| {});
+    says(&mut r, "What's the weather like?");
+    r.told();
+    r.with(Controller::hide);
+    let (agent, audio) = r.told();
+    assert!(agent.is_empty() && audio.contains(&"cancel"), "{agent:?} {audio:?}");
+    r.agent(done(false));
+    assert_eq!(r.told().0, ["ask What's the weather like?"]);
 }

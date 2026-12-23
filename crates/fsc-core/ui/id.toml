@@ -55,6 +55,7 @@
 "Acrylic" = "Akrilik"
 "Colours" = "Warna"
 "Qt theme" = "Tema Qt"
+"ADDED TO WHAT IT'S DOING" = "DITAMBAHKAN KE TUGAS YANG BERJALAN"
 "GTK theme" = "Tema GTK"
 "App's own" = "Milik aplikasi"
 "Settings…" = "Pengaturan…"
@@ -71,10 +72,13 @@
 "microphone not connected" = "mikrofon tidak terhubung"
 
 # Status line
+"NOT ASKED" = "TIDAK DITANYAKAN"
 "READY" = "SIAP"
 "LISTENING" = "MENDENGAR"
 "HEARING" = "MENGENALI"
+"STILL LISTENING · SAY {stop} TO STOP IT" = "MASIH MENDENGARKAN · UCAPKAN {stop} UNTUK MENGHENTIKAN"
 "THINKING" = "BERPIKIR"
+"WAITING ITS TURN" = "MENUNGGU GILIRAN"
 "WORKING" = "BEKERJA"
 "RESPONDING" = "MENJAWAB"
 "ALLOW?" = "IZINKAN?"

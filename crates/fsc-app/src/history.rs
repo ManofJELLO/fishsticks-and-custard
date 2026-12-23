@@ -243,6 +243,11 @@ impl History {
         }
     }
 
+    #[cfg(test)]
+    pub fn notes(&self) -> String {
+        self.blocks.iter().filter(|b| b.kind == Kind::Note).map(|b| b.text.as_str()).collect::<Vec<_>>().join("\n")
+    }
+
     pub fn take_ops(&mut self) -> Vec<Op> {
         std::mem::take(&mut self.ops)
     }

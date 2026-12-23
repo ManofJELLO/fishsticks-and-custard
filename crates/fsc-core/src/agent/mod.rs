@@ -214,6 +214,8 @@ pub fn base64(data: &[u8]) -> String {
 
 enum Req {
     Ask(Prompt),
+    /// Add to what the agent is doing (`AgentKind::takes_more`).
+    Add(Prompt),
     Interrupt,
     Answer { id: String, answer: Answer },
     /// End this session and start a fresh one. `save`: update long-term
@@ -251,6 +253,7 @@ impl AgentHandle {
         let (tx, mut rx) = mpsc::unbounded_channel();
         let name = |r| match r {
             Req::Ask(p) => format!("ask {}", p.text),
+            Req::Add(p) => format!("add {}", p.text),
             Req::Interrupt => "interrupt".into(),
             Req::Answer { id, answer } => format!("{id} {answer:?}"),
             Req::Rotate { .. } => "rotate".into(),
@@ -268,6 +271,13 @@ impl AgentHandle {
 
     pub fn ask(&self, prompt: impl Into<Prompt>) {
         let _ = self.tx.send(Req::Ask(prompt.into()));
+    }
+
+    /// Tell the agent something more about what it's doing, without
+    /// stopping it. Only for one that `takes_more`. It's part of the same
+    /// turn, however the agent takes it.
+    pub fn add(&self, prompt: impl Into<Prompt>) {
+        let _ = self.tx.send(Req::Add(prompt.into()));
     }
 
     pub fn interrupt(&self) {
@@ -332,6 +342,8 @@ pub(crate) enum Event {
     Permission { ask: PermissionAsk, auto: bool },
     /// The agent withdrew an open permission question.
     PermissionClosed { id: String },
+    /// The agent has read something sent with `Conn::add`.
+    Added,
     /// The turn ended. `error` says why when `ok` is false.
     TurnEnd { ok: bool, error: Option<String> },
     /// What the session offers, or a change to which is in use.
@@ -377,7 +389,14 @@ pub(crate) trait Conn: Send {
     fn flush(&mut self) -> impl Future<Output = ()> + Send;
     /// Send a user prompt (with any pictures), starting a turn.
     fn prompt(&mut self, text: &str, images: &[Image]) -> impl Future<Output = std::io::Result<()>> + Send;
-    /// Ask the agent to stop the current turn. It still ends with `TurnEnd`.
+    /// Send something more for the turn under way. `Added` follows once the
+    /// agent has read it: in that turn, or, if that was past taking more, in
+    /// one of its own straight after. `false`: this agent can't.
+    fn add(&mut self, _text: &str, _images: &[Image]) -> impl Future<Output = std::io::Result<bool>> + Send {
+        async { Ok(false) }
+    }
+    /// Ask the agent to stop the current turn, and to forget what was added
+    /// that it hasn't read. It still ends with `TurnEnd`.
     fn interrupt(&mut self) -> impl Future<Output = std::io::Result<()>> + Send;
     /// Queue the answer to an open permission question. `false` if `id`
     /// isn't open (already answered or withdrawn).
@@ -505,6 +524,11 @@ struct Turn {
     /// Its output is discarded; the memory update is sent once it ends.
     draining: bool,
     buf: String,
+    /// What was added to it (`Conn::add`) that the agent hasn't read yet.
+    unread: usize,
+    /// The agent ended it with something added still unread: it goes on
+    /// with that by itself.
+    over: Option<tokio::time::Instant>,
 }
 
 /// What `on_event` leaves for the caller to do.
@@ -634,6 +658,34 @@ impl<B: Backend, F: Fn(AgentEvent)> Session<B, F> {
         self.turn = Turn { active: true, ..Default::default() };
     }
 
+    /// Send something more for the turn under way.
+    async fn add(&mut self, prompt: Prompt) {
+        if !self.turn.active || self.turn.internal {
+            // It has just ended: this is a question of its own.
+            (self.emit)(AgentEvent::TurnStarted);
+            if self.turn.internal {
+                self.queued.push_back(prompt);
+            } else {
+                self.ask(&prompt).await;
+            }
+            return;
+        }
+        let Some(c) = self.conn.as_mut() else { return };
+        match c.add(&prompt.text, &prompt.images).await {
+            Ok(true) => self.turn.unread += 1,
+            Ok(false) => eprintln!("fsc: {} can't be told more while it works", self.backend.program()),
+            // It's gone: its output ending says so.
+            Err(e) => eprintln!("fsc: could not tell the agent more: {e}"),
+        }
+    }
+
+    /// The turn ended, and the agent never went on with what was added.
+    fn on_unread(&mut self) {
+        eprintln!("fsc: the agent didn't take what was added");
+        self.turn = Turn::default();
+        (self.emit)(AgentEvent::TurnDone { ok: true, interrupted: false, error: None });
+    }
+
     async fn ask_queued(&mut self) {
         if self.switch_to.is_some() {
             // They're for the next agent.
@@ -758,6 +810,7 @@ impl<B: Backend, F: Fn(AgentEvent)> Session<B, F> {
                 }
                 self.ask(&prompt).await;
             }
+            Req::Add(prompt) => self.add(prompt).await,
             Req::Answer { id, answer } => {
                 if let Some(c) = self.conn.as_mut()
                     && c.answer(&id, answer)
@@ -779,6 +832,12 @@ impl<B: Backend, F: Fn(AgentEvent)> Session<B, F> {
                     (self.emit)(AgentEvent::TurnDone { ok: true, interrupted: true, error: None });
                 } else if self.interrupt().await {
                     self.turn.interrupted = true;
+                    if self.turn.over.is_some() {
+                        // It was between that turn and the next: there may be
+                        // no end of one to come.
+                        self.turn = Turn::default();
+                        (self.emit)(AgentEvent::TurnDone { ok: true, interrupted: true, error: None });
+                    }
                 }
             }
             Req::Rotate { save, last } => {
@@ -987,8 +1046,10 @@ where
         } else {
             internal_deadline = None;
         }
+        let unread = s.turn.over.map(|t| t + UNREAD_TIMEOUT);
         tokio::select! {
             _ = sleep_until_opt(internal_deadline) => s.on_timeout().await,
+            _ = sleep_until_opt(unread) => s.on_unread(),
             req = rx.recv() => match req {
                 None => return None,
                 Some(req) => s.on_request(req).await,
@@ -1011,7 +1072,11 @@ fn on_event<F: Fn(AgentEvent)>(event: Event, turn: &mut Turn, emit: &F) -> After
             *turn = Turn { active: true, ..Default::default() };
             emit(AgentEvent::TurnStarted);
         }
-        Event::TurnStart => {}
+        Event::TurnStart => turn.over = None,
+        Event::Added => {
+            turn.unread = turn.unread.saturating_sub(1);
+            turn.over = None;
+        }
         // Output outside any turn (the end of one already ended): showing it
         // would leave the app waiting for an end that won't come.
         Event::TextStart | Event::Text(_) | Event::ToolUse { .. } if !turn.active => {}
@@ -1066,6 +1131,11 @@ fn on_event<F: Fn(AgentEvent)>(event: Event, turn: &mut Turn, emit: &F) -> After
             if !turn.active {
                 return After::Nothing;
             }
+            if success && turn.unread > 0 && !turn.interrupted && !turn.internal {
+                // Not the end: it answers what was added next.
+                turn.over = Some(tokio::time::Instant::now());
+                return After::Nothing;
+            }
             let error = || error.clone().unwrap_or_else(|| "the agent reported an error".into());
             if turn.internal {
                 let done = if turn.draining {
@@ -1108,6 +1178,9 @@ const START_RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(5)
 
 /// Longest a hidden end-of-session turn (drain + memory update) may take.
 const INTERNAL_TURN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+/// How long an agent that ended a turn with something added unread has to
+/// go on with it.
+const UNREAD_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(if cfg!(test) { 300 } else { 10_000 });
 
 async fn sleep_until_opt(deadline: Option<tokio::time::Instant>) {
     match deadline {
@@ -1365,6 +1438,7 @@ mod tests {
                         Event::Permission { ask, auto: kind == "auto" }
                     }
                     "begin" => Event::TurnStart,
+                    "added" => Event::Added,
                     "tool" => Event::ToolUse { name: arg.into() },
                     "end" => Event::TurnEnd { ok: true, error: None },
                     "fail" => Event::TurnEnd { ok: false, error: Some(arg.into()) },
@@ -1381,6 +1455,10 @@ mod tests {
                 let pictures = if images.is_empty() { String::new() } else { format!(" +{} image", images.len()) };
                 self.fake.note(format!("prompt {shown}{pictures}"));
                 Ok(())
+            }
+            async fn add(&mut self, text: &str, _: &[Image]) -> std::io::Result<bool> {
+                self.fake.note(format!("add {text}"));
+                Ok(true)
             }
             async fn interrupt(&mut self) -> std::io::Result<()> {
                 self.fake.note("interrupt".into());
@@ -1459,6 +1537,68 @@ mod tests {
     impl Drop for Harness {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.home);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_remark_is_part_of_the_turn() {
+        let mut h = Harness::new("remark");
+        // Read in time: one turn, as ever.
+        h.send(Req::Ask("look it up".into()));
+        h.send(Req::Add("also in French".into()));
+        h.settle().await;
+        for m in ["added", "text:voilà", "end"] {
+            h.fake.say(m);
+        }
+        assert!(matches!(h.next().await, AgentEvent::TextDelta(_)));
+        assert!(matches!(h.next().await, AgentEvent::TurnDone { ok: true, interrupted: false, .. }));
+        // Too late for that: the agent ends, and goes on with it by itself.
+        h.send(Req::Ask("again".into()));
+        h.send(Req::Add("also in German".into()));
+        h.settle().await;
+        for m in ["text:one", "end", "added", "begin", "start", "text:two", "end"] {
+            h.fake.say(m);
+        }
+        let mut text = String::new();
+        while let AgentEvent::TextDelta(t) = h.next().await {
+            text.push_str(&t);
+        }
+        assert_eq!(text, "one\n\ntwo");
+        // Nothing is under way any more: it's a question of its own.
+        h.send(Req::Add("also in Dutch".into()));
+        assert!(matches!(h.next().await, AgentEvent::TurnStarted));
+        h.settle().await;
+        assert_eq!(
+            h.fake.log()[1..],
+            ["prompt look it up", "add also in French", "prompt again", "add also in German", "prompt also in Dutch"]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_remark_never_leaves_the_app_busy() {
+        let mut h = Harness::new("unread");
+        // The agent never says it read it.
+        h.send(Req::Ask("look it up".into()));
+        h.send(Req::Add("also in French".into()));
+        h.settle().await;
+        h.fake.say("end");
+        let done = tokio::time::timeout(UNREAD_TIMEOUT * 2, h.events.recv()).await.unwrap().unwrap();
+        assert!(matches!(done, AgentEvent::TurnDone { ok: true, interrupted: false, .. }));
+        // Stopped, before it's read and between the two turns.
+        for between in [false, true] {
+            h.send(Req::Ask("again".into()));
+            h.send(Req::Add("also in German".into()));
+            h.settle().await;
+            if between {
+                h.fake.say("end");
+                h.settle().await;
+            }
+            h.send(Req::Interrupt);
+            h.settle().await;
+            if !between {
+                h.fake.say("end");
+            }
+            assert!(matches!(h.next().await, AgentEvent::TurnDone { interrupted: true, .. }));
         }
     }
 

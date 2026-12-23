@@ -55,6 +55,7 @@
 "Acrylic" = "Acryl"
 "Colours" = "Kleuren"
 "Qt theme" = "Qt-thema"
+"ADDED TO WHAT IT'S DOING" = "TOEGEVOEGD AAN WAAR HET MEE BEZIG IS"
 "GTK theme" = "GTK-thema"
 "App's own" = "Van de app zelf"
 "Settings…" = "Instellingen…"
@@ -71,10 +72,13 @@
 "microphone not connected" = "microfoon niet aangesloten"
 
 # Status line
+"NOT ASKED" = "NIET GEVRAAGD"
 "READY" = "KLAAR"
 "LISTENING" = "LUISTERT"
 "HEARING" = "HOORT"
+"STILL LISTENING · SAY {stop} TO STOP IT" = "LUISTERT NOG · ZEG {stop} OM TE STOPPEN"
 "THINKING" = "DENKT NA"
+"WAITING ITS TURN" = "WACHT OP ZIJN BEURT"
 "WORKING" = "WERKT"
 "RESPONDING" = "ANTWOORDT"
 "ALLOW?" = "TOESTAAN?"

@@ -55,6 +55,7 @@
 "Acrylic" = "Akrilik"
 "Colours" = "Renkler"
 "Qt theme" = "Qt teması"
+"ADDED TO WHAT IT'S DOING" = "ŞU AN YAPTIĞI İŞE EKLENDİ"
 "GTK theme" = "GTK teması"
 "App's own" = "Uygulamanın kendi"
 "Settings…" = "Ayarlar…"
@@ -71,10 +72,13 @@
 "microphone not connected" = "mikrofon bağlı değil"
 
 # Status line
+"NOT ASKED" = "SORULMADI"
 "READY" = "HAZIR"
 "LISTENING" = "DİNLİYOR"
 "HEARING" = "ANLIYOR"
+"STILL LISTENING · SAY {stop} TO STOP IT" = "HÂLÂ DİNLİYOR · DURDURMAK İÇİN {stop} DE"
 "THINKING" = "DÜŞÜNÜYOR"
+"WAITING ITS TURN" = "SIRASINI BEKLİYOR"
 "WORKING" = "ÇALIŞIYOR"
 "RESPONDING" = "YANITLIYOR"
 "ALLOW?" = "İZİN?"

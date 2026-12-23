@@ -55,6 +55,7 @@
 "Acrylic" = "Akryl"
 "Colours" = "Färger"
 "Qt theme" = "Qt-tema"
+"ADDED TO WHAT IT'S DOING" = "TILLAGT TILL DET SOM PÅGÅR"
 "GTK theme" = "GTK-tema"
 "App's own" = "Appens egna"
 "Settings…" = "Inställningar…"
@@ -71,10 +72,13 @@
 "microphone not connected" = "mikrofon inte ansluten"
 
 # Status line
+"NOT ASKED" = "INTE FRÅGAT"
 "READY" = "REDO"
 "LISTENING" = "LYSSNAR"
 "HEARING" = "TOLKAR"
+"STILL LISTENING · SAY {stop} TO STOP IT" = "LYSSNAR FORTFARANDE · SÄG {stop} FÖR ATT AVBRYTA"
 "THINKING" = "TÄNKER"
+"WAITING ITS TURN" = "VÄNTAR PÅ SIN TUR"
 "WORKING" = "ARBETAR"
 "RESPONDING" = "SVARAR"
 "ALLOW?" = "TILLÅTA?"

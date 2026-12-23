@@ -55,6 +55,7 @@
 "Acrylic" = "Acrilic"
 "Colours" = "Culori"
 "Qt theme" = "Tema Qt"
+"ADDED TO WHAT IT'S DOING" = "ADĂUGAT LA CE FACE ACUM"
 "GTK theme" = "Tema GTK"
 "App's own" = "Ale aplicației"
 "Settings…" = "Setări…"
@@ -71,10 +72,13 @@
 "microphone not connected" = "microfon neconectat"
 
 # Status line
+"NOT ASKED" = "NEÎNTREBAT"
 "READY" = "GATA"
 "LISTENING" = "ASCULT"
 "HEARING" = "TRANSCRIU"
+"STILL LISTENING · SAY {stop} TO STOP IT" = "ÎNCĂ ASCULTĂ · SPUNE {stop} CA SĂ SE OPREASCĂ"
 "THINKING" = "GÂNDESC"
+"WAITING ITS TURN" = "ÎȘI AȘTEAPTĂ RÂNDUL"
 "WORKING" = "LUCREZ"
 "RESPONDING" = "RĂSPUND"
 "ALLOW?" = "PERMIȚI?"

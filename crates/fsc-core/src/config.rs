@@ -213,6 +213,10 @@ pub struct VoiceConfig {
     /// In a conversation, talking over a spoken reply stops it and takes
     /// what's said as the next question (a nod, "mm-hm", lets it go on).
     pub interrupt: bool,
+    /// Go on listening while the agent works, in a conversation. What's said
+    /// then doesn't stop the work: it's added to it ("also…", "actually…")
+    /// or waits its turn. Off: anything new stops it, as "stop" does.
+    pub keep_listening: bool,
     /// Short spoken commands ("stop", "louder", "say that again", "new
     /// conversation") are done by the assistant itself, not sent to the agent.
     pub commands: bool,
@@ -266,6 +270,7 @@ impl Default for VoiceConfig {
             only_my_voice: OnlyMyVoice::All,
             cancel_echo: true,
             interrupt: true,
+            keep_listening: true,
             commands: true,
             volume: 1.0,
             hold_mic_while_speaking: true,
@@ -354,6 +359,13 @@ impl AgentKind {
             AgentKind::OpenCode => "opencode",
             AgentKind::Acp => "acp",
         }
+    }
+
+    /// Whether it can be told more while it works (`AgentHandle::add`). The
+    /// Agent Client Protocol has no way to: a second prompt waits, or
+    /// replaces the first, as the agent pleases.
+    pub fn takes_more(self) -> bool {
+        self == AgentKind::Claude
     }
 
     pub fn from_key(s: &str) -> Option<Self> {

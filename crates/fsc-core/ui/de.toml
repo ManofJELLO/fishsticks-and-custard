@@ -55,6 +55,7 @@
 "Acrylic" = "Acryl"
 "Colours" = "Farben"
 "Qt theme" = "Qt-Design"
+"ADDED TO WHAT IT'S DOING" = "ZUR LAUFENDEN AUFGABE HINZUGEFÜGT"
 "GTK theme" = "GTK-Design"
 "App's own" = "Eigene der App"
 "Settings…" = "Einstellungen…"
@@ -71,10 +72,13 @@
 "microphone not connected" = "Mikrofon nicht verbunden"
 
 # Status line (the dot font has capitals, some accented, and Cyrillic)
+"NOT ASKED" = "NICHT GEFRAGT"
 "READY" = "BEREIT"
 "LISTENING" = "HÖRT ZU"
 "HEARING" = "ERKENNT"
+"STILL LISTENING · SAY {stop} TO STOP IT" = "HÖRT WEITER ZU · {stop} HÄLT ES AN"
 "THINKING" = "DENKT"
+"WAITING ITS TURN" = "WARTET, BIS ES DRAN IST"
 "WORKING" = "ARBEITET"
 "RESPONDING" = "ANTWORTET"
 "ALLOW?" = "ERLAUBEN?"

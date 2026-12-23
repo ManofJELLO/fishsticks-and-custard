@@ -1397,3 +1397,65 @@ fn a_reply_ends_when_the_speaker_is_gone() {
         assert_eq!(events.try_iter().filter(|e| matches!(e, AudioEvent::SpeakingDone)).count(), ends as usize);
     }
 }
+
+#[test]
+fn a_reply_waits_for_the_user_not_for_silence() {
+    let (tx, events) = mpsc::channel();
+    let mut e = Engine::new(VoiceConfig::default(), move |ev| {
+        let _ = tx.send(ev);
+    });
+    e.conversation = true;
+    let listen = |e: &mut Engine<_>, follow_up: bool, working: bool| {
+        e.held = None;
+        e.begin_listening(Mic::heard(&[0.0; 16]), follow_up, Vec::new(), true, false);
+        e.listening.as_mut().unwrap().working = working;
+        let mut s = Speaking::new(Player::silent(MIC_RATE));
+        s.queue.push_back("Here it is.".into());
+        e.speaking = Some(s);
+    };
+    let gave_way = || events.try_iter().any(|e| matches!(e, AudioEvent::GaveWay));
+    // Nobody is speaking: the mic goes back to listening for an interruption.
+    listen(&mut e, true, true);
+    assert!(!e.wait_for_user());
+    assert!(gave_way() && e.listening.is_none() && e.held.is_some());
+    // The user is: it waits, and a moment more once they're done.
+    listen(&mut e, true, true);
+    e.listening.as_mut().unwrap().speech_start = Some(0);
+    assert!(e.wait_for_user());
+    assert!(!gave_way() && e.listening.is_some());
+    e.listening = None;
+    e.speak_after = Some(Instant::now());
+    assert!(e.wait_for_user());
+    e.speak_after = Instant::now().checked_sub(AFTER_USER * 2);
+    assert!(!e.wait_for_user());
+    // They pressed the talk key to speak.
+    listen(&mut e, false, false);
+    assert!(e.wait_for_user());
+    listen(&mut e, true, true);
+    e.command(Cmd::Listen { follow_up: false, dictate: false, working: false });
+    let l = e.listening.as_ref().unwrap();
+    assert!(l.anyone && !l.follow_up && !l.working);
+    // What's being said already isn't cut off by it.
+    listen(&mut e, true, true);
+    e.listening.as_mut().unwrap().speech_start = Some(0);
+    e.speaking.as_mut().unwrap().active = true;
+    assert!(!e.wait_for_user() && e.listening.is_some());
+}
+
+#[test]
+fn listening_along_doesnt_hang_up() {
+    let mut e = Engine::new(VoiceConfig::default(), |_| {});
+    e.conversation = true;
+    let long_ago = Instant::now().checked_sub(Duration::from_secs(600));
+    e.begin_listening(Mic::heard(&[]), true, Vec::new(), true, false);
+    let l = e.listening.as_mut().unwrap();
+    (l.working, l.live) = (true, long_ago);
+    // The agent is done: the wait for a follow-up starts now.
+    e.command(Cmd::Listen { follow_up: true, dictate: false, working: false });
+    let l = e.listening.as_ref().unwrap();
+    assert!(!l.working && l.live.unwrap().elapsed() < Duration::from_secs(5));
+    // Asked again, it isn't put off.
+    e.listening.as_mut().unwrap().live = long_ago;
+    e.command(Cmd::Listen { follow_up: true, dictate: false, working: false });
+    assert_eq!(e.listening.as_ref().unwrap().live, long_ago);
+}

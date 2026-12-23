@@ -4,6 +4,10 @@
 #[allow(clippy::wildcard_imports)]
 use super::*;
 
+/// How long after the user is done speaking a reply that waited for that
+/// starts: enough for the UI to say what becomes of it.
+pub(crate) const AFTER_USER: Duration = Duration::from_millis(150);
+
 pub(crate) struct Speaking {
     pub(crate) player: Player,
     /// Sentences not yet given to the voice.
@@ -102,7 +106,34 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         }
     }
 
+    /// There's something to say, and it isn't said over the user: while they
+    /// speak (or are to, having pressed the talk key) it waits until they're
+    /// done. Only waiting to see whether they will gives way to it.
+    pub(crate) fn wait_for_user(&mut self) -> bool {
+        if !self.speaking.as_ref().is_some_and(|s| !s.active && s.more()) {
+            return false;
+        }
+        match &self.listening {
+            Some(l) if l.dictate => false,
+            Some(l) if !l.follow_up || l.anyone || l.speech_start.is_some() => true,
+            Some(_) => {
+                if let Some(l) = self.listening.take() {
+                    if self.conversation {
+                        self.held = Some(Held::new(l.mic));
+                    } else {
+                        self.park_mic(l.mic);
+                    }
+                }
+                (self.emit)(AudioEvent::GaveWay);
+                false
+            }
+            // Just done: the UI may want none of it said ("stop").
+            None => self.speak_after.is_some_and(|t| t.elapsed() < AFTER_USER),
+        }
+    }
+
     pub(crate) fn step_speak(&mut self) {
+        let wait = self.wait_for_user();
         let Some(s) = self.speaking.as_mut() else { return };
         s.player.revive_if_dead();
         if s.player.gone_for().is_some_and(|t| t > SPEAKER_GONE_MAX) {
@@ -117,7 +148,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             return;
         }
         if let Some(voice) = &self.tts {
-            while s.making && let Some(made) = voice.made() {
+            while !wait && s.making && let Some(made) = voice.made() {
                 match made {
                     Made::Part(pcm) => {
                         if std::mem::take(&mut s.mentions) {
@@ -175,7 +206,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 s.dry_since.get_or_insert_with(Instant::now);
             }
             if let Some(stt) = &self.stt {
-                stt.speech_first(s.making && left < SPEECH_LOW);
+                stt.speech_first(!wait && s.making && left < SPEECH_LOW);
             }
         }
         if s.active && !s.more() && !s.player.busy(SPEECH_TAIL) {

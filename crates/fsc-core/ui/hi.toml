@@ -56,6 +56,7 @@
 "Acrylic" = "ऐक्रेलिक"
 "Colours" = "रंग"
 "Qt theme" = "Qt थीम"
+"ADDED TO WHAT IT'S DOING" = "चल रहे काम में जोड़ा गया"
 "GTK theme" = "GTK थीम"
 "App's own" = "ऐप के अपने"
 "Settings…" = "सेटिंग्स…"
@@ -72,10 +73,13 @@
 "microphone not connected" = "माइक्रोफ़ोन जुड़ा नहीं है"
 
 # Status line
+"NOT ASKED" = "नहीं पूछा गया"
 "READY" = "तैयार"
 "LISTENING" = "सुन रहा है"
 "HEARING" = "पहचान रहा है"
+"STILL LISTENING · SAY {stop} TO STOP IT" = "अब भी सुन रहा है · रोकने के लिए {stop} कहें"
 "THINKING" = "सोच रहा है"
+"WAITING ITS TURN" = "अपनी बारी का इंतज़ार"
 "WORKING" = "काम कर रहा है"
 "RESPONDING" = "जवाब दे रहा है"
 "ALLOW?" = "अनुमति?"
