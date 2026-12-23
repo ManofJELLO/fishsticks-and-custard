@@ -661,7 +661,13 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 // Before stopping: speech still playing means this isn't
                 // an answer to it yet.
                 let quiet = !self.speech_audible(ECHO_GUARD);
-                self.stop_speaking();
+                // What's still to be said is kept if it waits for the user,
+                // who has only pressed the talk key to be heard; or if it
+                // came just as this did, and has right of way.
+                let kept = if follow_up { true } else { self.listening.is_some() && !dictate };
+                if !kept || self.speaking.as_ref().is_some_and(|s| s.active) {
+                    self.stop_speaking();
+                }
                 if dictate && let Some(l) = self.listening.take() {
                     // Not a question after all.
                     self.park_mic(l.mic);
@@ -671,11 +677,9 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                     // pressed it is who to listen to, however quiet.
                     l.gate.open();
                     l.anyone = true;
-                    if std::mem::take(&mut l.working) {
-                        // With the reply to come, not for long.
-                        l.follow_up = false;
-                        l.live = l.live.map(|_| Instant::now());
-                    }
+                    // Not for long, though: a reply waits for it.
+                    (l.working, l.follow_up) = (false, false);
+                    l.live = l.live.map(|_| Instant::now());
                     return;
                 }
                 let nothing = || answer(dictate, String::new());
@@ -1025,10 +1029,15 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     }
 
     fn finish(&mut self, l: Listening) {
+        self.hear_out(l);
+        // What to do with what was said comes first: the reply waited for it.
+        // (From now: transcribing it took a while.)
+        self.speak_after = Some(Instant::now());
+    }
+
+    fn hear_out(&mut self, l: Listening) {
         let Listening { mic, mut pcm, speech_start, last_speech, follow_up, gate, ahead, dictate, working, .. } = l;
         pcm.extend(mic.drain());
-        // What to do with what was said comes first: the reply waited for it.
-        self.speak_after = Some(Instant::now());
         if dictate {
             // Nothing to answer: the mic goes back to the wake phrase.
             self.park_mic(mic);

@@ -347,7 +347,8 @@ impl Conn for ClaudeConn {
     /// ends the turn and answers it in the next.
     async fn add(&mut self, text: &str, images: &[super::Image]) -> std::io::Result<bool> {
         let id = message_id();
-        let msg = json!({ "type": "user", "uuid": id, "message": { "role": "user", "content": user_content(text, images) } });
+        let text = format!("(The user said this while you were working. Take it into account and carry on.)\n\n{text}");
+        let msg = json!({ "type": "user", "uuid": id, "message": { "role": "user", "content": user_content(&text, images) } });
         write_line(&mut self.stdin, &msg).await?;
         self.added.push(id);
         Ok(true)

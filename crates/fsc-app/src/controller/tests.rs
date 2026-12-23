@@ -449,3 +449,138 @@ fn hanging_up_leaves_the_work_and_what_waits() {
     r.agent(done(false));
     assert_eq!(r.told().0, ["ask What's the weather like?"]);
 }
+
+const MEETINGS: &str = "You have two meetings today, both of them online. ";
+
+#[test]
+fn a_mic_thats_gone_isnt_tried_all_the_while() {
+    let mut r = at_work(|_| {});
+    r.told();
+    let mut again = 0;
+    for _ in 0..50 {
+        r.audio(AudioEvent::MicMissing(Some("Headset".into())));
+        r.audio(AudioEvent::Transcript(String::new()));
+        again += r.told().1.iter().filter(|a| **a == "listen along").count();
+    }
+    assert!(again < 5, "{again}");
+    // After the reply it's tried as ever, and then it hangs up.
+    r.agent(done(false));
+    assert_eq!(r.told().1, ["follow up"]);
+}
+
+#[test]
+fn what_waited_is_answered_as_text_once_hung_up() {
+    let mut r = at_work(|_| {});
+    says(&mut r, "What's the weather like?");
+    r.with(Controller::hide);
+    r.agent(done(false));
+    assert_eq!(r.told().0.last().unwrap(), "ask What's the weather like?");
+    r.agent(AgentEvent::TextDelta("It is sunny today, and quite warm outside. ".into()));
+    r.agent(done(false));
+    let audio = r.told().1;
+    assert!(!audio.contains(&"speak"), "{audio:?}");
+}
+
+#[test]
+fn nothing_is_asked_while_it_learns_a_voice() {
+    let mut r = at_work(|_| {});
+    says(&mut r, "What's the weather like?");
+    r.with(|c| c.my_voice(Some("learn")));
+    let item = r.c.st.learning.as_ref().unwrap().item;
+    r.told();
+    r.agent(done(true));
+    assert!(r.told().0.is_empty());
+    r.with(|c| c.learned(item, Err("too quiet".into())));
+    assert_eq!(r.told().0, ["ask What's the weather like?"]);
+}
+
+#[test]
+fn what_was_said_over_a_reply_goes_first_and_says_so() {
+    let mut r = at_work(|_| {});
+    says(&mut r, "What's the weather like?");
+    r.agent(AgentEvent::TextDelta(MEETINGS.into()));
+    r.audio(AudioEvent::GaveWay);
+    r.audio(AudioEvent::SpeakingStarted);
+    r.told();
+    r.audio(AudioEvent::Interrupted { cut: Some("You have two".into()) });
+    r.audio(AudioEvent::SpeakingDone);
+    r.agent(done(true));
+    r.audio(AudioEvent::Transcribing);
+    r.audio(AudioEvent::Transcript("No, I meant tomorrow.".into()));
+    r.agent(done(false));
+    let agent = r.told().0;
+    assert_eq!(agent.len(), 3, "{agent:?}");
+    assert!(agent[1].contains("\"You have two\"") && agent[1].ends_with("No, I meant tomorrow."), "{agent:?}");
+    assert_eq!(agent[2], "ask What's the weather like?");
+}
+
+#[test]
+fn what_waits_is_asked_once_nothing_keeps_it() {
+    // A dictation, heard or stopped.
+    for stopped in [false, true] {
+        let mut r = Rig::new(|_| {});
+        r.with(|c| c.ask("tidy my notes", false));
+        r.with(|c| c.submit("what time is it"));
+        r.c.st.dictating = Some(Dictation { started: Instant::now(), target: None, heard: false });
+        r.agent(done(false));
+        assert_eq!(r.told().0, ["ask tidy my notes"]);
+        r.with(|c| if stopped { c.stop() } else { c.dictated(String::new()) });
+        assert_eq!(r.told().0, ["ask what time is it"]);
+    }
+    // A question with no turn going.
+    let mut r = Rig::new(|_| {});
+    let (reply, _answer) = tokio::sync::oneshot::channel();
+    r.with(|c| c.capture_event(crate::Capture::Begin { ask: true, reply }));
+    r.with(|c| c.submit("what time is it"));
+    assert!(r.told().0.is_empty());
+    let id = r.c.st.asks[0].ask.id.clone();
+    r.with(|c| c.answer_button(&id, "DENY"));
+    assert_eq!(r.told().0, ["ask what time is it"]);
+}
+
+#[test]
+fn asking_what_waited_leaves_the_view_alone() {
+    let mut r = Rig::new(|_| {});
+    r.with(|c| c.ask("tidy my notes", false));
+    r.with(|c| c.submit("what time is it"));
+    r.with(Controller::flush);
+    r.c.effects.clear();
+    r.agent(done(false));
+    r.with(Controller::flush);
+    assert_eq!(r.told().0.len(), 2);
+    let moves = |e: &Effect| matches!(e, Effect::Scroll { force: true } | Effect::ClearPick);
+    assert!(!r.c.effects.iter().any(moves));
+}
+
+#[test]
+fn a_new_session_is_marked_above_its_first_question() {
+    let mut r = Rig::new(|_| {});
+    r.with(|c| c.ask("the old one", false));
+    r.agent(done(false));
+    r.c.st.last_activity = Instant::now().checked_sub(Duration::from_secs(3600 * 5));
+    assert!(r.c.session_idle());
+    r.with(|c| c.ask("the new one", false));
+    let at = |t: &str| r.c.history.place(t).unwrap();
+    assert!(at("the old one") < at("NEW SESSION") && at("NEW SESSION") < at("the new one"));
+}
+
+#[test]
+fn a_remark_too_late_to_add_is_asked_next() {
+    let mut r = at_work(|_| {});
+    says(&mut r, "What's the weather like?");
+    says(&mut r, "Also check Sunday.");
+    r.told();
+    // The turn had ended, and the next question is asked already.
+    r.agent(done(false));
+    r.agent(AgentEvent::NotAdded("Also check Sunday.".into()));
+    assert_eq!(r.told().0, ["ask What's the weather like?"]);
+    r.agent(done(false));
+    assert_eq!(r.told().0, ["ask Also check Sunday."]);
+    // Stopped meanwhile, it isn't.
+    let mut r = at_work(|_| {});
+    says(&mut r, "Also check Sunday.");
+    says(&mut r, "Stop.");
+    r.agent(AgentEvent::NotAdded("Also check Sunday.".into()));
+    r.agent(done(true));
+    assert!(!r.told().0.iter().any(|a| a.starts_with("ask Also")));
+}

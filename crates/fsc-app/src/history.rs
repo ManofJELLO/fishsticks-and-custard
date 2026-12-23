@@ -150,6 +150,15 @@ impl History {
         Some(self.insert_at(i, b))
     }
 
+    /// Add an item of its own just before `group`. Nothing if that's gone, or
+    /// there's nothing above it.
+    pub fn insert_item_before(&mut self, group: u64, kind: Kind, text: &str) -> Option<u64> {
+        let at = self.blocks.iter().position(|b| b.group == group).filter(|at| *at > 0)?;
+        let own = self.new_group();
+        let b = self.block(own, kind, text);
+        Some(self.insert_at(at, b))
+    }
+
     /// A permission card before block `before` (its exchange's reply), or as
     /// an item of its own when there's no such block: a question is never
     /// left out of sight.
@@ -241,6 +250,12 @@ impl History {
                 self.ops.push(Op::Update(i, self.blocks[i].clone()));
             }
         }
+    }
+
+    /// Where the first block with `text` in it is.
+    #[cfg(test)]
+    pub fn place(&self, text: &str) -> Option<usize> {
+        self.blocks.iter().position(|b| b.text.contains(text))
     }
 
     #[cfg(test)]

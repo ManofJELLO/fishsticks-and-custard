@@ -61,6 +61,9 @@ pub enum AgentEvent {
     /// The agent began a turn by itself, not for a prompt: e.g. Claude
     /// reporting on a background task it started in an earlier reply.
     TurnStarted,
+    /// What `add` was given isn't part of the turn: that had just ended, or
+    /// the agent can't take more. It's for the app to ask in its turn.
+    NotAdded(String),
     /// The turn finished.
     TurnDone { ok: bool, interrupted: bool, error: Option<String> },
     /// The agent process went away. It is restarted on the next prompt.
@@ -527,7 +530,7 @@ struct Turn {
     /// What was added to it (`Conn::add`) that the agent hasn't read yet.
     unread: usize,
     /// The agent ended it with something added still unread: it goes on
-    /// with that by itself.
+    /// with that by itself, or has by this time.
     over: Option<tokio::time::Instant>,
 }
 
@@ -658,29 +661,37 @@ impl<B: Backend, F: Fn(AgentEvent)> Session<B, F> {
         self.turn = Turn { active: true, ..Default::default() };
     }
 
-    /// Send something more for the turn under way.
+    /// Send something more for the turn under way. If that has just ended
+    /// it's a question of its own: the app has others waiting, maybe sent.
     async fn add(&mut self, prompt: Prompt) {
-        if !self.turn.active || self.turn.internal {
-            // It has just ended: this is a question of its own.
-            (self.emit)(AgentEvent::TurnStarted);
-            if self.turn.internal {
-                self.queued.push_back(prompt);
-            } else {
-                self.ask(&prompt).await;
+        let mut taken = false;
+        if self.turn.active
+            && !self.turn.internal
+            && let Some(c) = self.conn.as_mut()
+        {
+            match c.add(&prompt.text, &prompt.images).await {
+                Ok(true) => taken = true,
+                Ok(false) => eprintln!("fsc: {} can't be told more while it works", self.backend.program()),
+                Err(e) => eprintln!("fsc: could not tell the agent more: {e}"),
             }
-            return;
         }
-        let Some(c) = self.conn.as_mut() else { return };
-        match c.add(&prompt.text, &prompt.images).await {
-            Ok(true) => self.turn.unread += 1,
-            Ok(false) => eprintln!("fsc: {} can't be told more while it works", self.backend.program()),
-            // It's gone: its output ending says so.
-            Err(e) => eprintln!("fsc: could not tell the agent more: {e}"),
+        if taken {
+            self.turn.unread += 1;
+        } else {
+            (self.emit)(AgentEvent::NotAdded(prompt.text));
         }
     }
 
     /// The turn ended, and the agent never went on with what was added.
-    fn on_unread(&mut self) {
+    async fn on_unread(&mut self) {
+        if self.turn.internal {
+            // Nor was it to: it was withdrawn, for the memory update.
+            if !self.begin_save().await {
+                self.restart().await;
+                self.ask_queued().await;
+            }
+            return;
+        }
         eprintln!("fsc: the agent didn't take what was added");
         self.turn = Turn::default();
         (self.emit)(AgentEvent::TurnDone { ok: true, interrupted: false, error: None });
@@ -857,8 +868,11 @@ impl<B: Backend, F: Fn(AgentEvent)> Session<B, F> {
                         // The agent is still producing that reply: stop it and
                         // ask for the memory update once it has ended, so its
                         // output isn't mistaken for the update.
+                        // (Between that turn and one about something added,
+                        // which this withdraws, there may be no end to come.)
+                        let over = self.turn.over.map(|_| tokio::time::Instant::now() + WITHDRAWN_TIMEOUT);
                         if self.turn.interrupted || self.interrupt().await {
-                            self.turn = Turn { active: true, internal: true, draining: true, ..Default::default() };
+                            self.turn = Turn { active: true, internal: true, draining: true, over, ..Default::default() };
                             return;
                         }
                     }
@@ -1046,10 +1060,10 @@ where
         } else {
             internal_deadline = None;
         }
-        let unread = s.turn.over.map(|t| t + UNREAD_TIMEOUT);
+        let unread = s.turn.over;
         tokio::select! {
             _ = sleep_until_opt(internal_deadline) => s.on_timeout().await,
-            _ = sleep_until_opt(unread) => s.on_unread(),
+            _ = sleep_until_opt(unread) => s.on_unread().await,
             req = rx.recv() => match req {
                 None => return None,
                 Some(req) => s.on_request(req).await,
@@ -1133,7 +1147,7 @@ fn on_event<F: Fn(AgentEvent)>(event: Event, turn: &mut Turn, emit: &F) -> After
             }
             if success && turn.unread > 0 && !turn.interrupted && !turn.internal {
                 // Not the end: it answers what was added next.
-                turn.over = Some(tokio::time::Instant::now());
+                turn.over = Some(tokio::time::Instant::now() + UNREAD_TIMEOUT);
                 return After::Nothing;
             }
             let error = || error.clone().unwrap_or_else(|| "the agent reported an error".into());
@@ -1181,6 +1195,8 @@ const INTERNAL_TURN_TIMEOUT: std::time::Duration = std::time::Duration::from_sec
 /// How long an agent that ended a turn with something added unread has to
 /// go on with it.
 const UNREAD_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(if cfg!(test) { 300 } else { 10_000 });
+/// The same, once that has been withdrawn: it may only just have begun.
+const WITHDRAWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
 
 async fn sleep_until_opt(deadline: Option<tokio::time::Instant>) {
     match deadline {
@@ -1564,13 +1580,15 @@ mod tests {
             text.push_str(&t);
         }
         assert_eq!(text, "one\n\ntwo");
-        // Nothing is under way any more: it's a question of its own.
+        // Nothing is under way any more: the app gets it back, and what it
+        // asked meanwhile isn't mixed up with it.
         h.send(Req::Add("also in Dutch".into()));
-        assert!(matches!(h.next().await, AgentEvent::TurnStarted));
+        h.send(Req::Ask("the next".into()));
+        assert!(matches!(h.next().await, AgentEvent::NotAdded(t) if t == "also in Dutch"));
         h.settle().await;
         assert_eq!(
             h.fake.log()[1..],
-            ["prompt look it up", "add also in French", "prompt again", "add also in German", "prompt also in Dutch"]
+            ["prompt look it up", "add also in French", "prompt again", "add also in German", "prompt the next"]
         );
     }
 
@@ -1599,6 +1617,35 @@ mod tests {
                 h.fake.say("end");
             }
             assert!(matches!(h.next().await, AgentEvent::TurnDone { interrupted: true, .. }));
+        }
+    }
+
+    /// Quitting then waited a minute, and lost the update.
+    #[tokio::test]
+    async fn an_unread_remark_doesnt_hold_up_the_memory() {
+        for goes_on in [false, true] {
+            let mut h = Harness::new(if goes_on { "unread-went-on" } else { "unread-save" });
+            h.send(Req::Ask("I like tea".into()));
+            h.send(Req::Add("also coffee".into()));
+            h.settle().await;
+            h.fake.say("end");
+            h.settle().await;
+            h.send(Req::Rotate { save: true, last: false });
+            assert!(matches!(h.next().await, AgentEvent::TurnDone { interrupted: true, .. }));
+            if goes_on {
+                // It had just begun to answer it: that's not the update.
+                for m in ["added", "begin", "text:noted", "end"] {
+                    h.fake.say(m);
+                }
+            } else {
+                tokio::time::sleep(WITHDRAWN_TIMEOUT * 3 / 2).await;
+            }
+            h.settle().await;
+            assert_eq!(h.fake.log()[3..], ["interrupt", "prompt <memory update>"]);
+            for m in ["start", "text:- likes tea", "end"] {
+                h.fake.say(m);
+            }
+            assert!(matches!(h.next().await, AgentEvent::MemorySaved { ok: true, facts: 1, .. }));
         }
     }
 

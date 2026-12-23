@@ -1435,6 +1435,16 @@ fn a_reply_waits_for_the_user_not_for_silence() {
     e.command(Cmd::Listen { follow_up: false, dictate: false, working: false });
     let l = e.listening.as_ref().unwrap();
     assert!(l.anyone && !l.follow_up && !l.working);
+    assert!(e.speaking.as_ref().unwrap().more(), "the reply that waits is kept");
+    // Nor for long, if they then say nothing.
+    listen(&mut e, true, false);
+    e.command(Cmd::Listen { follow_up: false, dictate: false, working: false });
+    assert!(!e.listening.as_ref().unwrap().follow_up && e.wait_for_user());
+    // One that came just as it was to listen is kept too.
+    listen(&mut e, true, true);
+    e.listening = None;
+    e.command(Cmd::Listen { follow_up: true, dictate: false, working: true });
+    assert!(e.speaking.as_ref().unwrap().more());
     // What's being said already isn't cut off by it.
     listen(&mut e, true, true);
     e.listening.as_mut().unwrap().speech_start = Some(0);

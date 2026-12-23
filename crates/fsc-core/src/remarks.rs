@@ -29,8 +29,8 @@ const ADDING: &[(&str, &[&str])] = &[
     ("hu", &["továbbá", "és még", "meg még", "ezenkívül", "még valami", "valójában", "igazából", "úgy értem", "úgy értettem"]),
     ("ro", &["de asemenea", "și încă ceva", "în plus", "a și", "de fapt", "adică", "vreau să spun", "am vrut să spun"]),
     ("zh", &["还有", "另外", "对了还有", "再加上", "其实", "我是说", "我的意思是"]),
-    ("ko", &["그리고", "또", "또한", "아 그리고", "하나 더", "사실", "내 말은"]),
-    ("hi", &["और", "साथ ही", "इसके अलावा", "एक और बात", "असल में", "दरअसल", "मेरा मतलब"]),
+    ("ko", &["또", "또한", "아 그리고", "하나 더", "사실", "내 말은"]),
+    ("hi", &["और हाँ", "और भी", "साथ ही", "इसके अलावा", "एक और बात", "असल में", "दरअसल", "मेरा मतलब"]),
     ("vi", &["ngoài ra", "thêm nữa", "còn nữa", "à và", "thật ra", "thực ra", "ý tôi là", "ý mình là"]),
     ("id", &["juga", "dan juga", "selain itu", "oh dan", "satu lagi", "sebenarnya", "maksud saya", "maksudku"]),
 ];
@@ -73,6 +73,9 @@ mod tests {
         assert!(!adds("Also, wie spät ist es?", "de"));
         assert!(adds("Außerdem noch für Sonntag.", "de"));
         assert!(adds("还有明天的天气", "zh") && !adds("还有", "zh"));
+        // A plain "and" begins the next question.
+        assert!(!adds("और पेरू की राजधानी क्या है?", "hi") && adds("और हाँ, रविवार भी देखो", "hi"));
+        assert!(!adds("그리고 페루의 수도는 어디야?", "ko") && adds("아 그리고 일요일도 확인해줘", "ko"));
         assert!(adds("Ещё проверь воскресенье", "ru"));
     }
 
