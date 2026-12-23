@@ -224,6 +224,8 @@ enum Req {
     /// End this session and start a fresh one. `save`: update long-term
     /// memory from it first. `last`: the app is quitting, so don't start one.
     Rotate { save: bool, last: bool },
+    /// For this session's memory update: what else was said during it.
+    AlsoSaid(String),
     Forget,
     /// End this session (saving memory first if `save`) and carry on with
     /// another agent.
@@ -260,6 +262,9 @@ impl AgentHandle {
             Req::Interrupt => "interrupt".into(),
             Req::Answer { id, answer } => format!("{id} {answer:?}"),
             Req::Rotate { .. } => "rotate".into(),
+            Req::AlsoSaid(text) => format!("also said {text}"),
+            Req::Forget => "forget".into(),
+            Req::Switch { .. } => "switch".into(),
             _ => "other".into(),
         };
         (Self { tx }, move || std::iter::from_fn(|| rx.try_recv().ok()).map(name).collect())
@@ -302,6 +307,12 @@ impl AgentHandle {
     /// `save`) and no new one is started.
     pub fn end(&self, save: bool) {
         let _ = self.tx.send(Req::Rotate { save, last: true });
+    }
+
+    /// Something said during this session that it doesn't know of, for its
+    /// memory update: tell it just before ending the session.
+    pub fn also_said(&self, text: impl Into<String>) {
+        let _ = self.tx.send(Req::AlsoSaid(text.into()));
     }
 
     /// Delete long-term memory and start a fresh session.
@@ -562,6 +573,9 @@ struct Session<B: Backend, F> {
     turn: Turn,
     /// The session has had real exchanges (worth saving to memory).
     dirty: bool,
+    /// What was said during the session that it doesn't know of
+    /// (`AgentHandle::also_said`).
+    also_said: String,
     /// Prompts that arrived while the memory update was running.
     queued: VecDeque<Prompt>,
     /// The app is quitting: sessions that end aren't replaced.
@@ -613,6 +627,7 @@ impl<B: Backend, F: Fn(AgentEvent)> Session<B, F> {
     /// is still started on demand if a prompt does arrive).
     async fn restart(&mut self) {
         self.dirty = false;
+        self.also_said.clear();
         if !self.closing && let Some(c) = self.conn.as_mut() {
             let prompt = session_prompt(&self.files, self.memory);
             match c.new_session(&self.home, &prompt).await {
@@ -726,7 +741,7 @@ impl<B: Backend, F: Fn(AgentEvent)> Session<B, F> {
     /// Ask the session for its memory update. `false` (and a failed
     /// `MemorySaved`) if it couldn't be sent.
     async fn begin_save(&mut self) -> bool {
-        let prompt = memory::update_prompt(&memory::load(&self.files));
+        let prompt = memory::update_prompt(&memory::load(&self.files), &self.also_said);
         let sent = match self.conn.as_mut() {
             Some(c) => c.prompt(&prompt, &[]).await,
             None => Err(std::io::Error::other("the agent is not running")),
@@ -822,6 +837,7 @@ impl<B: Backend, F: Fn(AgentEvent)> Session<B, F> {
                 self.ask(&prompt).await;
             }
             Req::Add(prompt) => self.add(prompt).await,
+            Req::AlsoSaid(text) => self.also_said = text,
             Req::Answer { id, answer } => {
                 if let Some(c) = self.conn.as_mut()
                     && c.answer(&id, answer)
@@ -1034,6 +1050,7 @@ where
         conn: None,
         turn: Turn::default(),
         dirty: false,
+        also_said: String::new(),
         queued,
         closing: false,
         start_error: None,

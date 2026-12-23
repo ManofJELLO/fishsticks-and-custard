@@ -356,7 +356,8 @@ stop the work:
 - More about the same thing, begun with *"also…"*, *"actually…"* or *"I meant…"*, is added
   to what it's doing. Only Claude Code can take more while it works; with another agent it
   waits its turn.
-- *"Stop"* or *"never mind"* ends all of the work, and drops what was waiting.
+- *"Stop"* or *"never mind"* ends all of the work, and drops what was waiting, also when you
+  say it over an answer. Anything else you say over one of the answers only stops that one.
 
 Working on several at once uses more of your agent's allowance. `parallel` under `[agent]`
 says how many, besides the first; with `0` each waits for the one before it.

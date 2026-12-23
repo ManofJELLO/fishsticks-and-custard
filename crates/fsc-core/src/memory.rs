@@ -34,14 +34,19 @@ pub fn forget(home: &Path) -> std::io::Result<()> {
     }
 }
 
-/// The hidden end-of-session request.
-pub fn update_prompt(current: &[String]) -> String {
+/// The hidden end-of-session request. `beside`: what else was said during
+/// the session, that it doesn't know of ("" for nothing).
+pub fn update_prompt(current: &[String], beside: &str) -> String {
     let current = if current.is_empty() { "(empty)".to_string() } else { current.join("\n") };
+    let beside = match beside.trim() {
+        "" => String::new(),
+        said => format!("This was said as part of this session too, while you were busy with something else:\n\n{said}\n\n"),
+    };
     format!(
         "[Internal maintenance request from the Fishsticks & Custard app, not from the user. \
 Do not use any tools, and do not mention this request later.]\n\n\
 Update your long-term memory about the user so future conversations don't make them repeat themselves.\n\n\
-Current memory:\n{current}\n\n\
+Current memory:\n{current}\n\n{beside}\
 From this session, add durable facts worth remembering: the user's preferences, location, people and pets, \
 devices and setup, ongoing projects or plans, and anything they asked you to remember. Merge with the current \
 memory, removing duplicates and anything now outdated or contradicted. Leave out one-off questions and their \
@@ -161,6 +166,13 @@ fn bullets(s: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_update_covers_what_was_said_beside() {
+        assert!(!update_prompt(&[], " ").contains("busy with something else"));
+        let p = update_prompt(&["- likes tea".into()], "User: I'm allergic to nuts.\nYou: Noted.");
+        assert!(p.find("- likes tea").unwrap() < p.find("allergic").unwrap() && p.contains("busy with something else"));
+    }
 
     fn facts(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()

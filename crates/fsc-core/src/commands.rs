@@ -390,8 +390,15 @@ pub fn say(command: SpokenCommand, language: &str) -> &'static str {
     words(language).or_else(|| words("en")).unwrap_or("")
 }
 
+/// What's said over and over in `n` ("stop stop stop"), said once.
+fn once(n: &str, sp: bool) -> Option<String> {
+    let parts: Vec<String> = if sp { n.chars().map(String::from).collect() } else { n.split(' ').map(String::from).collect() };
+    let len = (1..=parts.len() / 2).find(|len| parts.len().is_multiple_of(*len) && parts.chunks(*len).all(|c| c == &parts[..*len]))?;
+    Some(parts[..len].join(if sp { "" } else { " " }))
+}
+
 /// The command `text` is, all of it, in `language` (or English), with
-/// fillers and polite words either side left out.
+/// fillers and polite words either side left out. Said twice it's the same.
 pub fn heard(text: &str, language: &str) -> Option<SpokenCommand> {
     let sp = spaceless(language);
     let polite = |code: &str| TABLE.iter().find(|p| p.code == code).map_or(&[][..], |p| p.polite);
@@ -410,6 +417,9 @@ pub fn heard(text: &str, language: &str) -> Option<SpokenCommand> {
             return None;
         }
         if let Some(c) = phrase(&n, language, sp).or_else(|| phrase(&n, "en", sp)) {
+            return Some(c);
+        }
+        if let Some(c) = once(&n, sp).and_then(|n| phrase(&n, language, sp).or_else(|| phrase(&n, "en", sp))) {
             return Some(c);
         }
         // One filler off either end, and try again.
@@ -436,6 +446,10 @@ mod tests {
         assert_eq!(heard("Stop.", "en"), Some(SpokenCommand::Stop));
         assert_eq!(heard("Okay, stop please.", "en"), Some(SpokenCommand::Stop));
         assert_eq!(heard("Hold on.", "en"), Some(SpokenCommand::Pause));
+        assert_eq!(heard("Stop. Stop!", "en"), Some(SpokenCommand::Stop));
+        assert_eq!(heard("Okay, never mind, never mind.", "en"), Some(SpokenCommand::Stop));
+        assert_eq!(heard("停停停", "zh"), Some(SpokenCommand::Stop));
+        assert_eq!(heard("Stop the stop.", "en"), None);
         assert_eq!(heard("Say that again?", "en"), Some(SpokenCommand::Repeat));
         assert_eq!(heard("Louder, please!", "en"), Some(SpokenCommand::Louder));
         assert_eq!(heard("New conversation.", "en"), Some(SpokenCommand::NewConversation));

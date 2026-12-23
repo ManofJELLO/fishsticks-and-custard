@@ -409,7 +409,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                     return self.barge_resume(Passed::Brief);
                 }
                 eprintln!("fsc: the user talked over the reply ({secs:.1}s of speech; not heard in time): stopped it to listen");
-                return self.barge_in(true);
+                return self.barge_in(true, false);
             }
             _ => {}
         }
@@ -479,10 +479,12 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         // Just "stop": that isn't a question, so it's left out (but it is
         // the answer to one).
         let keep = self.asking || !(only_stop(&text, &language) || command == Some(SpokenCommand::Stop));
+        // (Said with `commands` off too: nothing else would stop it.)
+        let stop = !self.asking && commands::heard(&text, &language) == Some(SpokenCommand::Stop);
         match verdict {
             Ok(()) => {
                 eprintln!("fsc: the user talked over the reply ({secs:.1}s of speech): stopped it to listen");
-                self.barge_in(keep)
+                self.barge_in(keep, stop)
             }
             Err((why, passed)) => {
                 eprintln!("fsc: talked over the reply ({secs:.1}s), but it was {why}: carrying on");
@@ -548,10 +550,10 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     }
 
     /// The user interrupted: stop speaking, and listen to them, starting
-    /// with what they've said so far (with `keep`).
-    pub(crate) fn barge_in(&mut self, keep: bool) -> bool {
+    /// with what they've said so far (with `keep`). `stop`: that was "stop".
+    pub(crate) fn barge_in(&mut self, keep: bool, stop: bool) -> bool {
         let Some(o) = self.barge.over.take() else { return false };
-        (self.emit)(AudioEvent::Interrupted { cut: o.cut });
+        (self.emit)(AudioEvent::Interrupted { cut: o.cut, stop });
         self.stop_speaking();
         let Some(h) = self.held.take() else { return true };
         if self.listening.is_some() {

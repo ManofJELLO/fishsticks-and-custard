@@ -39,7 +39,7 @@ mod vad;
 mod wake;
 
 use std::collections::VecDeque;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
@@ -144,7 +144,8 @@ pub enum AudioEvent {
     /// In a conversation, the user talked over our speech: it's stopped,
     /// and what they're saying is already being listened to as the next
     /// question (`MicLive` follows). `cut`: the sentence it was cut off in.
-    Interrupted { cut: Option<String> },
+    /// `stop`: all they said was to stop (and no permission question is open).
+    Interrupted { cut: Option<String>, stop: bool },
     /// In a conversation, a short command was said over our speech
     /// ("louder", "wait", "say that again"). Our speech carries on after
     /// one that changes how it sounds, is held after "wait" (until "go on",
@@ -197,7 +198,11 @@ enum Cmd {
 #[derive(Clone)]
 pub struct AudioHandle {
     tx: mpsc::Sender<Cmd>,
+    saying: Saying,
 }
+
+/// The sentence being said right now.
+type Saying = Arc<Mutex<Option<String>>>;
 
 impl AudioHandle {
     /// For the app's tests: no engine, and what it was told, by name, since
@@ -217,7 +222,18 @@ impl AudioHandle {
             Cmd::ReleaseMic => "release mic",
             _ => "other",
         };
-        (Self { tx }, move || rx.try_iter().map(name).collect())
+        (Self { tx, saying: Saying::default() }, move || rx.try_iter().map(name).collect())
+    }
+
+    /// For the app's tests: as if this were being said.
+    #[doc(hidden)]
+    pub fn says(&self, text: Option<&str>) {
+        *self.saying.lock().unwrap_or_else(|e| e.into_inner()) = text.map(str::to_string);
+    }
+
+    /// The sentence being said right now (`None`: nothing is).
+    pub fn saying(&self) -> Option<String> {
+        self.saying.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn listen(&self) {
@@ -331,11 +347,17 @@ where
     F: Fn(AudioEvent) + Send + 'static,
 {
     let (tx, rx) = mpsc::channel();
+    let saying = Saying::default();
+    let ours = saying.clone();
     std::thread::Builder::new()
         .name("fsc-audio".into())
-        .spawn(move || Engine::new(cfg, emit).run(rx))
+        .spawn(move || {
+            let mut engine = Engine::new(cfg, emit);
+            engine.saying = ours;
+            engine.run(rx)
+        })
         .expect("spawn audio thread");
-    AudioHandle { tx }
+    AudioHandle { tx, saying }
 }
 
 /// Audio kept from before speech starts.
@@ -414,6 +436,8 @@ struct Engine<F> {
     known: Option<Arc<speaker::Known>>,
     learning: Option<Learning>,
     speaking: Option<Speaking>,
+    /// For the UI: `AudioHandle::saying`.
+    saying: Saying,
     /// When each spoken sentence with the wake phrase in it began, or will
     /// (they're made ahead).
     said_phrase: Vec<Instant>,
@@ -500,6 +524,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             known: None,
             learning: None,
             speaking: None,
+            saying: Saying::default(),
             said_phrase: Vec::new(),
             spotted: false,
             paused: None,
@@ -620,6 +645,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             self.step_learn();
             self.step_hold();
             self.step_speak();
+            self.note_saying();
             self.step_spectrum();
         }
     }

@@ -244,6 +244,18 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         }
     }
 
+    /// Keep `AudioHandle::saying` up to date. Paused, it's still where it was.
+    pub(crate) fn note_saying(&self) {
+        if self.paused.is_some() || self.held_since.is_some() {
+            return;
+        }
+        let now = self.speaking.as_ref().filter(|s| s.active).and_then(|s| s.playing_at(Instant::now()));
+        let mut saying = self.saying.lock().unwrap_or_else(|e| e.into_inner());
+        if saying.as_deref() != now {
+            *saying = now.map(str::to_string);
+        }
+    }
+
     pub(crate) fn stop_speaking(&mut self) {
         // Only an actual interruption ends the hold. A precautionary stop
         // (e.g. when a new prompt is sent) must not release the mic while
