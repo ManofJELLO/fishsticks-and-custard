@@ -21,6 +21,7 @@ impl Rig {
         let _in = rt.enter();
         let mut cfg = Config::default();
         cfg.voice.language = "en".into();
+        cfg.agent.parallel = 0; // the tests of asides turn them on
         change(&mut cfg);
         let (agent, asked) = AgentHandle::stand_in();
         let (audio, told) = AudioHandle::stand_in();
@@ -583,4 +584,203 @@ fn a_remark_too_late_to_add_is_asked_next() {
     r.agent(AgentEvent::NotAdded("Also check Sunday.".into()));
     r.agent(done(true));
     assert!(!r.told().0.iter().any(|a| a.starts_with("ask Also")));
+}
+
+/// As `at_work`, with asides, and what each was told: "1: ask …".
+fn at_work_beside(parallel: u32) -> (Rig, impl FnMut() -> Vec<String>) {
+    type Asked = std::rc::Rc<std::cell::RefCell<Vec<(u64, Told<String>)>>>;
+    let mut r = at_work(|c| c.agent.parallel = parallel);
+    let all = Asked::default();
+    let made = all.clone();
+    r.c.asides_from = Box::new(move |_, id| {
+        let (agent, asked) = AgentHandle::stand_in();
+        made.borrow_mut().push((id, Box::new(asked)));
+        agent
+    });
+    r.told();
+    let told = move || all.borrow_mut().iter_mut().flat_map(|(id, t)| t().into_iter().map(|s| format!("{id}: {s}")).collect::<Vec<_>>()).collect();
+    (r, told)
+}
+
+fn aside(r: &mut Rig, id: u64, answer: &str) {
+    r.with(|c| c.aside_event(id, AgentEvent::TextDelta(answer.into())));
+    r.with(|c| c.aside_event(id, done(false)));
+}
+
+fn speaks(audio: &[&str]) -> usize {
+    audio.iter().filter(|a| **a == "speak").count()
+}
+
+#[test]
+fn the_next_question_is_worked_on_at_once() {
+    let (mut r, mut beside) = at_work_beside(2);
+    says(&mut r, "Who won the match?");
+    let asked = beside();
+    assert!(asked.len() == 1 && asked[0].starts_with("1: ask ") && asked[0].ends_with("Who won the match?"), "{asked:?}");
+    assert!(asked[0].contains("\"What's on my calendar?\""), "it knows what else is going on");
+    assert!(r.told().0.is_empty() && r.c.history.notes().contains("WORKING ON THIS TOO"));
+    // The first answer comes, and is being said when the second is there:
+    // that follows in the same breath, under its own question.
+    r.agent(AgentEvent::TextDelta(MEETINGS.into()));
+    r.audio(AudioEvent::GaveWay);
+    r.audio(AudioEvent::SpeakingStarted);
+    r.told();
+    aside(&mut r, 1, "As for the match, Leeds won. ");
+    assert_eq!(speaks(&r.told().1), 0, "the first is still being written");
+    r.agent(done(false));
+    let audio = r.told().1;
+    assert!(speaks(&audio) == 1 && !audio.contains(&"stop"), "{audio:?}");
+    let shown = r.c.history.text();
+    let at = |t: &str| shown.find(t).unwrap_or_else(|| panic!("{t}: {shown}"));
+    assert!(at("two meetings") < at("Who won") && at("Who won") < at("Leeds won"));
+    assert!(!r.c.history.notes().contains("WORKING"));
+    r.audio(AudioEvent::SpeakingDone);
+    assert_eq!(r.told().1, ["follow up"]);
+    // The main session hears of it with the next question.
+    r.audio(AudioEvent::Transcript("When do they play again?".into()));
+    let agent = r.told().0;
+    assert!(agent[0].contains("Leeds won") && agent[0].ends_with("When do they play again?"), "{agent:?}");
+}
+
+#[test]
+fn an_answer_thats_there_first_is_told_first() {
+    let (mut r, mut beside) = at_work_beside(1);
+    says(&mut r, "Who won the match?");
+    // No more than one: this waits, till there's room.
+    says(&mut r, "What time is it?");
+    assert_eq!(beside().len(), 1);
+    assert_eq!(r.c.st.waiting.len(), 1);
+    r.told();
+    aside(&mut r, 1, "As for the match, Leeds won. ");
+    assert_eq!(speaks(&r.told().1), 1);
+    let asked = beside();
+    assert!(asked.len() == 1 && asked[0].starts_with("2: ask ") && asked[0].contains("Leeds won"), "{asked:?}");
+    r.audio(AudioEvent::GaveWay);
+    r.audio(AudioEvent::SpeakingStarted);
+    r.audio(AudioEvent::SpeakingDone);
+    // The main one is done, the other isn't: it listens on, with no hanging up.
+    r.agent(done(false));
+    r.told();
+    assert_eq!(r.c.st.phase(), Phase::Working);
+    r.audio(AudioEvent::SpeechStarted);
+    aside(&mut r, 2, "It's ten past four. ");
+    assert_eq!(speaks(&r.told().1), 0, "not over the user");
+    r.audio(AudioEvent::Transcribing);
+    r.audio(AudioEvent::Transcript(String::new()));
+    assert_eq!(speaks(&r.told().1), 1);
+}
+
+#[test]
+fn one_that_needs_the_first_waits_for_it() {
+    let (mut r, mut beside) = at_work_beside(2);
+    says(&mut r, "Then mail it to Ann.");
+    beside();
+    aside(&mut r, 1, "[[wait]]");
+    assert!(r.c.history.notes().contains("WAITING ITS TURN") && !r.c.history.text().contains("[[wait]]"));
+    assert!(beside().is_empty(), "not again beside it");
+    r.told();
+    r.agent(done(false));
+    assert_eq!(r.told().0, ["ask Then mail it to Ann."]);
+}
+
+#[test]
+fn an_aside_asks_for_permission_too() {
+    let (mut r, mut beside) = at_work_beside(2);
+    says(&mut r, "Delete my downloads.");
+    beside();
+    // Not into the first reply.
+    r.agent(AgentEvent::TextDelta(MEETINGS.into()));
+    r.with(|c| c.aside_event(1, AgentEvent::Permission(ask("p", AskKind::Command, "Command", "run a command", "rm"))));
+    assert!(r.c.st.asks.is_empty());
+    r.agent(done(false));
+    assert_eq!(r.c.st.asks.len(), 1);
+    assert_eq!(r.c.st.claude, Phase::Asking);
+    r.audio(AudioEvent::Cancelled);
+    r.audio(AudioEvent::SpeakingStarted);
+    r.audio(AudioEvent::SpeakingDone);
+    r.told();
+    r.audio(AudioEvent::Transcript("Yes.".into()));
+    assert!(r.told().0.is_empty());
+    assert_eq!(beside(), ["1: p Once"]);
+    assert_eq!(r.c.st.claude, Phase::Idle);
+    // The end of the main turn leaves one open.
+    r.with(|c| c.ask("tidy my notes", true));
+    r.with(|c| c.aside_event(1, AgentEvent::Permission(ask("q", AskKind::Command, "Command", "run a command", "rm"))));
+    r.agent(done(false));
+    assert!(r.c.st.asks.len() == 1 && r.c.st.claude == Phase::Asking);
+    // Its own doesn't.
+    r.with(|c| c.aside_event(1, done(false)));
+    assert!(r.c.st.asks.is_empty() && r.c.st.claude == Phase::Idle);
+}
+
+#[test]
+fn stop_stops_the_asides() {
+    for main_done in [false, true] {
+        let (mut r, mut beside) = at_work_beside(2);
+        says(&mut r, "Who won the match?");
+        beside();
+        if main_done {
+            r.agent(done(false));
+        }
+        r.told();
+        says(&mut r, "Stop.");
+        assert_eq!(beside(), ["1: interrupt"]);
+        assert_eq!(r.told().0.len(), !main_done as usize);
+        aside(&mut r, 1, "As for");
+        r.with(|c| c.aside_event(1, done(true)));
+        assert!(r.c.st.asides.is_empty() && r.c.st.ready.is_empty());
+        assert!(r.c.history.notes().contains("STOPPED"));
+    }
+}
+
+#[test]
+fn more_goes_to_the_question_asked_last() {
+    let (mut r, mut beside) = at_work_beside(2);
+    says(&mut r, "Who won the match?");
+    beside();
+    r.told();
+    says(&mut r, "Also when they play next.");
+    assert_eq!(beside(), ["1: add Also when they play next."]);
+    assert!(r.told().0.is_empty());
+    // Too late for it: it's a question of its own.
+    aside(&mut r, 1, "As for the match, Leeds won. ");
+    r.with(|c| c.aside_event(1, AgentEvent::NotAdded("Also when they play next.".into())));
+    let asked = beside();
+    assert!(asked.len() == 1 && asked[0].starts_with("2: ask "), "{asked:?}");
+}
+
+#[test]
+fn talked_over_what_wasnt_told_yet_still_is() {
+    let (mut r, _beside) = at_work_beside(2);
+    says(&mut r, "Who won the match?");
+    r.agent(AgentEvent::TextDelta(MEETINGS.into()));
+    r.audio(AudioEvent::GaveWay);
+    r.audio(AudioEvent::SpeakingStarted);
+    r.agent(done(false));
+    aside(&mut r, 1, "As for the match, Leeds won. ");
+    r.audio(AudioEvent::Interrupted { cut: Some("both of them online.".into()) });
+    r.audio(AudioEvent::SpeakingDone);
+    r.told();
+    r.audio(AudioEvent::Transcribing);
+    r.audio(AudioEvent::Transcript("Which one is first?".into()));
+    let (agent, audio) = r.told();
+    assert!(agent.last().unwrap().contains("both of them online"), "{agent:?}");
+    assert_eq!(speaks(&audio), 1, "the other answer: {audio:?}");
+    // Talked over that one, it isn't told again.
+    r.audio(AudioEvent::SpeakingStarted);
+    r.audio(AudioEvent::Interrupted { cut: Some("As for the match, Leeds won.".into()) });
+    assert!(r.c.st.ready.is_empty());
+}
+
+#[test]
+fn hung_up_the_asides_go_on_as_text() {
+    let (mut r, mut beside) = at_work_beside(2);
+    says(&mut r, "Who won the match?");
+    beside();
+    r.with(Controller::hide);
+    r.told();
+    aside(&mut r, 1, "As for the match, Leeds won. ");
+    assert!(beside().is_empty());
+    assert_eq!(speaks(&r.told().1), 0);
+    assert!(r.c.history.text().contains("Leeds won"));
 }

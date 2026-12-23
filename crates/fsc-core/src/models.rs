@@ -511,6 +511,10 @@ mod tests {
     fn the_cpu_gets_a_smaller_pair() {
         use crate::config::VoiceConfig;
         let name = |p: &std::path::Path| p.file_name().unwrap().to_string_lossy().into_owned();
+        // (Less the one that's there because this computer's user taught
+        // FSC their voice.)
+        let speaker = super::speaker_file().path;
+        let required = |v: &VoiceConfig| super::required(v).into_iter().filter(|f| f.path != speaker).collect::<Vec<_>>();
         // Defaults: small on the CPU, which then hears the wake phrase too.
         let m = super::speech_models(&VoiceConfig::default());
         let (cpu, cpu_wake) = m.cpu.unwrap();
@@ -523,15 +527,15 @@ mod tests {
         assert_eq!(super::speech_models(&VoiceConfig { whisper_model: "base".into(), ..Default::default() }).cpu, None);
         assert_eq!(super::speech_models(&VoiceConfig { cpu_model: "".into(), ..Default::default() }).cpu, None);
         // Not downloaded twice when it's the wake model as well.
-        let files = super::required(&VoiceConfig::default());
+        let files = required(&VoiceConfig::default());
         assert_eq!(files.iter().filter(|f| name(&f.path) == "ggml-small-q8_0.bin").count(), 1);
         // With no wake model of its own it's listed, but only as optional:
         // its absence isn't a missing model.
         let v = VoiceConfig { wake_model: "".into(), ..Default::default() };
-        let cpu: Vec<_> = super::required(&v).into_iter().filter(|f| f.optional).collect();
+        let cpu: Vec<_> = required(&v).into_iter().filter(|f| f.optional).collect();
         assert_eq!(cpu.iter().map(|f| name(&f.path)).collect::<Vec<_>>(), ["ggml-small-q8_0.bin", "ggml-base-q8_0.bin"]);
         // The slow CPU's is always optional, and gone when turned off or no smaller.
-        let optional = |v: &VoiceConfig| super::required(v).iter().filter(|f| f.optional).map(|f| name(&f.path)).collect::<Vec<_>>();
+        let optional = |v: &VoiceConfig| required(v).iter().filter(|f| f.optional).map(|f| name(&f.path)).collect::<Vec<_>>();
         assert_eq!(optional(&VoiceConfig::default()), ["ggml-base-q8_0.bin"]);
         assert!(optional(&VoiceConfig { slow_cpu_model: "".into(), ..Default::default() }).is_empty());
         assert_eq!(super::speech_models(&VoiceConfig { cpu_model: "base".into(), ..Default::default() }).slow, None);

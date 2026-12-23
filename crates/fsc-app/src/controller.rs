@@ -21,6 +21,7 @@ use fsc_core::lang::{self, Language, Spoken};
 use fsc_core::permission::{self, Answer, PermissionAsk};
 use fsc_core::ui_text::{fill, tr, upper};
 
+mod asides;
 mod updates;
 pub use updates::UpdateEvent;
 
@@ -218,6 +219,9 @@ struct OpenAsk {
 }
 
 struct Exchange {
+    /// What was asked, and when.
+    question: String,
+    since: Instant,
     /// Its group in the history, and its reply line.
     group: u64,
     reply: u64,
@@ -382,6 +386,22 @@ struct State {
     /// The last few given to the agent as part of its work, should it be too
     /// late for that (`AgentEvent::NotAdded`).
     added: VecDeque<Waiting>,
+    /// Questions worked on beside the main one (`asides`), oldest first, and
+    /// how many there have been.
+    asides: Vec<asides::Aside>,
+    asides_made: u64,
+    /// What they need permission for, to be asked when it can be.
+    aside_asks: VecDeque<PermissionAsk>,
+    /// Their answers still to be told.
+    ready: VecDeque<asides::Ready>,
+    /// What the voice was given since it last fell silent, in order.
+    told: Vec<asides::Told>,
+    /// What's being spoken began with one of those, not the main reply.
+    beside_speaks: bool,
+    /// Questions and answers: the last few, for the asides, and theirs the
+    /// main session doesn't know of yet.
+    recent: VecDeque<(String, String)>,
+    beside: Vec<(String, String)>,
     /// How often in a row it couldn't listen while the agent works.
     deaf: u32,
     /// What's being listened to (or transcribed) began while the agent was
@@ -419,6 +439,8 @@ impl State {
             Phase::Transcribing
         } else if self.speaking {
             Phase::Speaking
+        } else if !self.claude.busy() && self.asides_running() > 0 {
+            Phase::Working
         } else {
             self.claude
         }
@@ -443,6 +465,17 @@ struct Waiting {
     /// Where it's shown, and the note there that it's waiting.
     group: u64,
     note: Option<u64>,
+    /// It needs what's before it to be done: not to be asked beside that.
+    in_turn: bool,
+}
+
+/// For the agent: where the user cut its speech off.
+fn cut_note(cut: &str) -> String {
+    format!(
+        "(The user talked over your spoken reply, which stopped it while it was saying: \"{}\". \
+         They haven't heard the rest.)\n\n",
+        cut.trim()
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -462,6 +495,7 @@ enum Spot {
 pub struct Controller {
     pub cfg: Config,
     claude: AgentHandle,
+    asides_from: asides::StartAside,
     audio: AudioHandle,
     tray_tx: mpsc::UnboundedSender<TrayUpdate>,
     /// For work done off the UI thread (timers, downloads) to report back.
@@ -511,9 +545,17 @@ impl Controller {
         sentences.set_language(spoken.language());
         fsc_core::ui_text::set_language(spoken.code);
         let viz = Viz::new(&cfg.ui);
+        let tx = events.clone();
+        let asides_from: asides::StartAside = Box::new(move |cfg, id| {
+            let tx = tx.clone();
+            AgentHandle::spawn(cfg, cfg.home(), move |e| {
+                let _ = tx.try_send(AppEvent::Aside(id, e));
+            })
+        });
         let mut c = Controller {
             cfg,
             claude,
+            asides_from,
             audio,
             tray_tx,
             events,
@@ -589,6 +631,14 @@ impl Controller {
                 quitting: false,
                 waiting: VecDeque::new(),
                 added: VecDeque::new(),
+                asides: Vec::new(),
+                asides_made: 0,
+                aside_asks: VecDeque::new(),
+                ready: VecDeque::new(),
+                told: Vec::new(),
+                beside_speaks: false,
+                recent: VecDeque::new(),
+                beside: Vec::new(),
                 deaf: 0,
                 along: false,
                 stopping: false,
@@ -666,6 +716,7 @@ impl Controller {
                 }
             }
             AppEvent::Agent(e) => self.agent_event(e),
+            AppEvent::Aside(id, e) => self.aside_event(id, e),
             AppEvent::Capture(c) => self.capture_event(c),
             AppEvent::Audio(e) => self.audio_event(e),
             AppEvent::VoiceFetch { voice, progress } => self.voice_fetch(voice, progress),
@@ -714,6 +765,7 @@ impl Controller {
                     && st.learning.is_none()
                     && !st.transcribing
                     && !st.claude.busy()
+                    && st.asides_running() == 0
                     && !st.speaking
                     && !st.speech_pending
                     // The wake phrase being said, or a screenshot to ask about.
@@ -933,9 +985,10 @@ impl Controller {
             }
             AgentEvent::TurnDone { ok, interrupted, error } => {
                 // Questions still open when the turn ends were never answered.
-                let open: Vec<String> = self.st.asks.iter().map(|a| a.ask.id.clone()).collect();
+                let open: Vec<String> = self.st.asks.iter().map(|a| a.ask.id.clone()).filter(|id| !asides::is_aside_ask(id)).collect();
+                let mut next = false;
                 for id in open {
-                    self.close_ask(&id, &format!("— {}", tr("NOT ANSWERED")));
+                    next |= self.close_ask(&id, &format!("— {}", tr("NOT ANSWERED")));
                 }
                 let rest = if ok && !interrupted { self.st.sentences.flush() } else { None };
                 self.st.sentences.clear();
@@ -954,6 +1007,9 @@ impl Controller {
                 if let Some(cur) = &cur {
                     let note = if interrupted { Some(format!("({})", tr("stopped"))) } else { error.as_ref().map(|e| format!("! {e}")) };
                     self.record_answer(&cur.text, note, cur.unprompted);
+                    if !cur.unprompted && !cur.text.trim().is_empty() {
+                        self.remember(&cur.question, &cur.text);
+                    }
                     self.history.update(cur.reply, |b| b.finished = true);
                     if cur.text.trim().is_empty() {
                         self.history.set_visible(cur.reply, false);
@@ -969,7 +1025,15 @@ impl Controller {
                     }
                 }
                 self.st.stopping = false;
-                self.set_claude(if ok { Phase::Idle } else { Phase::Error });
+                // (An aside may still be asking.)
+                self.set_claude(match (self.st.asks.is_empty(), ok) {
+                    (false, _) => Phase::Asking,
+                    (_, true) => Phase::Idle,
+                    _ => Phase::Error,
+                });
+                if next && !self.st.asks.is_empty() {
+                    self.next_ask();
+                }
                 // Not `session_dirty`: that's set when a prompt is sent, since
                 // a rotation also ends (interrupts) the turn it cuts short.
                 self.st.last_activity = Some(Instant::now());
@@ -1238,10 +1302,12 @@ impl Controller {
             }
             AudioEvent::SpeakingStarted => {
                 self.st.speaking = true;
-                if let Some(w) = &mut self.st.wait {
-                    w.speaks(Instant::now());
+                if !self.st.beside_speaks {
+                    if let Some(w) = &mut self.st.wait {
+                        w.speaks(Instant::now());
+                    }
+                    self.log_wait();
                 }
-                self.log_wait();
                 self.refresh();
             }
             AudioEvent::SpeakingDone => {
@@ -1261,6 +1327,7 @@ impl Controller {
                 let st = &mut self.st;
                 st.speaking = false;
                 st.speech_pending = false;
+                st.told.clear();
                 st.viz.set_spectrum(None);
                 self.refresh();
                 self.maybe_release_mic();
@@ -1306,7 +1373,7 @@ impl Controller {
             self.answer_ask(&id, answer);
             return true;
         }
-        if self.cfg.voice.keep_listening && !text.trim().is_empty() && (self.st.claude.busy() || !self.st.waiting.is_empty()) {
+        if self.cfg.voice.keep_listening && !text.trim().is_empty() && (self.st.claude.busy() || self.st.asides_running() > 0 || !self.st.waiting.is_empty()) {
             self.ask_or_queue(text.trim().to_string(), false, false);
             return true;
         }
@@ -1559,7 +1626,16 @@ impl Controller {
         self.history.trim(MAX_EXCHANGES);
         self.effects.push(Effect::HistoryShown(true));
         let st = &mut self.st;
-        st.current = Some(Exchange { group, reply, text: String::new(), last_tool: None, stale: false, unprompted: true });
+        st.current = Some(Exchange {
+            question: String::new(),
+            since: Instant::now(),
+            group,
+            reply,
+            text: String::new(),
+            last_tool: None,
+            stale: false,
+            unprompted: true,
+        });
         st.sentences.clear();
         self.set_claude(Phase::Thinking);
         self.scroll_to_end(false);
@@ -1590,14 +1666,20 @@ impl Controller {
         let shot = if image.is_some() { crate::history::SHOT_MARK } else { "" };
         self.history.push(group, Kind::Prompt, &format!("{} {shot}{text}", prompt_mark(voice)));
         self.effects.push(Effect::HistoryShown(true));
-        Waiting { text: text.to_string(), voice, speak: voice, cut: self.st.cut_off.take(), image, group, note: None }
+        Waiting { text: text.to_string(), voice, speak: voice, cut: self.st.cut_off.take(), image, group, note: None, in_turn: false }
+    }
+
+    /// What window the user is in, for the agent (`[context] window`).
+    fn window_note(&self) -> String {
+        let note = self.cfg.context.window.then(|| crate::screen::context_note(self.st.outside.0.as_ref(), self.st.outside.1.as_deref()));
+        note.flatten().map_or(String::new(), |n| format!("{n}\n\n"))
     }
 
     /// Send a prompt that's in the conversation. The agent is free. `now`:
     /// the user has just asked it; or else it waited, and what they may be
     /// reading or have selected stays as it is.
     fn send(&mut self, w: Waiting, now: bool) {
-        let Waiting { text, voice, speak, mut cut, image, group, note } = w;
+        let Waiting { text, voice, speak, mut cut, image, group, note, in_turn: _ } = w;
         // Typed instead of said: the mic isn't waited on for it. (In a
         // conversation it opens again after the reply.)
         if !voice && self.st.listening.is_some() {
@@ -1631,7 +1713,16 @@ impl Controller {
         self.effects.push(Effect::HistoryShown(true));
 
         let st = &mut self.st;
-        st.current = Some(Exchange { group, reply, text: String::new(), last_tool: None, stale: false, unprompted: false });
+        st.current = Some(Exchange {
+            question: text.clone(),
+            since: Instant::now(),
+            group,
+            reply,
+            text: String::new(),
+            last_tool: None,
+            stale: false,
+            unprompted: false,
+        });
         st.voice_turn = speak;
         st.stopping = false;
         st.deaf = 0;
@@ -1642,26 +1733,18 @@ impl Controller {
             self.timer(CHECKING_AFTER, Timer::Checking(group));
         }
         self.set_claude(Phase::Thinking);
-        let mut sent = String::new();
-        if self.cfg.context.window
-            && let Some(note) = crate::screen::context_note(self.st.outside.0.as_ref(), self.st.outside.1.as_deref())
-        {
-            sent.push_str(&note);
-            sent.push_str("\n\n");
-        }
+        let mut sent = self.window_note();
+        sent.push_str(&self.meanwhile());
         if let Some(note) = self.st.language_note.take() {
             sent.push_str(&format!("({note})\n\n"));
         }
         if let Some(cut) = cut {
-            sent.push_str(&format!(
-                "(The user talked over your spoken reply, which stopped it while it was saying: \"{}\". \
-                 They haven't heard the rest.)\n\n",
-                cut.trim()
-            ));
+            sent.push_str(&cut_note(&cut));
         }
         sent.push_str(&text);
         self.claude.ask(fsc_core::agent::Prompt { text: sent, images: image.into_iter().collect() });
         self.scroll_to_end(now);
+        self.tell_ready();
         if self.listen_along() {
             let stop = upper(fsc_core::commands::say(SpokenCommand::Stop, self.st.spoken.code));
             self.flash_meta_for(&fill("STILL LISTENING · SAY {stop} TO STOP IT", &[("stop", &stop)]), Duration::from_secs(5));
@@ -1684,19 +1767,29 @@ impl Controller {
 
     /// Add `text` to what the agent is doing.
     fn add_remark(&mut self, text: &str, voice: bool) {
-        let Some(cur) = &self.st.current else { return };
-        self.st.added.push_back(Waiting { text: text.into(), voice, speak: voice, cut: None, image: None, group: cur.group, note: None });
+        let shown = format!("{} {text}", prompt_mark(voice));
+        let group = if let Some(group) = self.last_aside().and_then(|id| self.add_to_aside(id, text)) {
+            self.history.append_to_group(group, Kind::Prompt, &shown);
+            group
+        } else {
+            let Some(cur) = &mut self.st.current else { return };
+            cur.question.push_str(&format!("\n\n{text}"));
+            let (group, reply) = (cur.group, cur.reply);
+            // Like tool lines: above the reply text.
+            self.history.insert_before(reply, Kind::Prompt, &shown);
+            if let Some(q) = self.st.saved.as_mut().and_then(|c| c.exchanges.last_mut()) {
+                q.question.push_str(&format!("\n\n{text}"));
+            }
+            self.st.voice_turn |= voice;
+            self.claude.add(text);
+            group
+        };
+        let w = Waiting { text: text.into(), voice, speak: voice, cut: None, image: None, group, note: None, in_turn: false };
+        self.st.added.push_back(w);
         if self.st.added.len() > 8 {
             self.st.added.pop_front();
         }
-        // Like tool lines: above the reply text.
-        self.history.insert_before(cur.reply, Kind::Prompt, &format!("{} {text}", prompt_mark(voice)));
-        if let Some(q) = self.st.saved.as_mut().and_then(|c| c.exchanges.last_mut()) {
-            q.question.push_str(&format!("\n\n{text}"));
-        }
-        self.st.voice_turn |= voice;
         self.st.heard_at = None;
-        self.claude.add(text);
         self.flash_meta(tr("ADDED TO WHAT IT'S DOING"));
         self.scroll_to_end(true);
     }
@@ -1856,7 +1949,9 @@ impl Controller {
                 self.always_look();
             }
         }
-        self.claude.answer(id, answer);
+        if !self.answer_aside(id, answer) {
+            self.claude.answer(id, answer);
+        }
     }
 
     /// ALWAYS to looking at the screen: don't ask again (`[context] screen_tool`).
@@ -1914,6 +2009,23 @@ impl Controller {
             }
             last.answer.push_str(&answer);
         }
+        self.save_conversation();
+    }
+
+    /// Add an exchange that went on beside the one under way (whose answer
+    /// goes to the last question).
+    fn record_aside(&mut self, question: &str, voice: bool, text: &str, note: Option<String>) {
+        self.record_question(question, voice);
+        self.record_answer(text, note, false);
+        let under_way = self.st.current.is_some();
+        if let Some(conv) = self.st.saved.as_mut().filter(|c| under_way && c.exchanges.len() > 1) {
+            let last = conv.exchanges.len() - 1;
+            conv.exchanges.swap(last - 1, last);
+        }
+    }
+
+    fn save_conversation(&mut self) {
+        let Some(conv) = self.st.saved.as_mut() else { return };
         let dir = fsc_core::conversations::dir(&self.cfg);
         if let Err(e) = fsc_core::conversations::save(&dir, conv, self.cfg.history.keep) {
             eprintln!("fsc: could not save the conversation in {}: {e}", dir.display());
@@ -1988,6 +2100,8 @@ impl Controller {
             w.cut = None;
         }
         st.last_activity = None;
+        st.recent.clear();
+        st.beside.clear();
     }
 
     /// Listen for `phrase` from now on, and save it as `voice.wake_phrase`.
@@ -2650,6 +2764,9 @@ impl Controller {
     fn fetch_speaker(&mut self) {
         self.flash_meta_for(tr("DOWNLOADING VOICE RECOGNITION…"), Duration::from_secs(60));
         self.st.speaker_fetching = true;
+        if cfg!(test) {
+            return; // it would go in the user's own folder
+        }
         let tx = self.events.clone();
         std::thread::spawn(move || {
             let m = fsc_core::models::speaker_file();
@@ -2788,7 +2905,7 @@ impl Controller {
     /// next question doesn't wait for the memory save.
     pub fn tick_idle(&mut self) {
         let st = &self.st;
-        let quiet = !st.claude.busy() && !st.conversation && st.listening.is_none() && !st.speaking && !st.transcribing;
+        let quiet = !st.claude.busy() && st.asides_running() == 0 && !st.conversation && st.listening.is_none() && !st.speaking && !st.transcribing;
         if quiet && self.session_idle() {
             self.rotate_session();
         }
@@ -2902,7 +3019,7 @@ impl Controller {
         let speaking = self.st.speaking || self.st.speech_pending;
         match c {
             SpokenCommand::Resume => speaking,
-            SpokenCommand::Stop => woken || speaking || self.st.claude.busy(),
+            SpokenCommand::Stop => woken || speaking || self.st.claude.busy() || self.st.asides_running() > 0,
             _ => true,
         }
     }
@@ -2920,7 +3037,7 @@ impl Controller {
         self.st.empty_follow_ups = 0;
         let speaking = self.st.speaking || self.st.speech_pending;
         match c {
-            SpokenCommand::Stop if !speaking && !self.st.claude.busy() => self.flash_meta(tr("NOTHING TO STOP")),
+            SpokenCommand::Stop if !speaking && !self.st.claude.busy() && self.st.asides_running() == 0 => self.flash_meta(tr("NOTHING TO STOP")),
             SpokenCommand::Stop => {
                 self.stop_reply();
                 self.flash_meta(tr("STOPPED"));
@@ -3011,6 +3128,9 @@ impl Controller {
         // Something read aloud isn't the agent's reply.
         let reading = self.st.reading.is_some();
         let works = self.works();
+        // What's being said may be an aside's answer.
+        let beside = self.st.told.iter().any(|t| t.aside.is_some());
+        self.keep_untold(cut.as_deref());
         if self.st.asks.is_empty() && !works {
             self.interrupt();
         } else {
@@ -3023,7 +3143,7 @@ impl Controller {
             self.cancel_audio();
             return;
         }
-        self.st.cut_off = cut.filter(|_| !reading && !works && self.st.asks.is_empty());
+        self.st.cut_off = cut.filter(|_| !reading && (!works || beside) && self.st.asks.is_empty());
         self.st.empty_follow_ups = 0;
         self.listen_inner(true);
         self.st.speech_started = true;
@@ -3034,7 +3154,10 @@ impl Controller {
     /// now isn't said over that, and doesn't stop the work.
     fn works(&self) -> bool {
         let st = &self.st;
-        self.cfg.voice.keep_listening && !st.stopping && matches!(st.claude, Phase::Thinking | Phase::Working)
+        self.cfg.voice.keep_listening && !st.stopping
+            && (matches!(st.claude, Phase::Thinking | Phase::Working)
+                // Only an aside is asking for permission.
+                || (st.claude == Phase::Asking && st.asks.iter().all(|a| asides::is_aside_ask(&a.ask.id))))
     }
 
     /// Something new to ask. While the agent works on something else (it
@@ -3042,6 +3165,17 @@ impl Controller {
     /// waits its turn. Over a reply, that's stopped first. Nothing said is
     /// thrown away as "busy".
     fn ask_or_queue(&mut self, text: String, voice: bool, along: bool) {
+        // (With the main one done, "stop" and "also…" are about the asides.)
+        if !self.st.claude.busy() && self.st.asides_running() > 0 && self.st.cut_off.is_none() {
+            let code = self.st.spoken.language().code;
+            if commands::heard(&text, code) == Some(SpokenCommand::Stop) {
+                return self.spoken_command(SpokenCommand::Stop, false);
+            }
+            if self.adds(&text) {
+                self.add_remark(&text, voice);
+                return self.maybe_follow_up();
+            }
+        }
         if !self.st.claude.busy() && self.st.waiting.is_empty() {
             // The reply may still be being spoken: stop it, and forget any
             // speech still owed to it. Unless it only waited for this.
@@ -3063,15 +3197,21 @@ impl Controller {
         if busy && commands::heard(&text, self.st.spoken.language().code) == Some(SpokenCommand::Stop) {
             return self.spoken_command(SpokenCommand::Stop, false);
         }
-        let adds = busy
-            && self.st.agent.takes_more()
-            && self.st.current.is_some()
-            && self.st.attached.is_none()
-            && fsc_core::remarks::adds(&text, self.st.spoken.language().code);
-        if adds {
+        if busy && self.st.cut_off.is_none() && self.adds(&text) {
             self.add_remark(&text, voice);
         } else {
             let mut w = self.show_prompt(&text, voice);
+            // Worked on right away, beside what's going on, unless others
+            // wait already.
+            if self.aside_free() && self.st.waiting.is_empty() {
+                self.st.heard_at = None;
+                self.start_aside(w);
+                self.scroll_to_end(true);
+                if !busy && !along {
+                    self.hush();
+                }
+                return self.maybe_follow_up();
+            }
             w.note = self.history.append_to_group(w.group, Kind::Note, &format!("— {}", tr("WAITING ITS TURN")));
             self.enqueue(w);
             self.st.heard_at = None;
@@ -3082,6 +3222,15 @@ impl Controller {
             }
         }
         self.maybe_follow_up();
+    }
+
+    /// Whether `text` is more about the last question, for an agent that can
+    /// be told while it works.
+    fn adds(&self, text: &str) -> bool {
+        self.st.agent.takes_more()
+            && (self.st.current.is_some() || self.last_aside().is_some())
+            && self.st.attached.is_none()
+            && fsc_core::remarks::adds(text, self.st.spoken.language().code)
     }
 
     /// Last in line, but for what was said over a reply: it's about that.
@@ -3102,6 +3251,7 @@ impl Controller {
     /// Stop all speech, a reading among it.
     fn stop_speaking(&mut self) {
         self.audio.stop_speaking();
+        self.st.told.clear();
         self.st.stops_out += 1;
         // Speech that hadn't begun ends without a word from the engine.
         self.st.speech_pending = false;
@@ -3147,6 +3297,9 @@ impl Controller {
     }
 
     fn silence_wait(&mut self) {
+        if std::mem::take(&mut self.st.beside_speaks) {
+            return; // not its answer
+        }
         if let Some(w) = &mut self.st.wait {
             w.silenced();
         }
@@ -3174,6 +3327,7 @@ impl Controller {
         if let Some(w) = &mut self.st.wait {
             w.said = true;
         }
+        self.st.told.push(asides::Told { text: text.clone(), aside: None });
         self.audio.speak(text);
     }
 
@@ -3181,13 +3335,18 @@ impl Controller {
     /// done: the agent's turn finished and nothing left to say. Before that,
     /// anything that waited for it; while the agent works, along with that.
     fn maybe_follow_up(&mut self) {
+        self.put_aside_asks();
+        self.tell_ready();
         if self.send_waiting() {
             return;
         }
+        self.fill_asides();
         let st = &self.st;
+        // With asides at work it goes on listening along, with no hanging up.
+        let beside = self.cfg.voice.keep_listening && st.asides_running() > 0;
         // A permission question asked by voice: listen for the answer.
         let answering = !st.asks.is_empty() && st.voice_turn && st.answer_tries < MAX_ANSWER_TRIES;
-        let next_question = st.conversation && !st.claude.busy() && st.empty_follow_ups < MAX_EMPTY_FOLLOW_UPS;
+        let next_question = st.conversation && !st.claude.busy() && !beside && st.empty_follow_ups < MAX_EMPTY_FOLLOW_UPS;
         let ready = (answering || next_question)
             && !st.speaking
             && !st.speech_pending
@@ -3218,7 +3377,7 @@ impl Controller {
             && st.conversation
             && st.voice_turn
             && st.voice.stt
-            && st.claude.busy()
+            && (st.claude.busy() || st.asides_running() > 0)
             && !st.stopping
             && st.deaf < MAX_EMPTY_FOLLOW_UPS
             && st.asks.is_empty()
@@ -3367,6 +3526,7 @@ impl Controller {
     /// asked once it stopped isn't.
     fn stop_reply(&mut self) {
         self.st.added.clear();
+        self.stop_asides();
         for w in std::mem::take(&mut self.st.waiting) {
             let text = format!("— {}", tr("NOT ASKED"));
             match w.note {
@@ -3495,7 +3655,9 @@ impl Controller {
             note: String::new(),
         };
         // The card names the tool itself; drop the plain line just shown for it.
-        if let Some(cur) = self.st.current.as_mut()
+        let beside = self.aside_group(&ask.id);
+        if beside.is_none()
+            && let Some(cur) = self.st.current.as_mut()
             && cur.last_tool.as_ref().is_some_and(|(t, _)| *t == ask.tool)
             && let Some((_, line)) = cur.last_tool.take()
         {
@@ -3503,7 +3665,14 @@ impl Controller {
         }
         // Like tool lines: above the reply text.
         let reply = self.st.current.as_ref().map(|c| c.reply);
-        let id = self.history.insert_card(reply, &format!("󰒓  {} · {}", ask.tool.to_uppercase(), tr("ALLOW?")), card);
+        let title = format!("󰒓  {} · {}", ask.tool.to_uppercase(), tr("ALLOW?"));
+        let id = match beside.and_then(|g| self.history.append_to_group(g, Kind::Ask, &title)) {
+            Some(id) => {
+                self.history.update(id, |b| b.card = card);
+                id
+            }
+            None => self.history.insert_card(reply, &title, card),
+        };
         self.effects.push(Effect::HistoryShown(true));
         self.st.asks.push(OpenAsk { ask: ask.clone(), card: id });
         self.audio.set_asking(true);
@@ -3658,8 +3827,11 @@ impl Controller {
         st.follow_up = false;
         if was {
             st.voice_turn = false;
-            for w in st.waiting.iter_mut().chain(&mut st.added) {
+            for w in st.waiting.iter_mut().chain(&mut st.added).chain(st.asides.iter_mut().map(|a| &mut a.w)) {
                 w.speak = false;
+            }
+            for r in &mut st.ready {
+                r.speak = false;
             }
             st.speech_pending = false;
             st.sentences.clear();
@@ -3901,6 +4073,7 @@ impl Controller {
             None => value.clone(),
         };
         self.claude.set(which, &value);
+        self.cfg.set_choice(agent, which == Setting::Mode, &value);
         let (table, key) = Config::setting_key(agent, which == Setting::Mode);
         let saved = Config::save_value(table, key, &value);
         if let Err(e) = &saved {

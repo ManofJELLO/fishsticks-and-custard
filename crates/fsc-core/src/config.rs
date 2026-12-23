@@ -437,6 +437,10 @@ pub struct AgentConfig {
     /// Start a fresh session when this many minutes have passed since the
     /// last exchange, so context doesn't grow forever. 0 = never. Default 20.
     pub session_idle_minutes: Option<u32>,
+    /// How many questions asked while the agent is busy are worked on at the
+    /// same time, each in a session of its own. More wait their turn; with 0
+    /// all do. Default 2.
+    pub parallel: u32,
     /// Before a session ends, save durable facts about the user to
     /// `<home>/memory.md` and load them into new sessions. Default on.
     pub memory: Option<bool>,
@@ -453,6 +457,7 @@ impl Default for AgentConfig {
             auto_allow: ["read", "search", "think"].map(String::from).to_vec(),
             home: None,
             session_idle_minutes: None,
+            parallel: 2,
             memory: None,
             memory_path: None,
         }

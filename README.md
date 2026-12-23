@@ -347,12 +347,19 @@ something up or does a job. The status says **THINKING** or **WORKING** with the
 listening dot beside it, and changes to **LISTENING** when you speak. What you say doesn't
 stop the work:
 
-- Something new (*"what's the weather like?"*) waits its turn, and is asked once you've
-  heard the answer before it. The conversation shows it as **WAITING ITS TURN**.
+- Something new (*"what's the weather like?"*) is worked on at the same time, in a session
+  of its own. The conversation shows it as **WORKING ON THIS TOO**. Each answer is told as
+  soon as it's there. One that's ready while another is being spoken follows straight on, as
+  if it were one answer.
+- If it needs the result of what's going on (*"then mail it to Ann"*), or two others are
+  being worked on already, it's **WAITING ITS TURN** and is asked after that.
 - More about the same thing, begun with *"also…"*, *"actually…"* or *"I meant…"*, is added
   to what it's doing. Only Claude Code can take more while it works; with another agent it
   waits its turn.
-- *"Stop"* or *"never mind"* ends the work, and drops what was waiting.
+- *"Stop"* or *"never mind"* ends all of the work, and drops what was waiting.
+
+Working on several at once uses more of your agent's allowance. `parallel` under `[agent]`
+says how many, besides the first; with `0` each waits for the one before it.
 
 An answer that's ready while you're speaking waits until you've finished. Typing works the
 same way, and so do the talk key and the wake phrase. Hanging up doesn't stop the work. To
@@ -851,7 +858,7 @@ Some settings you might want to change:
 | `[voice] commands` | Short spoken commands ("stop", "wait", "louder", "say that again", "new conversation"; see [Getting started](#getting-started)) are done by the assistant, not sent to the agent. On by default. |
 | `[voice] volume` | How loud its voice is: `1` as the voice comes. *"Louder"* and *"quieter"* change it. |
 | `[voice] interrupt` | In a conversation, talking over a spoken reply stops it and takes what you say as the next question (a nod lets it go on). On by default. |
-| `[voice] keep_listening` | Goes on listening while the agent works, in a conversation: what you say is added to the work or waits its turn, and only "stop" ends it. `false` makes anything new stop the work. On by default. |
+| `[voice] keep_listening` | Goes on listening while the agent works, in a conversation: what you say is added to the work or worked on beside it, and only "stop" ends it. `false` makes anything new stop the work. On by default. |
 | `[voice] ignore_quieter_by` | In a conversation, how much quieter than you (in decibels, `9` by default) a voice must be to be ignored. Lower it if a TV still gets through, raise it if you're ignored, `0` turns it off. |
 | `[voice] only_my_voice` | Once it has learned your voice (see [Recognising your voice](#recognising-your-voice)): `"all"` (default) means only your voice wakes it and goes on with a conversation, `"follow-ups"` lets anyone wake it, and `"off"` lets anyone do both. |
 | `[voice] hang_up_after_secs` | Seconds of silence before a voice conversation hangs up. |
@@ -859,6 +866,7 @@ Some settings you might want to change:
 | `[voice] cpu_model` | The smaller speech model used when there's no GPU to run on, or it's a slow one: `"small-q8_0"` (default), or `""` to keep `whisper_model` (slow on the CPU, but more accurate). |
 | `[voice] slow_cpu_model` | The smaller one again for a CPU that's slow with `cpu_model`: `"base-q8_0"` (default), or `""` to keep `cpu_model`. It mishears more. |
 | `[voice] wake_model` | The speech model that listens for the wake phrase: `"small-q8_0"` (default) is fast. `""` uses the full model for it too, slower to notice the phrase. It's only used when it's smaller than `whisper_model`. |
+| `[agent] parallel` | How many questions asked while it's busy are worked on at the same time (2). Each uses your agent's allowance as any other. `0`: they wait their turn. |
 | `[agent] session_idle_minutes` | Minutes without a message before a new conversation starts. |
 | `[context] window` | Send the window you were in (app and title) and the text you'd selected with each question. Off by default. |
 | `[context] screen_tool` | The agent's request to look at your screen: `"ask"` (default) asks each time, `"always"` doesn't, `"off"` takes the tool away. |

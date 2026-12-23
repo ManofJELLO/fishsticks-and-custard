@@ -80,6 +80,8 @@ impl Asked {
 pub enum AppEvent {
     Command(Command, Option<oneshot::Sender<Reply>>, Asked),
     Agent(AgentEvent),
+    /// The same from the session of a question asked meanwhile, by number.
+    Aside(u64, AgentEvent),
     Audio(fsc_audio::AudioEvent),
     Theme(ThemeMode),
     /// The desktop's accent colour changed (`None`: it has none).
