@@ -41,8 +41,9 @@ fn literal(s: &str) -> Option<String> {
                 '"' => out.push('"'),
                 '\\' => out.push('\\'),
                 '\'' => out.push('\''),
-                // A line continuation: the newline and the next line's indent go.
-                '\n' => {
+                // A line continuation: the newline (Windows' "\r\n" too, as git
+                // checks files out there) and the next line's indent go.
+                '\n' | '\r' => {
                     let rest = chars.as_str().trim_start();
                     chars = rest.chars();
                 }
@@ -152,4 +153,10 @@ fn literals_read_as_the_program_sees_them() {
     let mut keys = BTreeSet::new();
     keys_in("x(tr(\"a \\\"b\\\"\")); s.push_str(\"no\"); fill(\"c \\\n      d {v}\", &[])", &mut keys);
     assert_eq!(keys.into_iter().collect::<Vec<_>>(), vec!["a \"b\"".to_string(), "c d {v}".to_string()]);
+}
+
+#[test]
+fn a_literal_goes_on_over_a_line_end() {
+    assert_eq!(literal("one \\\n    two\" rest").as_deref(), Some("one two"));
+    assert_eq!(literal("one \\\r\n    two\" rest").as_deref(), Some("one two"));
 }
