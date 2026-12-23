@@ -33,7 +33,7 @@ pub fn run() -> ExitCode {
 /// The report's file, and whether the test got to its end.
 fn make() -> Result<(PathBuf, bool)> {
     // Two would get in each other's way, and this measures how fast one is.
-    if ipc::send(&ipc::Command::Status).is_ok() {
+    if ipc::is_running() {
         bail!("quit the assistant first (its tray icon's Quit, or `fsc quit`), so the two don't slow each other down; start it again afterwards");
     }
     let dir = paths::state_dir().context("no home folder to save the report in")?;

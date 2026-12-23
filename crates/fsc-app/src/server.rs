@@ -39,6 +39,7 @@ async fn handle(stream: Conn, tx: async_channel::Sender<AppEvent>) -> Result<()>
     let mut lines = BufReader::new(r).lines();
     while let Some(line) = lines.next_line().await? {
         let asked = crate::Asked::now("fsc command");
+        let mut shot_file = None;
         let reply = match serde_json::from_str::<Command>(&line) {
             Ok(Command::Quit) => {
                 // Answer before handing over: once the UI quits, the runtime
@@ -59,7 +60,10 @@ async fn handle(stream: Conn, tx: async_channel::Sender<AppEvent>) -> Result<()>
                     let _ = tx.send(AppEvent::Capture(Capture::Restore(was_up))).await;
                     match shot {
                         Ok(Some(png)) => match save_shot(&png) {
-                            Ok(path) => Reply::state(path),
+                            Ok(path) => {
+                                shot_file = Some(path.clone());
+                                Reply::state(path)
+                            }
                             Err(e) => Reply::err(format!("couldn't keep the screenshot: {e}")),
                         },
                         Ok(None) => Reply::state(""),
@@ -80,7 +84,13 @@ async fn handle(stream: Conn, tx: async_channel::Sender<AppEvent>) -> Result<()>
         };
         let mut out = serde_json::to_string(&reply)?;
         out.push('\n');
-        w.write_all(out.as_bytes()).await?;
+        if let Err(e) = w.write_all(out.as_bytes()).await {
+            // The agent gave up waiting: no one is left to delete it.
+            if let Some(path) = shot_file {
+                let _ = std::fs::remove_file(path);
+            }
+            return Err(e.into());
+        }
     }
     Ok(())
 }

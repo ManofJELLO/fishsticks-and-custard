@@ -110,6 +110,11 @@ fn keys_from_settings() {
     assert!(Keys::from_config("alt+nonsense", "", "", "", "").is_err());
     let k = Keys::from_config("", "alt+shift+a", "", "", "").unwrap();
     assert!(k.type_key.is_none() && k.talk.is_some());
+    // A letter alone would be gone from every app; an F key is fine.
+    for typing in ["a", "shift+a", "space"] {
+        assert!(Keys::from_config(typing, "", "", "", "").is_err(), "{typing}");
+    }
+    assert!(Keys::from_config("f9", "shift+f10", "", "", "").is_ok());
 }
 
 #[test]
@@ -438,4 +443,106 @@ fn autostart_in_compositor_configs() {
     s.write(".config/niri/config.kdl", "spawn-at-startup \"fscd\"\n");
     let plan = autostart_on(Desktop::Niri, &s.env).unwrap();
     assert_eq!(plan.clashes.len(), 1, "the user already starts it");
+}
+
+/// Hyprland's own config joins its keys from a variable.
+#[test]
+fn hyprland_keys_joined_from_a_variable() {
+    let s = Scratch::new("hypr-vars");
+    s.write(
+        ".config/hypr/hyprland.lua",
+        "local mainMod = \"SUPER\" -- the Windows key\nlocal other = 'ALT'\nhl.bind(mainMod .. \" + A\", hl.dsp.exec_cmd(menu))\n\
+         local b = hl.bind(other .. ' + SHIFT + ' .. \"D\", hl.dsp.window.close())\nhl.bind(unknown .. \" + X\", x)\n",
+    );
+    let k = Keys::from_config("super+a", "super+x", "", "alt+shift+d", "").unwrap();
+    let clashes = binding(Desktop::Hyprland, &s.env, &k).unwrap().clashes;
+    assert_eq!(clashes.len(), 2, "{clashes:?}");
+    assert!(clashes[0].starts_with("Super+A is already used") && clashes[1].starts_with("Alt+Shift+D is already used"));
+}
+
+/// Sway reads the first of these there is, so that's the one to add to.
+#[test]
+fn sway_config_is_the_one_sway_reads() {
+    let s = Scratch::new("sway-order");
+    s.write(".config/i3/config", "exec waybar\n");
+    assert_eq!(sway_config(&s.env), Some(under(&s.env.config, "i3/config")));
+    let xdg = s.write(".config/sway/config", "exec waybar\n");
+    assert_eq!(sway_config(&s.env), Some(under(&s.env.config, "sway/config")));
+    apply_files(&binding(Desktop::Sway, &s.env, &keys()).unwrap().changes);
+    // Bound there, then a ~/.sway/config takes over: it's still taken out.
+    let home = s.write(".sway/config", "exec waybar\n");
+    assert_eq!(sway_config(&s.env), Some(under(&s.env.home, ".sway/config")));
+    apply_files(&removal(Desktop::Sway, &s.env).unwrap().changes);
+    assert_eq!(std::fs::read_to_string(xdg).unwrap(), "exec waybar\n");
+    assert_eq!(std::fs::read_to_string(home).unwrap(), "exec waybar\n");
+}
+
+/// A default the user turned off in COSMIC's settings is free, and its entry
+/// makes way for ours.
+#[test]
+fn cosmic_key_turned_off_is_free() {
+    let s = Scratch::new("cosmic-off");
+    s.write("usr/share/cosmic/com.system76.CosmicSettings.Shortcuts/v1/defaults", "{(modifiers: [Alt], key: \"a\"): System(AppLibrary)}");
+    assert_eq!(binding(Desktop::Cosmic, &s.env, &keys()).unwrap().clashes.len(), 1);
+    let custom = ".config/cosmic/com.system76.CosmicSettings.Shortcuts/v1/custom";
+    s.write(custom, "{(modifiers: [Alt], key: \"a\"): Disable, (modifiers: [Super], key: \"q\"): Disable}");
+    let plan = binding(Desktop::Cosmic, &s.env, &keys()).unwrap();
+    assert!(plan.clashes.is_empty(), "{:?}", plan.clashes);
+    apply_files(&plan.changes);
+    let entries = ron_entries(&s.read(custom), '{', '}').unwrap();
+    assert_eq!(entries.iter().filter(|e| cosmic_combo(e) == Some(combo("alt+a"))).count(), 1);
+    assert!(entries.iter().any(|e| cosmic_off(e) && cosmic_combo(e) == Some(combo("super+q"))));
+}
+
+/// A file that can't be read isn't taken for an empty one and written over.
+#[test]
+fn unreadable_cosmic_file_is_an_error() {
+    let s = Scratch::new("cosmic-unreadable");
+    let path = s.write(".config/cosmic/com.system76.CosmicSettings.Shortcuts/v1/custom", "");
+    std::fs::write(path, [0xff, 0xfe, b'{', b'}']).unwrap();
+    assert!(binding(Desktop::Cosmic, &s.env, &keys()).is_err());
+}
+
+/// A change that didn't work out leaves every file as it was, an earlier
+/// run's keys included, and a linked config stays a link.
+#[test]
+fn files_are_put_back() {
+    let s = Scratch::new("put-back");
+    let main = s.write(".config/sway/config", "exec waybar\n");
+    apply_files(&binding(Desktop::Sway, &s.env, &keys()).unwrap().changes);
+    let (config, bound) = (std::fs::read(&main).unwrap(), s.read(".config/sway/fsc-keys"));
+    let new = under(&s.env.config, "sway/new");
+    let mut changes = binding(Desktop::Sway, &s.env, &Keys::from_config("alt+f5", "", "", "", "").unwrap()).unwrap().changes;
+    changes.push(Change::Write { path: new.clone(), text: "x".into() });
+    let before = Before::of(&changes).unwrap();
+    apply_files(&changes);
+    assert_ne!(s.read(".config/sway/fsc-keys"), bound);
+    before.put_back().unwrap();
+    assert_eq!(s.read(".config/sway/fsc-keys"), bound);
+    assert_eq!(std::fs::read(&main).unwrap(), config);
+    assert!(!new.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_file_stays_a_link() {
+    let s = Scratch::new("link");
+    let real = s.write("dotfiles/custom", "old");
+    let link = s.env.home.join("custom");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    apply(&[Change::Edit { path: link.clone(), text: "new".into(), what: String::new() }]).unwrap();
+    assert!(link.is_symlink());
+    assert_eq!(std::fs::read_to_string(real).unwrap(), "new");
+}
+
+/// Turning autostart off says what else starts fscd.
+#[test]
+fn autostart_off_names_other_starters() {
+    let s = Scratch::new("autostart-others");
+    s.write(".config/sway/config", "exec fscd\n");
+    let plan = autostart_off(Desktop::Sway, &s.env).unwrap();
+    assert!(plan.changes.is_empty());
+    assert!(plan.notes.len() == 1 && plan.notes[0].contains("sway/config line 1") || cfg!(windows), "{:?}", plan.notes);
+    s.write(".config/autostart/mine.desktop", "[Desktop Entry]\nExec=fscd\nX-GNOME-Autostart-enabled=false\n");
+    assert!(autostart_off(Desktop::Gnome, &s.env).unwrap().notes.is_empty());
 }

@@ -341,6 +341,30 @@ pub fn required(v: &VoiceConfig) -> Vec<ModelFile> {
     out
 }
 
+/// Where `m` is while it downloads. Each program has its own, as `fsc
+/// fetch-models` and fscd may fetch the same file at once: sharing one, the
+/// first to finish would put a file in place that the other is still writing.
+pub fn part_path(m: &ModelFile) -> PathBuf {
+    PathBuf::from(format!("{}.{}.part", m.path.display(), std::process::id()))
+}
+
+/// Remove what broken-off downloads of `path` left (up to a GB each): any
+/// that nothing has written to for an hour.
+fn clear_old_parts(path: &std::path::Path) {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else { return };
+    // As versions before 0.26.1 named it.
+    let old = path.with_extension("part");
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let file = entry.file_name();
+        let ours = file.to_str().and_then(|f| f.strip_prefix(name)?.strip_prefix('.')?.strip_suffix(".part"));
+        let ours = ours.is_some_and(|pid| pid.bytes().all(|b| b.is_ascii_digit())) || entry.path() == old;
+        let idle = entry.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+        if ours && idle.is_some_and(|t| t.as_secs() > 3600) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 /// Download `m` into place (through a `.part` file, so a broken download
 /// never looks finished). `progress(done, total)` is called as it goes.
 pub fn download(m: &ModelFile, mut progress: impl FnMut(u64, Option<u64>)) -> anyhow::Result<()> {
@@ -371,17 +395,22 @@ pub fn download(m: &ModelFile, mut progress: impl FnMut(u64, Option<u64>)) -> an
     if let Some(dir) = m.path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let part = m.path.with_extension("part");
+    clear_old_parts(&m.path);
+    let part = part_path(m);
     let mut out = std::fs::File::create(&part).with_context(|| format!("creating {}", part.display()))?;
     let mut buf = vec![0u8; 1 << 16];
     let mut done: u64 = 0;
     let mut hash = Sha256::new();
     loop {
-        let n = body.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        out.write_all(&buf[..n])?;
+        let n = match body.read(&mut buf).and_then(|n| out.write_all(&buf[..n]).map(|()| n)) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) => {
+                drop(out);
+                let _ = std::fs::remove_file(&part);
+                return Err(e).with_context(|| format!("downloading {url}"));
+            }
+        };
         hash.update(&buf[..n]);
         done += n as u64;
         progress(done, total);
@@ -406,7 +435,14 @@ pub fn download(m: &ModelFile, mut progress: impl FnMut(u64, Option<u64>)) -> an
         // A model chosen by name in the config: still from a fixed revision.
         None => eprintln!("fsc: {} has no recorded checksum (SHA-256 {got})", m.path.display()),
     }
-    std::fs::rename(&part, &m.path)?;
+    if let Err(e) = std::fs::rename(&part, &m.path) {
+        let _ = std::fs::remove_file(&part);
+        // Another download of it got there first (Windows won't replace a
+        // file that's in use): just as good.
+        if !(m.path.exists() && verified(m)) {
+            return Err(e).with_context(|| format!("saving {}", m.path.display()));
+        }
+    }
     // Just checked: no need to hash it again before first use.
     if let Some(want) = m.sha256()
         && let Some(stamp) = stamp(m, want)
@@ -574,7 +610,27 @@ mod tests {
         let m = super::ModelFile { label: "test", url: Some(format!("http://127.0.0.1:{port}/x")), path: path.clone(), optional: false };
         let err = super::download(&m, |_, _| {}).unwrap_err().to_string();
         assert!(err.contains("isn't the file"), "{err}");
-        assert!(!path.exists() && !path.with_extension("part").exists());
+        assert!(!path.exists() && !super::part_path(&m).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn broken_off_downloads_are_cleared() {
+        let dir = std::env::temp_dir().join(format!("fsc-parts-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let make = |name: &str, hours: u64| {
+            let f = std::fs::File::create(dir.join(name)).unwrap();
+            f.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(hours * 3600)).unwrap();
+        };
+        make("a.onnx.12.part", 2);
+        make("a.part", 2);
+        make("a.onnx.13.part", 0);
+        make("a.onnx.json.12.part", 2);
+        make("a.onnx", 2);
+        super::clear_old_parts(&dir.join("a.onnx"));
+        let mut left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        left.sort();
+        assert_eq!(left, ["a.onnx", "a.onnx.13.part", "a.onnx.json.12.part"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

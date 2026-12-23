@@ -75,7 +75,7 @@ fn fetch_all(report: Option<&Report>) -> Result<()> {
         fetch(m, |done, total| {
             let Some(r) = report else { return };
             if r.stopped() {
-                let _ = std::fs::remove_file(m.path.with_extension("part"));
+                let _ = std::fs::remove_file(models::part_path(m));
                 std::process::exit(1);
             }
             r.write(&format!("get {} {} {} {}", i + 1, missing.len(), done / 1000, total / 1000));

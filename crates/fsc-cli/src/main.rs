@@ -38,7 +38,7 @@ enum Cmd {
     Read,
     /// Send a prompt
     Ask {
-        #[arg(required = true, num_args = 1..)]
+        #[arg(required = true, num_args = 1.., trailing_var_arg = true, allow_hyphen_values = true)]
         text: Vec<String>,
     },
     /// Allow what the assistant is asking permission for
@@ -398,7 +398,7 @@ fn main() -> ExitCode {
     match ipc::send(&cmd) {
         Ok(reply) if reply.ok => {
             if let Some(state) = reply.state {
-                println!("{state}");
+                say(&format!("{state}\n"));
             }
             ExitCode::SUCCESS
         }
@@ -411,6 +411,14 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Print, not minding a reader that has seen enough (`fsc history | head`),
+/// which would make `println!` panic.
+fn say(text: &str) {
+    use std::io::Write;
+    let mut out = std::io::stdout().lock();
+    let _ = out.write_all(text.as_bytes()).and_then(|()| out.flush());
 }
 
 /// `fsc update --check`: asks GitHub itself, so fscd needn't be running.
@@ -500,7 +508,6 @@ fn apply_update(from: &std::path::Path, to: &std::path::Path, pid: u32) -> ExitC
     if result.is_ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-/// `fsc history`: reads the saved files itself, so fscd needn't be running.
 /// `fsc log`: works without fscd, as a log is most wanted after it stopped.
 /// Windows hides %LOCALAPPDATA% in Explorer, so the folder is opened for you.
 fn log(path_only: bool) -> ExitCode {
@@ -548,6 +555,7 @@ fn show_file(file: &std::path::Path) -> ExitCode {
     }
 }
 
+/// `fsc history`: reads the saved files itself, so fscd needn't be running.
 fn history(number: Option<usize>, path: bool) -> ExitCode {
     let cfg = match fsc_core::config::Config::load() {
         Ok(c) => c,
@@ -574,12 +582,12 @@ fn history(number: Option<usize>, path: bool) -> ExitCode {
             let wide = all.len().to_string().len();
             for (i, c) in all.iter().enumerate() {
                 let when = c.started.get(..16).unwrap_or(&c.started);
-                println!("{:>wide$}  {when}  {}  {}", i + 1, c.title, format_args!("({})", c.computer));
+                say(&format!("{:>wide$}  {when}  {}  ({})\n", i + 1, c.title, c.computer));
             }
         }
         Some(n) => match n.checked_sub(1).and_then(|i| all.get(i)) {
             Some(c) => match std::fs::read_to_string(&c.path) {
-                Ok(text) => print!("{text}"),
+                Ok(text) => say(&text),
                 Err(e) => {
                     eprintln!("fsc: reading {}: {e}", c.path.display());
                     return ExitCode::FAILURE;
@@ -592,4 +600,23 @@ fn history(number: Option<usize>, path: bool) -> ExitCode {
         },
     }
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A prompt may hold words that look like options.
+    #[test]
+    fn a_prompt_with_dashes() {
+        let ask = |args: &[&str]| match Cli::try_parse_from(args).map(|c| c.cmd) {
+            Ok(Cmd::Ask { text }) => Some(text.join(" ")),
+            _ => None,
+        };
+        assert_eq!(ask(&["fsc", "ask", "what", "is", "-5", "plus", "3"]).as_deref(), Some("what is -5 plus 3"));
+        assert_eq!(ask(&["fsc", "ask", "-5", "plus", "3"]).as_deref(), Some("-5 plus 3"));
+        assert_eq!(ask(&["fsc", "ask", "what", "does", "ls", "--help", "say"]).as_deref(), Some("what does ls --help say"));
+        assert_eq!(ask(&["fsc", "ask"]), None);
+        assert_eq!(ask(&["fsc", "ask", "--help"]), None);
+    }
 }

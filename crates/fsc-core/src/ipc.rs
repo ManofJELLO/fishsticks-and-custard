@@ -148,6 +148,11 @@ pub fn send_waiting(cmd: &Command, wait: std::time::Duration) -> Result<Reply> {
     Ok(serde_json::from_str(&reply)?)
 }
 
+/// Whether fscd is there, even if it's too busy to answer yet.
+pub fn is_running() -> bool {
+    transport::is_running()
+}
+
 /// Send one request line and read one reply line.
 fn talk<S>(stream: &S, line: &str) -> std::io::Result<String>
 where
@@ -213,7 +218,17 @@ mod transport {
         let stream = UnixStream::connect(&path)
             .with_context(|| format!("fscd is not running (no socket at {})", path.display()))?;
         stream.set_read_timeout(Some(wait))?;
-        Ok(talk(&stream, &line)?)
+        talk(&stream, &line).map_err(|e| match e.kind() {
+            // Else "Resource temporarily unavailable (os error 11)".
+            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => {
+                anyhow::anyhow!("fscd did not reply within {} s", wait.as_secs())
+            }
+            _ => e.into(),
+        })
+    }
+
+    pub fn is_running() -> bool {
+        UnixStream::connect(socket_path()).is_ok()
     }
 
     /// The daemon's end of the socket.
@@ -301,6 +316,11 @@ mod transport {
             Ok(reply) => Ok(reply?),
             Err(_) => bail!("fscd did not reply within {} s", wait.as_secs()),
         }
+    }
+
+    /// Its pipe is there (a busy one gives another error).
+    pub fn is_running() -> bool {
+        !matches!(std::fs::OpenOptions::new().read(true).write(true).open(address()), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
     }
 
     /// A pipe instance only this user can open, local clients only.

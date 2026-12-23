@@ -65,10 +65,6 @@ fn setup(args: Args) -> Result<ExitCode> {
         })?,
     };
     let env = Env::from_system()?;
-    let undo = |env: &Env| match args.what {
-        What::Keys => removal(desktop, env),
-        What::Autostart => autostart_off(desktop, env),
-    };
     let plan = match (args.what, args.remove) {
         (What::Keys, false) => {
             let cfg = Config::load()?;
@@ -77,7 +73,8 @@ fn setup(args: Args) -> Result<ExitCode> {
             binding(desktop, &env, &keys)?
         }
         (What::Autostart, false) => autostart_on(desktop, &env)?,
-        (_, true) => undo(&env)?,
+        (What::Keys, true) => removal(desktop, &env)?,
+        (What::Autostart, true) => autostart_off(desktop, &env)?,
     };
     let (command, doing, undoing) = match args.what {
         What::Keys => ("fsc setup-keys", "To bind the keys", "To remove the keys"),
@@ -139,28 +136,24 @@ fn setup(args: Args) -> Result<ExitCode> {
             return Ok(ExitCode::SUCCESS);
         }
     }
-    // Configs copied from the desktop's default, so taking the change back
-    // out leaves things as they were.
-    let seeded: Vec<PathBuf> = plan
-        .changes
-        .iter()
-        .filter_map(|c| match c {
-            Change::AddLine { path, seed: Some(_), .. } if !path.exists() => Some(path.clone()),
-            _ => None,
-        })
-        .collect();
-    apply(&plan.changes)?;
+    // The files as they are now, to put back if it doesn't work out: keys
+    // bound by an earlier run stay bound then.
+    let before = Before::of(&plan.changes)?;
+    // A reload waits for the check: the desktop never loads a broken config.
+    let (last, first): (Vec<Change>, Vec<Change>) = plan.changes.into_iter().partition(|c| matches!(c, Change::Run { needed: false, .. }));
+    if let Err(e) = apply(&first) {
+        before.put_back()?;
+        return Err(e);
+    }
     if let Some(check) = &plan.check
         && let Err(e) = check.run()
     {
         eprintln!("fsc: {} doesn't accept the change:\n{e:#}", desktop.name());
-        eprintln!("Taking it back out; nothing was changed.");
-        apply(&undo(&env)?.changes)?;
-        for path in seeded {
-            let _ = std::fs::remove_file(path);
-        }
+        before.put_back()?;
+        eprintln!("It was taken back out; everything is as it was.");
         return Ok(ExitCode::FAILURE);
     }
+    apply(&last)?;
     match (args.what, args.remove) {
         (What::Keys, true) => println!("Done: the keys are gone."),
         (What::Autostart, true) => println!("Done: fscd won't start at login."),
@@ -386,6 +379,12 @@ impl Combo {
         (single || fkey || NAMED_KEYS.contains(&k)).then_some(combo)
     }
 
+    /// A key that types something, or moves around, in any app: no ctrl, alt
+    /// or super with it, and not an F key.
+    fn is_typing(&self) -> bool {
+        !(self.ctrl || self.alt || self.logo || self.key.starts_with('f') && self.key.len() > 1)
+    }
+
     /// Keys written with a capital first letter (niri, KDE, Hyprland).
     fn key_title(&self) -> String {
         let mut c = self.key.chars();
@@ -471,7 +470,11 @@ impl Keys {
             if spec.trim().is_empty() {
                 return Ok(None);
             }
-            Combo::parse(spec).map(Some).with_context(|| {
+            let combo = Combo::parse(spec);
+            if combo.as_ref().is_some_and(Combo::is_typing) {
+                bail!("[keys] {what} = \"{spec}\" would take that key away from every app: add ctrl, alt or super, like \"alt+{spec}\"");
+            }
+            combo.map(Some).with_context(|| {
                 format!(
                     "[keys] {what} = \"{spec}\" isn't a key this can bind: use modifiers (ctrl, alt, shift, super) \
                      and a letter, digit, F1-F24, space or another plain key, like \"alt+shift+a\""
@@ -571,6 +574,12 @@ impl Change {
                 env.show(seed),
                 env.show(path)
             ),
+            // Run again: it's there already.
+            Change::AddLine { path, line, .. }
+                if std::fs::read_to_string(path).is_ok_and(|t| t.lines().any(|l| l.trim() == line.trim())) =>
+            {
+                return None;
+            }
             Change::AddLine { path, line, .. } => format!("add the line `{line}` to the end of {}", env.show(path)),
             Change::RemoveLine { path, line } => format!("take the line `{line}` out of {}", env.show(path)),
             Change::RemoveCopy { path, original } => {
@@ -626,6 +635,51 @@ pub struct Plan {
     pub check: Option<Check>,
 }
 
+/// The files a plan changes, as they were before it (`None`: no such file).
+struct Before(Vec<(PathBuf, Option<Vec<u8>>)>);
+
+impl Before {
+    fn of(changes: &[Change]) -> Result<Before> {
+        let mut files: Vec<(PathBuf, Option<Vec<u8>>)> = Vec::new();
+        for change in changes {
+            let path = match change {
+                Change::Write { path, .. }
+                | Change::Edit { path, .. }
+                | Change::Remove { path }
+                | Change::AddLine { path, .. }
+                | Change::RemoveLine { path, .. }
+                | Change::RemoveCopy { path, .. } => path,
+                Change::Run { .. } => continue,
+            };
+            if files.iter().any(|(p, _)| p == path) {
+                continue;
+            }
+            let was = match std::fs::read(path) {
+                Ok(bytes) => Some(bytes),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+            };
+            files.push((path.clone(), was));
+        }
+        Ok(Before(files))
+    }
+
+    fn put_back(&self) -> Result<()> {
+        for (path, was) in &self.0 {
+            let now = std::fs::read(path).ok();
+            if now == *was {
+                continue;
+            }
+            match was {
+                Some(bytes) => std::fs::write(path, bytes),
+                None => std::fs::remove_file(path),
+            }
+            .with_context(|| format!("putting {} back as it was", path.display()))?;
+        }
+        Ok(())
+    }
+}
+
 fn apply(changes: &[Change]) -> Result<()> {
     for change in changes {
         match change {
@@ -633,9 +687,12 @@ fn apply(changes: &[Change]) -> Result<()> {
                 if let Some(dir) = path.parent() {
                     std::fs::create_dir_all(dir)?;
                 }
-                let tmp = path.with_extension("fsc-tmp");
+                // A link (into a dotfiles folder, say) stays one: the file
+                // it leads to is replaced.
+                let real = path.canonicalize().unwrap_or_else(|_| path.clone());
+                let tmp = real.with_extension("fsc-tmp");
                 std::fs::write(&tmp, text).with_context(|| format!("writing {}", tmp.display()))?;
-                std::fs::rename(&tmp, path).with_context(|| format!("writing {}", path.display()))?;
+                std::fs::rename(&tmp, &real).with_context(|| format!("writing {}", real.display()))?;
             }
             Change::Remove { path } => match std::fs::remove_file(path) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
@@ -768,12 +825,7 @@ fn removal(desktop: Desktop, env: &Env) -> Result<Plan> {
         }
         Desktop::Sway => {
             let file = under(&env.config, "sway/fsc-keys");
-            if let Some(main) = sway_config(env) {
-                plan.changes.push(Change::RemoveLine { path: main.clone(), line: sway_include(&file) });
-                if let Some(original) = sway_default() {
-                    plan.changes.push(Change::RemoveCopy { path: main, original });
-                }
-            }
+            plan.changes.extend(sway_line_out(env, &sway_include(&file)));
             plan.changes.push(Change::Remove { path: file });
             plan.changes.push(Change::Run { program: "swaymsg".into(), args: vec!["reload".into()], needed: false, what: None });
         }
@@ -898,6 +950,42 @@ fn lua_escape(s: &str) -> String {
     s.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
+/// `local mainMod = "SUPER"` lines.
+fn lua_strings(text: &str) -> Vec<(String, String)> {
+    text.lines()
+        .filter_map(|l| {
+            let (name, value) = l.trim().split_once('=')?;
+            let name = name.trim();
+            let name = name.strip_prefix("local ").unwrap_or(name).trim();
+            let word = !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_');
+            Some((word.then(|| name.to_string())?, lua_joined(value, &[])?))
+        })
+        .collect()
+}
+
+/// The string at the start of `text`: quoted, a variable, or some of those
+/// joined with `..` (`mainMod .. " + Q"`, as Hyprland's own config has it).
+fn lua_joined(text: &str, vars: &[(String, String)]) -> Option<String> {
+    let mut out = String::new();
+    let mut rest = text.trim_start();
+    loop {
+        if let Some(quote) = rest.chars().next().filter(|c| matches!(c, '"' | '\'')) {
+            let inner = &rest[1..];
+            let end = inner.find(quote)?;
+            out.push_str(&inner[..end]);
+            rest = &inner[end + 1..];
+        } else {
+            let end = rest.find(|c: char| !c.is_alphanumeric() && c != '_').unwrap_or(rest.len());
+            out.push_str(&vars.iter().rfind(|(n, _)| *n == rest[..end])?.1);
+            rest = &rest[end..];
+        }
+        match rest.trim_start().strip_prefix("..") {
+            Some(more) => rest = more.trim_start(),
+            None => return Some(out),
+        }
+    }
+}
+
 fn hyprland(env: &Env, keys: &Keys) -> Result<Plan> {
     let dir = env.config.join("hypr");
     let main = dir.join("hyprland.lua");
@@ -931,11 +1019,8 @@ fn hyprland(env: &Env, keys: &Keys) -> Result<Plan> {
     }
     let mut plan = Plan::default();
     let include = hyprland_include(&file);
-    let hypr_combo = |line: &str| -> Option<Combo> {
-        let rest = line.split_once("hl.bind(")?.1;
-        let quoted = rest.trim_start().strip_prefix('"')?;
-        Combo::parse(&quoted[..quoted.find('"')?])
-    };
+    let vars = lua_strings(&std::fs::read_to_string(&main).unwrap_or_default());
+    let hypr_combo = |line: &str| Combo::parse(&lua_joined(line.split_once("hl.bind(")?.1, &vars)?);
     plan.clashes = scan_config(env, &main, keys, &|l| l.contains("fsc-keys.lua"), &hypr_combo);
 
     let exec = |cmd: &str| format!("hl.dsp.exec_cmd(\"{}\")", lua_escape(&shell_cmd(&env.fsc, cmd)));
@@ -987,8 +1072,33 @@ fn hyprlang(k: &Combo) -> String {
 
 // --- Sway
 
+/// The user's configs Sway looks for, in its order; it reads the first
+/// there is (an i3 config too).
+fn sway_configs(env: &Env) -> impl Iterator<Item = PathBuf> {
+    [
+        under(&env.home, ".sway/config"),
+        under(&env.config, "sway/config"),
+        under(&env.home, ".i3/config"),
+        under(&env.config, "i3/config"),
+    ]
+    .into_iter()
+    .filter(|p| p.exists())
+}
+
 fn sway_config(env: &Env) -> Option<PathBuf> {
-    [under(&env.config, "sway/config"), under(&env.home, ".sway/config")].into_iter().find(|p| p.exists())
+    sway_configs(env).next()
+}
+
+/// Take `line` out of whichever of Sway's configs has it.
+fn sway_line_out(env: &Env, line: &str) -> Vec<Change> {
+    let mut changes = Vec::new();
+    for path in sway_configs(env) {
+        changes.push(Change::RemoveLine { path: path.clone(), line: line.into() });
+        if let Some(original) = sway_default() {
+            changes.push(Change::RemoveCopy { path, original });
+        }
+    }
+    changes
 }
 
 /// The config Sway uses when the user has none.
@@ -1393,6 +1503,21 @@ fn cosmic_ours(entry: &str) -> bool {
     (entry.contains("Spawn(") && runs_fsc(entry)) || entry.contains("dev\\\\.fsc\\\\.FishsticksAndCustard")
 }
 
+/// The entries of one of COSMIC's files; none if there's no file. One that
+/// can't be read is an error: it would be written over without its entries.
+fn cosmic_entries(path: &Path, open: char, close: char) -> Result<Vec<String>> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => ron_entries(&text, open, close).with_context(|| format!("can't read {}", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
+    }
+}
+
+/// A shortcut the user turned off: `(modifiers: [...], key: "a"): Disable`.
+fn cosmic_off(entry: &str) -> bool {
+    entry.rsplit_once(':').is_some_and(|(_, action)| action.trim() == "Disable")
+}
+
 /// The key of a shortcut entry: `(modifiers: [Super, Shift], key: "a"): ...`.
 fn cosmic_combo(entry: &str) -> Option<Combo> {
     let mods = entry.split_once("modifiers:")?.1;
@@ -1408,10 +1533,9 @@ fn cosmic_combo(entry: &str) -> Option<Combo> {
 fn cosmic(env: &Env, keys: &Keys) -> Result<Plan> {
     let mut plan = Plan::default();
     let custom_path = cosmic_shortcuts(env);
-    let custom = match std::fs::read_to_string(&custom_path) {
-        Ok(text) => ron_entries(&text, '{', '}').with_context(|| format!("can't read {}", custom_path.display()))?,
-        Err(_) => Vec::new(),
-    };
+    let custom = cosmic_entries(&custom_path, '{', '}')?;
+    // A default the user turned off is free to use.
+    let off: Vec<Combo> = custom.iter().filter(|e| cosmic_off(e)).filter_map(|e| cosmic_combo(e)).collect();
     let mut sources: Vec<(PathBuf, Vec<String>)> = env
         .data_dirs
         .iter()
@@ -1426,13 +1550,15 @@ fn cosmic(env: &Env, keys: &Keys) -> Result<Plan> {
             }
             if let Some(c) = cosmic_combo(e)
                 && keys.list().contains(&&c)
+                && !off.contains(&c)
             {
                 let action = e.split_once("):").map(|(_, a)| a.trim()).unwrap_or("");
                 plan.clashes.push(format!("{c} is already used: {action} in {}", env.show(path)));
             }
         }
     }
-    let mut kept: Vec<String> = custom.into_iter().filter(|e| !cosmic_ours(e)).collect();
+    let taken = |e: &str| cosmic_off(e) && cosmic_combo(e).is_some_and(|c| keys.list().contains(&&c));
+    let mut kept: Vec<String> = custom.into_iter().filter(|e| !cosmic_ours(e) && !taken(e)).collect();
     let spawn = |cmd: &str| format!("Spawn({})", kdl_string(&shell_cmd(&env.fsc, cmd)));
     if let Some(k) = &keys.type_key {
         kept.push(format!("{}: {}", k.cosmic(), spawn("type")));
@@ -1456,11 +1582,7 @@ fn cosmic(env: &Env, keys: &Keys) -> Result<Plan> {
     });
 
     let rules_path = cosmic_rules(env);
-    let rules = match std::fs::read_to_string(&rules_path) {
-        Ok(text) => ron_entries(&text, '[', ']').with_context(|| format!("can't read {}", rules_path.display()))?,
-        Err(_) => Vec::new(),
-    };
-    let mut rules: Vec<String> = rules.into_iter().filter(|e| !cosmic_ours(e)).collect();
+    let mut rules: Vec<String> = cosmic_entries(&rules_path, '[', ']')?.into_iter().filter(|e| !cosmic_ours(e)).collect();
     rules.push(format!(
         "(appid: \"^{}$\", title: \".*\", enabled: true)",
         APP_ID.replace('.', "\\\\.")
@@ -1516,7 +1638,7 @@ fn fscd_starters(env: &Env, main: Option<&Path>, xdg: bool) -> Vec<String> {
                 continue;
             }
             let text = std::fs::read_to_string(&path).unwrap_or_default();
-            let hidden = text.lines().any(|l| l.trim() == "Hidden=true");
+            let hidden = text.lines().any(|l| matches!(l.trim(), "Hidden=true" | "X-GNOME-Autostart-enabled=false"));
             if !hidden && text.lines().any(|l| l.trim().strip_prefix("Exec=").is_some_and(starts_fscd)) {
                 found.push(env.show(&path));
             }
@@ -1629,12 +1751,7 @@ fn autostart_off(desktop: Desktop, env: &Env) -> Result<Plan> {
         }
         Desktop::Sway => {
             let file = under(&env.config, "sway/fsc-autostart");
-            if let Some(main) = sway_config(env) {
-                plan.changes.push(Change::RemoveLine { path: main.clone(), line: sway_include(&file) });
-                if let Some(original) = sway_default() {
-                    plan.changes.push(Change::RemoveCopy { path: main, original });
-                }
-            }
+            plan.changes.extend(sway_line_out(env, &sway_include(&file)));
             plan.changes.push(Change::Remove { path: file });
         }
         Desktop::Niri => {
@@ -1645,6 +1762,15 @@ fn autostart_off(desktop: Desktop, env: &Env) -> Result<Plan> {
                 plan.changes.push(Change::RemoveCopy { path: main, original });
             }
         }
+    }
+    let main = match desktop {
+        Desktop::Gnome | Desktop::Kde | Desktop::Cosmic => None,
+        Desktop::Hyprland => Some(under(&env.config, "hypr/hyprland.lua")),
+        Desktop::Sway => sway_config(env),
+        Desktop::Niri => Some(niri_config(env)),
+    };
+    for place in fscd_starters(env, main.as_deref(), main.is_none()) {
+        plan.notes.push(format!("fscd also starts from {place}. That isn't from `fsc autostart`: take it out yourself to stop it."));
     }
     Ok(only_whats_there(plan))
 }
