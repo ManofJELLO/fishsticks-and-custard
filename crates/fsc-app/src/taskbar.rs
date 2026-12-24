@@ -2,10 +2,12 @@
 //! setting of its own ("Choose your default Windows mode"), apart from the
 //! apps' light or dark, and can change while fscd runs.
 
+use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_NOTIFY, KEY_QUERY_VALUE, REG_NOTIFY_CHANGE_LAST_SET, RRF_RT_REG_DWORD, RegCloseKey, RegGetValueW,
     RegNotifyChangeKeyValue, RegOpenKeyExW,
 };
+use windows_sys::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingleObject};
 
 use crate::AppEvent;
 use crate::style::ThemeMode;
@@ -26,8 +28,15 @@ pub fn watch(tx: async_channel::Sender<AppEvent>) {
             eprintln!("fsc: could not read the taskbar's colour (error {r}); taking it as dark");
             return;
         }
+        // SAFETY: no attributes and no name; it resets itself after each wait.
+        let changed = unsafe { CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
         let mut sent = None;
         loop {
+            // Asked before reading, so a change just after isn't missed: any
+            // of the key's values changing sets `changed`.
+            // SAFETY: `key` and `changed` are open until the loop is over.
+            let watching =
+                !changed.is_null() && unsafe { RegNotifyChangeKeyValue(key, 0, REG_NOTIFY_CHANGE_LAST_SET, changed, 1) } == 0;
             let mode = read(key);
             if sent != Some(mode) {
                 if tx.send_blocking(AppEvent::Theme(mode)).is_err() {
@@ -35,16 +44,20 @@ pub fn watch(tx: async_channel::Sender<AppEvent>) {
                 }
                 sent = Some(mode);
             }
-            // Waits for the next change to any of the key's values.
-            // SAFETY: `key` is open; no event is passed, so it blocks.
-            let r = unsafe { RegNotifyChangeKeyValue(key, 0, REG_NOTIFY_CHANGE_LAST_SET, std::ptr::null_mut(), 0) };
-            if r != 0 {
-                eprintln!("fsc: could not watch the taskbar's colour (error {r})");
+            // SAFETY: as above.
+            if !watching || unsafe { WaitForSingleObject(changed, INFINITE) } != WAIT_OBJECT_0 {
+                eprintln!("fsc: could not watch the taskbar's colour, so the tray icon won't follow it");
                 break;
             }
         }
-        // SAFETY: opened above, and not used after.
-        unsafe { RegCloseKey(key) };
+        // SAFETY: opened above, and not used after. (Closing the key sets the
+        // event, so the key goes first.)
+        unsafe {
+            RegCloseKey(key);
+            if !changed.is_null() {
+                CloseHandle(changed);
+            }
+        }
     });
 }
 

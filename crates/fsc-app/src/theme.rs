@@ -19,11 +19,11 @@ fn map(cs: ColorScheme) -> ThemeMode {
 }
 
 /// Whether the bar the tray sits in stays black in light mode too, so the
-/// icon must be the white one: GNOME's top bar (not GNOME Classic's).
-/// `desktop`: XDG_CURRENT_DESKTOP, such as "ubuntu:GNOME".
+/// icon must be the white one: GNOME's own top bar. Others name GNOME too,
+/// but have a panel of their own ("Budgie:GNOME", "GNOME-Flashback:GNOME").
+/// `desktop`: XDG_CURRENT_DESKTOP.
 pub fn black_bar(desktop: &str) -> bool {
-    let has = |name: &str| desktop.split(':').any(|d| d.eq_ignore_ascii_case(name));
-    has("GNOME") && !has("GNOME-Classic")
+    ["GNOME", "ubuntu:GNOME"].iter().any(|d| desktop.eq_ignore_ascii_case(d))
 }
 
 pub async fn watch(tx: async_channel::Sender<AppEvent>) {
@@ -81,7 +81,7 @@ mod tests {
     #[test]
     fn only_gnomes_bar_stays_black() {
         assert!(black_bar("GNOME") && black_bar("ubuntu:GNOME"));
-        for other in ["", "KDE", "Hyprland", "COSMIC", "sway", "GNOME-Classic:GNOME", "Budgie"] {
+        for other in ["", "KDE", "Hyprland", "COSMIC", "sway", "GNOME-Classic:GNOME", "GNOME-Flashback:GNOME", "Budgie", "Budgie:GNOME", "zorin:GNOME"] {
             assert!(!black_bar(other), "{other}");
         }
     }

@@ -511,7 +511,8 @@ do the same from a script.
 <p align="center"><img src="docs/images/tray-icons.png" alt="Tray icons: a white custard fish when ready, with a red dot while recording, dimmed when the wake word is muted; black on a light bar; in one colour on macOS; and the fishbone and fez alternatives" width="780"></p>
 
 The icon is a custard fish: a taiyaki, the Japanese fish-shaped cake, torn in two with its
-custard showing. It's white on a dark bar and black on a light one.
+custard showing. It's white on a dark bar and black on a light one, with a faint outline
+that keeps it in sight if your bar doesn't match your theme.
 
 On Linux, click the icon to show or hide the popup, and right-click it for its menu. On a
 Mac it's in the menu bar, in one colour like the other icons there, and clicking it opens

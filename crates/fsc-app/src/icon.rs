@@ -3,13 +3,14 @@
 //! fishbone at 45°, or a fez.
 //!
 //! - white on dark themes, black on light themes; the fish's custard is
-//!   yellow
+//!   yellow, and a faint outline in the other shade keeps it in sight on a
+//!   bar that doesn't follow the theme
 //! - macOS: one colour, as the menu bar tints it itself, from its shape alone
 //! - recording: a red dot in the bottom-right corner, cut out of the shape
 //! - muted: dimmed
 
 use tiny_skia::{
-    BlendMode, FillRule, LineCap, LineJoin, Paint, Path, PathBuilder, Pixmap, Stroke, Transform,
+    BlendMode, FillRule, LineCap, LineJoin, Paint, Path, PathBuilder, Pixmap, PixmapPaint, Stroke, Transform,
 };
 
 use fsc_core::Phase;
@@ -57,7 +58,7 @@ pub fn draw(size: u32, st: &IconState, mono: bool) -> Pixmap {
     paint.anti_alias = true;
 
     match st.shape {
-        TrayIcon::CustardFish => custard_fish(&mut pm, fish_drawing(size, st.theme, mono), alpha, t),
+        TrayIcon::CustardFish => custard_fish(&mut pm, st.theme, mono, alpha),
         TrayIcon::Fishbone => fishbone(&mut pm, &paint, t, size),
         TrayIcon::Fez => fez(&mut pm, &paint, t, size),
     }
@@ -109,16 +110,46 @@ fn fish_drawing(size: u32, theme: ThemeMode, mono: bool) -> &'static str {
     }
 }
 
-/// A custard fish: a taiyaki torn in two, its custard showing.
-fn custard_fish(pm: &mut Pixmap, svg: &str, alpha: u8, t: Transform) {
-    // Drawn on 128 units, the icon on 32.
-    let t = t.pre_scale(0.25, 0.25);
-    for (rgb, path) in svg_paths(svg) {
+/// How solid the fish's outline is: lost on a bar that suits the fish, and
+/// enough to see it by on one that doesn't.
+const OUTLINE: f32 = 0.55;
+
+/// A custard fish: a taiyaki torn in two, its custard showing. Not `mono`,
+/// it has an outline a pixel wide in the other shade: the theme doesn't
+/// always say what the bar looks like (Plasma's Twilight has a dark panel
+/// with light apps, and Waybar is whatever its CSS says).
+fn custard_fish(pm: &mut Pixmap, theme: ThemeMode, mono: bool, alpha: u8) {
+    let size = pm.width();
+    let paths = svg_paths(fish_drawing(size, theme, mono));
+    // Drawn on 128 units, 122 of them wide: with an outline, it leaves a
+    // pixel free on either side.
+    let side = size as f32;
+    let scale = if mono { side / 128.0 } else { (side - 2.0) / 122.0 };
+    let t = Transform::from_translate(side / 2.0, side / 2.0).pre_scale(scale, scale).pre_translate(-64.0, -64.0);
+    let solid = |rgb: [u8; 3]| {
         let mut p = Paint::default();
-        p.set_color_rgba8(rgb[0], rgb[1], rgb[2], alpha);
+        p.set_color_rgba8(rgb[0], rgb[1], rgb[2], 255);
         p.anti_alias = true;
-        pm.fill_path(&path, &p, FillRule::Winding, t, None);
+        p
+    };
+    let faded = |opacity: f32| PixmapPaint { opacity, ..Default::default() };
+
+    let (Some(mut fish), Some(mut outline)) = (Pixmap::new(size, size), Pixmap::new(size, size)) else { return };
+    if !mono {
+        let other = match theme {
+            ThemeMode::Dark => [18, 18, 18],
+            ThemeMode::Light => [255, 255, 255],
+        };
+        let stroke = Stroke { width: 2.0 / scale, line_join: LineJoin::Round, ..Default::default() };
+        for (_, path) in &paths {
+            outline.stroke_path(path, &solid(other), &stroke, t, None);
+        }
+        fish.draw_pixmap(0, 0, outline.as_ref(), &faded(OUTLINE), Transform::identity(), None);
     }
+    for (rgb, path) in &paths {
+        fish.fill_path(path, &solid(*rgb), FillRule::Winding, t, None);
+    }
+    pm.draw_pixmap(0, 0, fish.as_ref(), &faded(f32::from(alpha) / 255.0), Transform::identity(), None);
 }
 
 /// The filled paths of one of the fish's SVGs, bottom first.
@@ -315,6 +346,23 @@ mod tests {
                     let yellow = solid.iter().any(|&[r, g, b]| r > 200 && g > 150 && b < 100);
                     assert_eq!(yellow, !mono, "{size} {theme:?}");
                 }
+            }
+        }
+    }
+
+    /// On a bar of the fish's own shade, its outline shows all the way round.
+    #[test]
+    fn the_fish_shows_on_the_wrong_bar() {
+        for (theme, bar) in [(ThemeMode::Dark, 255.0), (ThemeMode::Light, 18.0)] {
+            let st = IconState { phase: Phase::Idle, theme, muted: false, accent: crate::style::NOTHING_RED, shape: TrayIcon::CustardFish };
+            for size in SIZES {
+                let pm = draw(size, &st, false);
+                // Green tells both shades and the custard apart from the bar.
+                let on_bar = |c: tiny_skia::PremultipliedColorU8| f32::from(c.green()) + bar * (1.0 - f32::from(c.alpha()) / 255.0);
+                let row = |y: u32| (0..size).map(move |x| (x, y));
+                let seen = (0..size).filter(|&y| row(y).any(|(x, y)| (on_bar(pm.pixel(x, y).unwrap()) - bar).abs() > 60.0)).count();
+                let drawn = (0..size).filter(|&y| row(y).any(|(x, y)| pm.pixel(x, y).unwrap().alpha() > 200)).count();
+                assert!(drawn > 0 && seen >= drawn, "{size} {theme:?}: {seen} rows of {drawn}");
             }
         }
     }
