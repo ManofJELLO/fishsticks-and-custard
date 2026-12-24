@@ -47,6 +47,8 @@ impl Aside {
 pub(super) struct Ready {
     text: String,
     pub(super) speak: bool,
+    /// The user hung up on it: not aloud, whatever `voice.speak` says.
+    pub(super) hung_up: bool,
     /// Its place in the history.
     reply: Option<u64>,
 }
@@ -70,6 +72,12 @@ pub(super) fn waits(text: &str) -> bool {
 pub(super) fn unmarked(text: &str) -> &str {
     let text = text.trim_end();
     (2..=WAIT.len()).rev().find_map(|n| text.strip_suffix(&WAIT[..n])).unwrap_or(text)
+}
+
+/// `tool` is the one that looks at the screen.
+pub(super) fn names_screen_tool(tool: &str) -> bool {
+    let tool = tool.to_lowercase();
+    SCREEN_TOOL.iter().any(|t| tool.contains(t))
 }
 
 /// Some space between words is as good as another.
@@ -191,7 +199,6 @@ impl Controller {
         w.note = self.history.append_to_group(cur.group, Kind::Note, &format!("— {}", tr("WAITING ITS TURN")));
         w.text = cur.question; // with what was added to it
         w.speak &= self.st.voice_turn;
-        w.in_turn = Some(self.st.asides_made);
         self.st.wait = None;
         if let Some(conv) = self.st.saved.as_mut().filter(|_| !cur.left) {
             conv.exchanges.pop();
@@ -203,6 +210,7 @@ impl Controller {
     /// with what there is of them kept in the saved conversation. It's told
     /// (`save`) what it doesn't know of yet, for its memory update.
     pub(super) fn leave_asides(&mut self, save: bool) {
+        self.drop_aside_asks();
         let mut said = std::mem::take(&mut self.st.beside);
         for i in 0..self.st.asides.len() {
             let a = &mut self.st.asides[i];
@@ -245,11 +253,10 @@ impl Controller {
             AgentEvent::TextDelta(t) => a.text.push_str(&t),
             AgentEvent::Permission(ask) if a.stopped => a.agent.answer(ask.id, Answer::Deny),
             AgentEvent::ToolUse { name } => {
-                let name = name.to_lowercase();
-                a.looks = SCREEN_TOOL.iter().any(|t| name.contains(t));
+                // (It may call others along with it.)
+                a.looks |= names_screen_tool(&name);
             }
             AgentEvent::Permission(mut ask) => {
-                a.looks |= is_screen_tool(&ask);
                 ask.id = format!("{ASIDE_ASK}{id}:{}", ask.id);
                 self.st.aside_asks.push_back(ask);
                 self.put_aside_asks();
@@ -284,9 +291,35 @@ impl Controller {
         aside_ask(ask).map(|(n, _)| n)
     }
 
-    /// The aside that has just begun to use the screen tool.
-    pub(super) fn aside_looking(&self) -> Option<u64> {
-        self.st.asides.iter().rfind(|a| !a.stopped && a.looks).map(|a| a.id)
+    /// The screen tool has been called: by which aside? `None`: the main
+    /// session (or another program's). Each call is asked about once.
+    pub(super) fn looking(&mut self) -> Option<u64> {
+        if self.st.current.as_mut().is_some_and(|c| std::mem::take(&mut c.looks)) {
+            return None;
+        }
+        let a = self.st.asides.iter_mut().rfind(|a| !a.stopped && a.looks)?;
+        a.looks = false;
+        Some(a.id)
+    }
+
+    /// The user won't have it look at the screen: it doesn't get to ask.
+    fn looks_no_more(&mut self, ask: &str) {
+        match aside_ask(ask) {
+            Some((n, _)) => self.st.asides.iter_mut().filter(|a| a.id == n).for_each(|a| a.looks = false),
+            None => self.st.current.iter_mut().for_each(|c| c.looks = false),
+        }
+    }
+
+    /// `answer` to an agent's own question whether it may look.
+    pub(super) fn may_look(&mut self, ask: &str, answer: Answer) {
+        if answer == Answer::Deny {
+            self.looks_no_more(ask);
+        } else {
+            self.st.screen_allowed_at = Some(Instant::now());
+        }
+        if answer == Answer::Always {
+            self.always_look();
+        }
     }
 
     /// An aside's permission question is open. The main reply doesn't wait
@@ -349,7 +382,7 @@ impl Controller {
             if ok && !stopped && !text.is_empty() {
                 self.remember(&w.text, text);
                 self.st.beside.push((w.text.clone(), short(text)));
-                self.st.ready.push_back(Ready { text: text.to_string(), speak: w.speak, reply });
+                self.st.ready.push_back(Ready { text: text.to_string(), speak: w.speak, hung_up: false, reply });
             }
         }
         if next {
@@ -407,6 +440,7 @@ impl Controller {
             }
             let Some(r) = self.st.ready.pop_front() else { return };
             let aloud = self.st.voice.tts
+                && !r.hung_up
                 && match self.st.speak {
                     SpeakMode::Voice => r.speak,
                     SpeakMode::Always => true,
@@ -468,12 +502,18 @@ impl Controller {
     }
 
     /// Stop speaking for the user, who isn't speaking over the main reply:
-    /// what there is of that is said once they're done.
-    pub(super) fn make_way(&mut self, cut: Option<&str>) {
+    /// what there is of that is returned, to be said (`say_rest`) once
+    /// they're listened to: beginning to do that stops all speech.
+    #[must_use]
+    pub(super) fn make_way(&mut self, cut: Option<&str>) -> Vec<(String, u64)> {
         let goes_on = self.goes_on(cut) && self.st.asks.is_empty();
         let rest = self.keep_unheard(cut);
         self.stop_speaking();
-        for (text, reply) in rest.into_iter().filter(|_| goes_on) {
+        if goes_on { rest } else { Vec::new() }
+    }
+
+    pub(super) fn say_rest(&mut self, rest: Vec<(String, u64)>) {
+        for (text, reply) in rest {
             self.say(text, reply);
         }
     }
@@ -496,7 +536,7 @@ impl Controller {
                 (None, Some(reply)) if over_aside && writing => rest.push((t.text, reply)),
                 (None, Some(reply)) if over_aside => match keep.last_mut().filter(|k| k.reply == Some(reply)) {
                     Some(k) => k.text.push_str(&format!(" {}", t.text)),
-                    None => keep.push(Ready { text: t.text, speak: true, reply: Some(reply) }),
+                    None => keep.push(Ready { text: t.text, speak: true, hung_up: false, reply: Some(reply) }),
                 },
                 _ => {}
             }
@@ -550,13 +590,18 @@ impl Controller {
         Some(a.w.group)
     }
 
+    /// What they'd still have asked isn't any more.
+    fn drop_aside_asks(&mut self) {
+        for ask in std::mem::take(&mut self.st.aside_asks) {
+            self.send_answer(&ask.id, Answer::Deny);
+        }
+    }
+
     /// Stop them all, and tell nothing more.
     pub(super) fn stop_asides(&mut self) {
         self.st.ready.clear();
         self.st.told.clear();
-        for ask in std::mem::take(&mut self.st.aside_asks) {
-            self.send_answer(&ask.id, Answer::Deny);
-        }
+        self.drop_aside_asks();
         for a in self.st.asides.iter_mut().filter(|a| !a.stopped) {
             a.stopped = true;
             a.agent.interrupt();

@@ -684,7 +684,8 @@ fn one_that_needs_the_first_waits_for_it() {
     assert!(beside().is_empty(), "not again beside it");
     r.told();
     r.agent(done(false));
-    assert_eq!(r.told().0, ["ask Then mail it to Ann."]);
+    let agent = r.told().0;
+    assert!(agent.len() == 1 && agent[0].ends_with("Then mail it to Ann."), "{agent:?}");
 }
 
 #[test]
@@ -903,7 +904,7 @@ fn a_correction_another_agent_cant_take_waits() {
     assert!(beside().is_empty() && r.told().0.is_empty());
     assert!(r.c.history.notes().contains("WAITING ITS TURN"));
     r.agent(done(false));
-    assert_eq!(r.told().0, ["ask Actually, make it Friday."]);
+    assert!(r.told().0[0].ends_with("Actually, make it Friday."));
     // Of an aside, with nothing else going on.
     says(&mut r, "Who won the match?");
     r.agent(done(false));
@@ -1096,6 +1097,7 @@ fn an_asides_look_at_the_screen_is_its_own() {
     r.with(|c| c.answer_button(&id, "ALLOW"));
     assert!(answer.try_recv().unwrap().is_ok());
     // Its own end doesn't.
+    r.with(|c| c.aside_event(1, AgentEvent::ToolUse { name: "mcp__fsc__look_at_screen".into() }));
     let (reply, mut answer) = tokio::sync::oneshot::channel();
     r.with(|c| c.capture_event(crate::Capture::Begin { ask: true, reply }));
     r.with(|c| c.aside_event(1, done(false)));
@@ -1141,4 +1143,141 @@ fn asides_start_as_the_agent_would() {
     r.c.cfg.set_choice(AgentKind::Claude, false, "opus");
     says(&mut r, "Who won the match?");
     assert_eq!(*seen.borrow(), Some((AgentKind::Claude, "opus".to_string())));
+}
+
+#[test]
+fn the_rest_of_a_reply_follows_the_listening() {
+    // Listening begins by stopping all speech: what's said before is lost.
+    let after = |audio: &[&str], first: &str| {
+        let at = |t: &str| audio.iter().rposition(|a| *a == t).unwrap_or_else(|| panic!("{t}: {audio:?}"));
+        assert!(at("stop speaking") < at(first) && at(first) < at("speak"), "{audio:?}");
+        assert_eq!(speaks(audio), 1);
+    };
+    for key in [true, false] {
+        let (mut r, _beside) = at_work_beside(2);
+        says(&mut r, "Who won the match?");
+        aside(&mut r, 1, LEEDS);
+        r.audio(AudioEvent::GaveWay);
+        r.audio(AudioEvent::SpeakingStarted);
+        r.agent(AgentEvent::TextDelta(MEETINGS.into()));
+        r.c.audio.says(Some("As for the match, Leeds won."));
+        r.told();
+        if key {
+            r.with(Controller::listen);
+        } else {
+            r.audio(AudioEvent::Interrupted { cut: Some("As for the match, Leeds won.".into()), stop: false });
+        }
+        let (agent, audio) = r.told();
+        assert!(agent.is_empty(), "{agent:?}");
+        after(&audio, if key { "listen" } else { "listen along" });
+    }
+}
+
+#[test]
+fn a_question_only_shown_isnt_answered_by_talking_on() {
+    let (mut r, mut beside) = at_work_beside(2);
+    r.with(|c| c.submit("delete my downloads"));
+    beside();
+    r.told();
+    r.with(|c| c.aside_event(1, may_i("p")));
+    assert_eq!(speaks(&r.told().1), 0);
+    says(&mut r, "Yes.");
+    assert!(!beside().iter().any(|t| t.starts_with("1: p")), "that was to someone else");
+    assert_eq!(r.c.st.asks.len(), 1);
+}
+
+#[test]
+fn a_reply_held_back_keeps_its_order() {
+    let (mut r, _beside) = at_work_beside(2);
+    says(&mut r, "Delete my downloads.");
+    says(&mut r, "Empty the bin.");
+    r.with(|c| c.aside_event(1, may_i("p")));
+    r.with(|c| c.aside_event(2, may_i("q")));
+    r.agent(AgentEvent::TextDelta(format!("{MEETINGS}The first")));
+    r.told();
+    let answer = |r: &mut Rig, id: &str| r.with(|c| c.answer_button(id, "ALLOW"));
+    answer(&mut r, "aside-1:p");
+    assert_eq!(speaks(&r.told().1), 1, "only the next question");
+    answer(&mut r, "aside-2:q");
+    r.agent(AgentEvent::TextDelta(" one is at nine o'clock. ".into()));
+    r.agent(done(false));
+    let said: Vec<&str> = r.c.st.told.iter().filter(|t| t.reply.is_some()).map(|t| t.text.trim()).collect();
+    assert_eq!(said, [MEETINGS.trim(), "The first one is at nine o'clock."]);
+}
+
+#[test]
+fn a_question_waits_only_once() {
+    let (mut r, _beside) = at_work_beside(2);
+    says(&mut r, "Look up the train times.");
+    r.agent(done(false));
+    says(&mut r, "Then mail it to Ann.");
+    says(&mut r, "Who won the match?");
+    r.agent(AgentEvent::TextDelta("[[wait]]".into()));
+    r.agent(done(false));
+    r.told();
+    aside(&mut r, 1, "");
+    let agent = r.told().0;
+    assert!(agent.len() == 1 && agent[0].contains("done now") && agent[0].ends_with("Then mail it to Ann."), "{agent:?}");
+    // It says so all the same: that's not shown for an answer.
+    r.agent(AgentEvent::TextDelta("[[wait]]".into()));
+    r.with(Controller::flush);
+    r.agent(done(false));
+    assert!(!r.c.history.text().contains("[[") && r.c.history.notes().contains("NO REPLY"));
+    assert!(r.c.st.waiting.is_empty());
+}
+
+#[test]
+fn a_look_at_the_screen_is_whose_it_is() {
+    let look = || AgentEvent::ToolUse { name: "mcp__fsc__look_at_screen".into() };
+    let begin = |r: &mut Rig| {
+        let (reply, answer) = tokio::sync::oneshot::channel();
+        r.with(|c| c.capture_event(crate::Capture::Begin { ask: true, reply }));
+        let id = r.c.st.asks[0].ask.id.clone();
+        (r.c.aside_of(&id), id, answer)
+    };
+    let (mut r, _beside) = at_work_beside(2);
+    says(&mut r, "What's this error on my screen?");
+    // With another tool in the same breath, it's still the aside's.
+    r.with(|c| c.aside_event(1, look()));
+    r.with(|c| c.aside_event(1, AgentEvent::ToolUse { name: "Read".into() }));
+    let (from, id, _answer) = begin(&mut r);
+    assert_eq!(from, Some(1));
+    r.with(|c| c.answer_button(&id, "ALLOW"));
+    // Now the main session looks, and the aside is done meanwhile.
+    r.agent(look());
+    let (from, _, mut answer) = begin(&mut r);
+    assert_eq!(from, None);
+    r.with(|c| c.aside_event(1, done(false)));
+    assert!(r.c.st.asks.len() == 1 && answer.try_recv().is_err());
+}
+
+#[test]
+fn hung_up_on_an_answer_isnt_begun() {
+    let (mut r, _beside) = at_work_beside(2);
+    r.c.st.speak = SpeakMode::Always;
+    says(&mut r, "Who won the match?");
+    answers(&mut r);
+    r.agent(done(false));
+    aside(&mut r, 1, LEEDS);
+    r.c.audio.says(Some("You have two meetings today, both of them online."));
+    r.told();
+    r.with(Controller::hide);
+    r.audio(AudioEvent::SpeakingDone);
+    r.audio(AudioEvent::SpeechStopped);
+    assert_eq!(speaks(&r.told().1), 0);
+    assert!(r.c.st.ready.is_empty());
+}
+
+#[test]
+fn an_aside_thats_over_asks_nothing() {
+    let (mut r, mut beside) = at_work_beside(2);
+    says(&mut r, "Delete my downloads.");
+    beside();
+    r.agent(AgentEvent::TextDelta(MEETINGS.into()));
+    r.with(|c| c.aside_event(1, may_i("p")));
+    // As switching the agent does.
+    r.with(|c| c.leave_asides(true));
+    assert_eq!(beside(), ["1: p Deny", "1: interrupt"]);
+    r.agent(done(true));
+    assert!(r.c.st.asks.is_empty());
 }

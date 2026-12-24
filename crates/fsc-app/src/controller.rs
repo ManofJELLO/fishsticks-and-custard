@@ -61,8 +61,7 @@ fn is_screen_tool(ask: &PermissionAsk) -> bool {
         return true;
     }
     [&ask.tool, &ask.action].iter().any(|t| {
-        let t = t.to_lowercase();
-        SCREEN_TOOL.iter().any(|n| t.contains(n))
+        asides::names_screen_tool(t)
     })
 }
 
@@ -239,6 +238,10 @@ struct Exchange {
     unprompted: bool,
     /// The question again, should it have to wait for what the asides do.
     again: Option<Waiting>,
+    /// It has waited for them: there's nothing more to wait for.
+    waited: bool,
+    /// The tool that looks at the screen was called, and hasn't asked yet.
+    looks: bool,
     /// Its session has ended meanwhile.
     left: bool,
 }
@@ -981,6 +984,9 @@ impl Controller {
                 if self.st.asks.is_empty() {
                     self.set_claude(Phase::Working);
                 }
+                if let Some(cur) = self.st.current.as_mut() {
+                    cur.looks |= asides::names_screen_tool(&name);
+                }
                 if let Some(reply) = self.st.current.as_ref().map(|c| c.reply) {
                     let tool = pretty_tool(&name);
                     let id = self.history.insert_before(reply, Kind::Tool, &format!("󰒓  {}", tool.to_uppercase()));
@@ -1018,6 +1024,11 @@ impl Controller {
                 self.st.sentences.clear();
                 if !ok || interrupted {
                     self.st.held.clear();
+                }
+                if let Some(cur) = self.st.current.as_mut().filter(|c| c.waited && asides::waits(&c.text)) {
+                    // There's nothing to wait for: that's no answer.
+                    cur.text = asides::unmarked(&cur.text).to_string();
+                    cur.stale = true;
                 }
                 self.show_current();
                 let mut cur = self.st.current.take();
@@ -1677,6 +1688,8 @@ impl Controller {
             stale: false,
             unprompted: true,
             again: None,
+            waited: false,
+            looks: false,
             left: false,
         });
         st.sentences.clear();
@@ -1723,7 +1736,9 @@ impl Controller {
     /// reading or have selected stays as it is.
     fn send(&mut self, w: Waiting, now: bool) {
         // (If it already waited for what it needs, it needn't again.)
-        let again = (self.st.asides_running() > 0 && w.in_turn.is_none()).then(|| Waiting { cut: None, note: None, ..w.clone() });
+        // (0: there were none to wait for.)
+        let waited = w.in_turn.is_some_and(|last| last > 0);
+        let again = (self.st.asides_running() > 0 && w.in_turn.is_none()).then(|| Waiting { cut: None, note: None, in_turn: Some(self.st.asides_made), ..w.clone() });
         let Waiting { text, voice, speak, mut cut, image, group, note, in_turn: _ } = w;
         // Typed instead of said: the mic isn't waited on for it. (In a
         // conversation it opens again after the reply.)
@@ -1768,6 +1783,8 @@ impl Controller {
             stale: false,
             unprompted: false,
             again,
+            waited,
+            looks: false,
             left: false,
         });
         st.voice_turn = speak;
@@ -1788,6 +1805,9 @@ impl Controller {
         }
         if let Some(cut) = cut {
             sent.push_str(&cut_note(&cut));
+        }
+        if waited {
+            sent.push_str("(This waited for what came before it. That's done now, so answer this one.)\n\n");
         }
         sent.push_str(&text);
         self.claude.ask(fsc_core::agent::Prompt { text: sent, images: image.into_iter().collect() });
@@ -1909,6 +1929,7 @@ impl Controller {
                         self.next_ask();
                     }
                 }
+                let from = if ask { self.looking() } else { None };
                 let allowed = !ask
                     || self.cfg.context.screen_tool == ScreenTool::Always
                     || self.st.screen_allowed_at.is_some_and(|t| t.elapsed() < Duration::from_secs(60));
@@ -1923,7 +1944,7 @@ impl Controller {
                     self.st.next_screen_ask += 1;
                     let id = format!("{SCREEN_ASK}{}", self.st.next_screen_ask);
                     self.st.screen_ask = Some((id.clone(), reply));
-                    self.st.screen_from = self.aside_looking();
+                    self.st.screen_from = from;
                     let ask = PermissionAsk {
                         id,
                         tool: "Screen".into(),
@@ -2002,11 +2023,8 @@ impl Controller {
         }
         // The agent's own question about the screen tool (an ACP agent may
         // ask too): allowed, fscd won't ask again for it.
-        if answer != Answer::Deny && self.st.asks.iter().any(|a| a.ask.id == id && is_screen_tool(&a.ask)) {
-            self.st.screen_allowed_at = Some(Instant::now());
-            if answer == Answer::Always {
-                self.always_look();
-            }
+        if self.st.asks.iter().any(|a| a.ask.id == id && is_screen_tool(&a.ask)) {
+            self.may_look(id, answer);
         }
         if !self.answer_aside(id, answer) {
             self.claude.answer(id, answer);
@@ -2108,7 +2126,7 @@ impl Controller {
             && std::mem::take(&mut cur.stale)
         {
             let id = cur.reply;
-            let text = if cur.again.is_some() { asides::unmarked(&cur.text) } else { &cur.text };
+            let text = if cur.again.is_some() || cur.waited { asides::unmarked(&cur.text) } else { &cur.text };
             let text = text.trim_start().to_string();
             self.history.set_text(id, &text);
             self.history.set_visible(id, !text.is_empty());
@@ -3082,7 +3100,8 @@ impl Controller {
                     let cut = self.audio.saying();
                     let along = self.goes_on(cut.as_deref());
                     if along {
-                        self.make_way(cut.as_deref());
+                        let rest = self.make_way(cut.as_deref());
+                        self.say_rest(rest);
                     }
                     self.ask_or_queue(c, true, along);
                 }
@@ -3211,13 +3230,14 @@ impl Controller {
         // What's being said may be an aside's answer.
         let beside = self.over_aside(cut.as_deref());
         let stop = stop && !asking && !reading;
+        let mut rest = Vec::new();
         if stop {
             self.stop_reply();
             self.flash_meta(tr("STOPPED"));
         } else if goes_on || asking {
             // Talking over a permission question answers it: the turn waits.
             // Over "Let me check", the work goes on.
-            self.make_way(cut.as_deref());
+            rest = self.make_way(cut.as_deref());
         } else {
             self.keep_unheard(cut.as_deref());
             self.interrupt();
@@ -3230,6 +3250,7 @@ impl Controller {
         self.st.cut_off = cut.filter(|_| !reading && !stop && (!goes_on || beside) && !asking);
         self.st.empty_follow_ups = 0;
         self.listen_inner(true, goes_on && !stop && !asking);
+        self.say_rest(rest);
         self.st.speech_started = true;
         self.refresh();
     }
@@ -3564,10 +3585,11 @@ impl Controller {
         }
         // Barge-in: talking over a reply stops it. A permission question is
         // answered instead: the turn waits. Nor does it stop the agent's work.
+        let mut rest = Vec::new();
         if !follow_up {
             let cut = self.audio.saying();
             along = self.goes_on(cut.as_deref()) && self.st.asks.is_empty();
-            if self.st.asks.is_empty() && !along { self.interrupt() } else { self.make_way(cut.as_deref()) }
+            if self.st.asks.is_empty() && !along { self.interrupt() } else { rest = self.make_way(cut.as_deref()) }
         }
         let start_conversation = self.cfg.voice.conversation && !self.st.conversation;
         let st = &mut self.st;
@@ -3590,6 +3612,7 @@ impl Controller {
         } else {
             self.audio.listen();
         }
+        self.say_rest(rest);
         self.refresh();
     }
 
@@ -3798,7 +3821,7 @@ impl Controller {
         if self.st.listening.is_some() && self.st.along && !self.st.speech_started {
             if self.asked_by_voice(&ask.id) {
                 self.cancel_listen(); // it listens for the answer next
-            } else {
+            } else if !self.st.follow_up {
                 self.st.along = false; // the talk key: what's said is the answer
             }
         }
@@ -3814,7 +3837,10 @@ impl Controller {
         self.st.answer_tries = 0;
         if self.speaks(self.asked_by_voice(&ask.id)) {
             // Finish the sentence in progress first.
+            // (Not before what's held back of that reply.)
             if self.should_speak()
+                && !self.aside_asking()
+                && self.st.held.is_empty()
                 && let Some(rest) = self.st.sentences.flush()
             {
                 self.speak(rest);
@@ -3960,7 +3986,7 @@ impl Controller {
             st.held.clear();
             self.stop_speaking();
             for r in &mut self.st.ready {
-                r.speak = false;
+                r.hung_up = true;
             }
             self.audio.set_conversation(false);
         }
