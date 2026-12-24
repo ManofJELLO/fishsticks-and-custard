@@ -37,6 +37,9 @@ pub(crate) struct Listening {
     /// Dictation: longer pauses, a longer limit, and the text goes back as
     /// `Dictated`.
     pub(crate) dictate: bool,
+    /// What we were saying as they began, if that may have been heard too,
+    /// and where in `pcm` it was over.
+    pub(crate) ours: Option<(String, usize)>,
 }
 
 /// Dictating, a pause this long ends it (the key ends it sooner): people

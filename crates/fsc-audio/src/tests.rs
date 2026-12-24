@@ -1469,3 +1469,115 @@ fn listening_along_doesnt_hang_up() {
     e.command(Cmd::Listen { follow_up: true, dictate: false, working: false });
     assert_eq!(e.listening.as_ref().unwrap().live, long_ago);
 }
+
+#[test]
+fn a_voice_over_the_end_of_our_speech_is_kept_from_its_start() {
+    let tail = |before: &[f32], after: &[f32]| {
+        let audio = (0..before.len()).flat_map(|i| vec![i as f32; CHUNK]).collect();
+        let t = Tail { audio, probs: [before, after].concat(), ..Tail::default() };
+        t.voice().0.first().map(|x| *x as usize)
+    };
+    let (on, off) = (0.9, 0.1);
+    // They began as our speech ended, and went on: from just before that.
+    assert_eq!(tail(&[off, off, off, off, on, on, on, on], &[on, on, on, on]), Some(3));
+    // A short pause between words is part of it.
+    assert_eq!(tail(&[off, off, on, on, off, off, on, on], &[on, on, off, on]), Some(1));
+    // Our own voice dying away, then nothing, or the user later on.
+    assert_eq!(tail(&[on, on, on, on, on, off, off, off], &[off, off, off, off]), None);
+    assert_eq!(tail(&[on, on, on, on, off, off, off, off], &[on, on, on, on]), None);
+    assert_eq!(tail(&[on; 8], &[on, off, off, off]), None);
+    // Asked for very soon: the voice had gone on through the guard.
+    assert_eq!(tail(&[off, off, on, on, on, on, on, on], &[on, on]), Some(1));
+    assert_eq!(tail(&[off, off, off, off, off, off, off, on], &[on, on]), None);
+    // Nothing known of what came next.
+    assert_eq!(tail(&[on; 8], &[]), None);
+    assert_eq!(tail(&[], &[on; 5]), None);
+}
+
+#[test]
+fn a_follow_up_starts_with_what_was_said_over_our_last_word() {
+    let mut e = Engine::new(VoiceConfig::default(), |_| {});
+    e.conversation = true;
+    let over = |e: &mut Engine<_>, gap: usize| {
+        let mut held = Held::new(Mic::heard(&[]));
+        held.spoke = true;
+        held.after_speech.extend([9.0; CHUNK]);
+        e.held = Some(held);
+        let mut s = Speaking::new(Player::silent(MIC_RATE));
+        s.active = true;
+        e.speaking = Some(s);
+        let mut audio = vec![1.0; 4 * CHUNK]; // ours, before them
+        audio.extend([2.0; 6 * CHUNK]);
+        e.barge.over = Some(Over {
+            since: Instant::now(),
+            audio,
+            pre: 4 * CHUNK,
+            talked: 6 * CHUNK,
+            gap,
+            level: Level::default(),
+            cut: None,
+            check: None,
+            short: false,
+        });
+        e.step_speak();
+        assert!(!e.speaking.as_ref().unwrap().active && e.barge.over.is_none());
+        let mut early = Early::default();
+        assert!(e.take_mic(Some(&mut early)).is_some());
+        assert_eq!(early.over, 0);
+        early.audio
+    };
+    // All they said, once, and next to nothing of ours.
+    let early = over(&mut e, 0);
+    assert_eq!(early.len(), 7 * CHUNK);
+    assert_eq!(early.iter().filter(|x| **x == 2.0).count(), 6 * CHUNK);
+    // They'd stopped before we did: that was no more than a nod.
+    assert_eq!(over(&mut e, BARGE_ENDED), [9.0; CHUNK]);
+}
+
+#[test]
+fn a_voice_over_a_short_phrase_of_ours_is_kept_whole() {
+    // Our phrase, `ours` chunks of it, and the guard after; then what's next.
+    let tail = |ours: usize, guard: &[f32], after: &[f32]| {
+        let mut t = Tail::default();
+        for _ in 0..ours {
+            t.hear(true, &[1.0; CHUNK]);
+        }
+        for _ in guard {
+            t.hear(false, &[2.0; CHUNK]);
+        }
+        if !t.long {
+            t.probs = vec![0.9; ours];
+        }
+        t.probs.extend(guard.iter().chain(after));
+        let (voice, over) = t.voice();
+        (voice.iter().filter(|x| **x == 1.0).count() / CHUNK, voice.iter().filter(|x| **x == 2.0).count() / CHUNK, over / CHUNK)
+    };
+    // A voice all through and on: ours is in there too, which is said.
+    assert_eq!(tail(20, &[0.9; 8], &[0.9; 5]), (20, 8, 20));
+    // They began after it.
+    assert_eq!(tail(20, &[0.1, 0.1, 0.1, 0.1, 0.9, 0.9, 0.9, 0.9], &[0.9; 5]), (0, 5, 0));
+    // It was only ours.
+    assert_eq!(tail(20, &[0.9, 0.9, 0.9, 0.1, 0.1, 0.1, 0.1, 0.1], &[0.1; 5]), (0, 0, 0));
+    // A long reply isn't kept, only what came once it was due to end.
+    assert_eq!(tail(FLOOR_CHUNKS * 3, &[0.9; 8], &[0.9; 5]), (0, 8, 0));
+    // The next phrase starts over.
+    let mut t = Tail::default();
+    for playing in [true, true, false, true] {
+        t.hear(playing, &[1.0; CHUNK]);
+    }
+    assert_eq!((t.audio.len(), t.ours), (CHUNK, 1));
+}
+
+#[test]
+fn our_own_words_are_left_out_of_what_was_said_over_them() {
+    let without = |text, ours| without_ours(text, ours, "en");
+    let ours = "Let me check.";
+    assert_eq!(without("Let me check. What time is the next train?", ours), "What time is the next train?");
+    assert_eq!(without("Me check, what time is it?", ours), "what time is it?");
+    assert_eq!(without("What time is it? Let me check.", ours), "What time is it? Let me check.");
+    assert_eq!(without("Check the mail, let me know.", ours), "the mail, let me know."); // the price of it
+    assert_eq!(without("Let me check.", ours), "");
+    assert_eq!(without("...", ours), "");
+    assert_eq!(without_ours("Je vérifie. Quelle heure est-il ?", "Je vérifie.", "fr"), "Quelle heure est-il ?");
+    assert_eq!(without_ours("我查一下。现在几点？", "我查一下。", "zh"), "现在几点？");
+}

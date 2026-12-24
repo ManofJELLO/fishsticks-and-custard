@@ -17,6 +17,8 @@ pub(crate) struct Held {
     /// `AFTER_SPEECH_MAX`). A follow-up starts with it: people answer the
     /// moment the reply ends, before the UI has asked to listen.
     pub(crate) after_speech: VecDeque<f32>,
+    /// And before that, as our speech ended.
+    pub(crate) tail: Tail,
     /// Our speech has played while this mic was held. Until it has, nothing
     /// is kept: what's said while the agent works isn't an answer to it.
     pub(crate) spoke: bool,
@@ -24,7 +26,142 @@ pub(crate) struct Held {
 
 impl Held {
     pub(crate) fn new(mic: Mic) -> Self {
-        Self { mic, since: Instant::now(), det: WakeDetector::default(), after_speech: VecDeque::new(), spoke: false }
+        Self { mic, since: Instant::now(), det: WakeDetector::default(), after_speech: VecDeque::new(), tail: Tail::default(), spoke: false }
+    }
+
+    /// The mic, and what a follow-up starts with: what it heard since our
+    /// speech went quiet, from before that if the user was speaking by then.
+    pub(crate) fn into_early(self) -> (Mic, Early) {
+        let (voice, over) = self.tail.voice();
+        let mut audio = voice.to_vec();
+        audio.extend(self.after_speech);
+        (self.mic, Early { audio, over })
+    }
+}
+
+/// What a follow-up starts with.
+#[derive(Default)]
+pub(crate) struct Early {
+    pub(crate) audio: Vec<f32>,
+    /// This much of it was over our speech: some of our words are in there.
+    pub(crate) over: usize,
+}
+
+/// What the mic heard as our speech ended: maybe the last of our own voice
+/// coming back (`ECHO_GUARD`), maybe the user, who has begun to answer. It's
+/// the user if a voice goes straight on once ours must be over.
+#[derive(Default)]
+pub(crate) struct Tail {
+    /// From when the last of our speech was due at the speaker; from its
+    /// start, if it was no longer than `TAIL_MOST`.
+    pub(crate) audio: Vec<f32>,
+    /// How much like speech each `CHUNK` of it was, and of what came next.
+    pub(crate) probs: Vec<f32>,
+    /// How many of those chunks were before it was due to end; and whether
+    /// it's still going on.
+    pub(crate) ours: usize,
+    pub(crate) playing: bool,
+    /// Longer than that: a voice in there was looked for (`Barge`).
+    pub(crate) long: bool,
+    /// A voice over our speech that wasn't ours: it's the user for certain,
+    /// and all of `audio` is theirs.
+    pub(crate) theirs: bool,
+}
+
+/// Pauses in a voice up to this many chunks (0.1 s) don't end it.
+const TAIL_PAUSE: usize = 3;
+
+/// Of a phrase of ours no longer than this ("Let me check"), all is kept:
+/// it's over before it's known how loud our own voice comes back, so a voice
+/// that starts over it can't be told from ours until it's the only one left.
+const TAIL_MOST: usize = FLOOR_CHUNKS * CHUNK;
+
+impl Tail {
+    /// Our speech is, or isn't any more, due at the speaker, and `fresh` was
+    /// just heard.
+    pub(crate) fn hear(&mut self, playing: bool, fresh: &[f32]) {
+        if playing && !self.playing {
+            *self = Self { playing, ..Self::default() };
+        }
+        self.playing = playing;
+        if playing && self.audio.len() > TAIL_MOST {
+            self.long = true;
+        }
+        if playing && self.long {
+            (self.audio, self.probs, self.ours) = (Vec::new(), Vec::new(), 0);
+            return;
+        }
+        self.audio.extend(fresh);
+        if playing {
+            self.ours = self.audio.len() / CHUNK;
+        }
+    }
+
+    /// The user's voice in it, from where it began, and how much of that was
+    /// over our speech; empty if there's none.
+    pub(crate) fn voice(&self) -> (&[f32], usize) {
+        if self.theirs {
+            return (&self.audio, 0);
+        }
+        let end = self.audio.len().div_ceil(CHUNK).min(self.probs.len());
+        let (before, after) = self.probs.split_at(end);
+        // How much came after differs by a few chunks, with how soon it's
+        // asked for: the end of the guard, by when ours has all but died
+        // away, counts along.
+        let voiced = |of: &[f32]| of.iter().filter(|p| **p >= VAD_ON).count();
+        let next = voiced(&after[..after.len().min(5)]);
+        if next < 2 || next + voiced(&before[end.saturating_sub(4)..]) < 5 {
+            return (&[], 0);
+        }
+        let (mut from, mut pause) = (end, 0);
+        for (i, p) in before.iter().enumerate().rev() {
+            if *p >= VAD_OFF {
+                (from, pause) = (i, 0);
+            } else {
+                pause += 1;
+                if pause > TAIL_PAUSE {
+                    break;
+                }
+            }
+        }
+        if from == end {
+            return (&[], 0);
+        }
+        // A little more: a word's first sound isn't always clear speech.
+        let from = from.saturating_sub(1);
+        (&self.audio[from * CHUNK..], self.ours.saturating_sub(from) * CHUNK)
+    }
+}
+
+/// With fewer words than this left of what was said over our speech, it may
+/// be that ours were all that was heard for a while.
+pub(crate) const FEW_WORDS: usize = 4;
+
+/// `text`, heard of the user speaking while we said `ours`, without the
+/// words of that it starts with: nothing, if there's nothing else (that was
+/// only our own voice).
+pub(crate) fn without_ours<'a>(text: &'a str, ours: &str, language: &str) -> &'a str {
+    let letters = spaceless(language);
+    let word = |c: char| c.is_alphanumeric() || c == '\'';
+    let mut ours = if letters {
+        ours.chars().filter(|c| word(*c)).map(|c| c.to_string()).collect()
+    } else {
+        words_of(ours)
+    }
+    .into_iter();
+    let mut rest = text;
+    loop {
+        let from = rest.trim_start_matches(|c| !word(c));
+        let len = if letters { from.chars().next().map_or(0, char::len_utf8) } else { from.find(|c| !word(c)).unwrap_or(from.len()) };
+        if len == 0 {
+            return from;
+        }
+        let heard = fsc_core::lang::lower(&from[..len]);
+        // In that order, though not every one need have been heard.
+        if !ours.any(|o| o == heard) {
+            return if rest.len() == text.len() { text } else { from };
+        }
+        rest = &from[len..];
     }
 }
 
@@ -239,6 +376,9 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     pub(crate) fn step_hold(&mut self) {
         let wake = self.wake_active();
         let audible = self.speech_audible(ECHO_GUARD);
+        // Due at the speaker still: later than that, it's only an echo.
+        let playing = self.speech_audible(Duration::ZERO);
+        let active = self.speaking.as_ref().is_some_and(|s| s.active);
         let Some(h) = self.held.as_mut() else { return };
         let fresh = h.mic.drain();
         if h.mic.failed() {
@@ -250,20 +390,27 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         if audible {
             h.spoke = true;
             h.after_speech.clear();
+            h.tail.hear(playing, &fresh);
         } else if h.spoke {
             h.after_speech.extend(&fresh);
             let excess = h.after_speech.len().saturating_sub(AFTER_SPEECH_MAX);
-            h.after_speech.drain(..excess);
+            if excess > 0 {
+                h.after_speech.drain(..excess);
+                h.tail = Tail::default(); // nothing follows on from it now
+            }
         }
         // Talking over a reply: the UI stops it and takes the mic.
         let mut det = std::mem::take(&mut h.det);
-        det.tap = self.barge_wanted().then(Vec::new);
+        det.tap = (self.barge_wanted() || (self.conversation && active)).then(Vec::new);
         // Muted, it still listens for the user talking over a reply.
         let hit = if wake || det.tap.is_some() { self.hear_wake(&mut det, &fresh, wake) } else { None };
         let tapped = det.tap.take().unwrap_or_default();
         let (said, len) = det.said;
         if let Some(h) = self.held.as_mut() {
             h.det = det;
+            if !(playing && h.tail.long) {
+                h.tail.probs.extend(tapped.iter().map(|(p, _)| *p));
+            }
         }
         if let Some(hit) = hit
             && self.wake_heard(hit)
@@ -354,7 +501,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                     let loud = near::db(near::power(&start));
                     let above = loud - near::db(floor);
                     if std::env::var_os("FSC_TRACE_BARGE").is_some() {
-                        eprintln!("TRACE barge onset {above:.1} dB above the floor ({} chunks)", b.heard);
+                        eprintln!("TRACE barge onset {above:.1} dB above the floor ({} chunks, {loud:.0} dB, {:.1} below the user)", b.heard, self.user.above_db(loud).unwrap_or(f32::NAN));
                     }
                     if b.heard < FLOOR_CHUNKS / 4 || above < BARGE_ABOVE_FLOOR {
                         continue;

@@ -716,12 +716,15 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 }
                 // Reuse an open mic: it's already live (no Bluetooth switch wait).
                 // A follow-up keeps what was said since the reply went quiet.
-                let mut early = Vec::new();
+                let mut early = Early::default();
                 let held = self.take_mic((follow_up && quiet).then_some(&mut early));
                 let reused = held.is_some();
+                let Early { audio: early, over } = early;
                 if !early.is_empty() {
-                    eprintln!("fsc: follow-up starts with {:.2}s heard after the reply", early.len() as f32 / MIC_RATE as f32);
+                    let from = if over > 0 { "from over the end of the reply" } else { "heard after the reply" };
+                    eprintln!("fsc: follow-up starts with {:.2}s {from}", early.len() as f32 / MIC_RATE as f32);
                 }
+                let ours = self.speaking.as_ref().filter(|_| over > 0).and_then(|s| s.said.back()).map(|(_, text)| (text.clone(), over));
                 let opened = match held {
                     Some(mic) => Ok(mic),
                     None => {
@@ -735,6 +738,9 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 match opened {
                     Ok(mic) => {
                         self.begin_listening(mic, follow_up, early, reused, dictate);
+                        if let Some(l) = self.listening.as_mut() {
+                            l.ours = ours;
+                        }
                         if let Some(l) = self.listening.as_mut() {
                             l.working = working;
                         }
@@ -1028,7 +1034,10 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         {
             l.live_text = LiveRun::start(model, start.saturating_sub(PAD));
         }
-        if let Some(text) = l.live_text.as_mut().and_then(|r| r.step(&l.pcm)) {
+        if let Some(mut text) = l.live_text.as_mut().and_then(|r| r.step(&l.pcm)) {
+            if let (Some((ours, _)), Some(stt)) = (&l.ours, &self.stt) {
+                text = without_ours(&text, ours, &stt.language()).to_string();
+            }
             (self.emit)(AudioEvent::Live(text));
         }
         let keep = SOFT_START * CHUNK + PREROLL;
@@ -1062,7 +1071,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     }
 
     fn hear_out(&mut self, l: Listening) {
-        let Listening { mic, mut pcm, speech_start, last_speech, follow_up, gate, ahead, dictate, working, .. } = l;
+        let Listening { mic, mut pcm, speech_start, last_speech, follow_up, gate, ahead, dictate, working, ours, .. } = l;
         pcm.extend(mic.drain());
         if dictate {
             // Nothing to answer: the mic goes back to the wake phrase.
@@ -1117,6 +1126,22 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 // say it anyway (or talk over a reply with it): it's not part
                 // of the question.
                 let language = stt.language();
+                let mut text = text;
+                if let Some((ours, until)) = ours {
+                    let mut theirs = without_ours(&text, &ours, &language).to_string();
+                    if theirs != text {
+                        if word_count(&theirs, &language) < FEW_WORDS
+                            && until > a
+                            && until < b
+                            && let Ok(after) = stt.transcribe(&pcm[until..b])
+                            && word_count(&after, &language) > word_count(&theirs, &language)
+                        {
+                            theirs = after;
+                        }
+                        eprintln!("fsc: begun over our speech, so without our own words that's {theirs:?}");
+                        text = theirs;
+                    }
+                }
                 let text = match wake::match_wake_after(&text, &self.cfg.wake_phrase, wake::Lead::Fillers, &language) {
                     // Only the phrase, as if to wake it: it's listening already.
                     Some(rest) if follow_up && !dictate && (working || !rest.trim().is_empty()) => rest,
@@ -1181,6 +1206,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             ender: turn::Ender::new(if dictate { None } else { self.turn.clone() }),
             live_text: None,
             dictate,
+            ours: None,
         });
         (self.emit)(if reused { AudioEvent::MicLive } else { AudioEvent::MicWaiting });
         self.analyzer.reset();
@@ -1193,18 +1219,18 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     /// Take the open mic from whoever is idling with it. With `early`, a
     /// held mic's audio from after our speech went quiet goes there
     /// (otherwise it's dropped).
-    fn take_mic(&mut self, early: Option<&mut Vec<f32>>) -> Option<Mic> {
+    fn take_mic(&mut self, early: Option<&mut Early>) -> Option<Mic> {
         let (mic, after) = match self.held.take() {
-            Some(h) => (h.mic, h.after_speech),
-            None => (self.watching.take()?.mic, VecDeque::new()),
+            Some(h) => h.into_early(),
+            None => (self.watching.take()?.mic, Early::default()),
         };
         if mic.device != self.cfg.input_device {
             return None; // another mic was chosen since: open that one
         }
         let fresh = mic.drain();
-        if let Some(early) = early.filter(|_| !after.is_empty()) {
-            early.extend(after);
-            early.extend(fresh);
+        if let Some(early) = early.filter(|_| !after.audio.is_empty()) {
+            *early = after;
+            early.audio.extend(fresh);
         }
         Some(mic)
     }
