@@ -35,7 +35,7 @@ impl Held {
         let (voice, over) = self.tail.voice();
         let mut audio = voice.to_vec();
         audio.extend(self.after_speech);
-        (self.mic, Early { audio, over })
+        (self.mic, Early { audio, over, unsure: self.tail.theirs })
     }
 }
 
@@ -45,6 +45,8 @@ pub(crate) struct Early {
     pub(crate) audio: Vec<f32>,
     /// This much of it was over our speech: some of our words are in there.
     pub(crate) over: usize,
+    /// It may have been a nod to our speech, or our own voice.
+    pub(crate) unsure: bool,
 }
 
 /// What the mic heard as our speech ended: maybe the last of our own voice
@@ -65,13 +67,13 @@ pub(crate) struct Tail {
     pub(crate) playing: bool,
     /// Longer than that: a voice in there was looked for (`Barge`).
     pub(crate) long: bool,
-    /// A voice over our speech that wasn't ours: it's the user for certain,
-    /// and all of `audio` is theirs.
+    /// A voice over our speech that `Barge` had paused it for, not found out
+    /// yet: all of `audio` is that.
     pub(crate) theirs: bool,
 }
 
 /// Pauses in a voice up to this many chunks (0.1 s) don't end it.
-pub(crate) const TAIL_PAUSE: usize = 3;
+const TAIL_PAUSE: usize = 3;
 
 /// Of a phrase of ours no longer than this ("Let me check"), all is kept:
 /// it's over before it's known how loud our own voice comes back, so a voice
@@ -135,6 +137,15 @@ impl Tail {
         let from = from.saturating_sub(1);
         (&self.audio[from * CHUNK..], self.ours.saturating_sub(from) * CHUNK)
     }
+}
+
+/// `text`, begun over the last of our speech (`said`, the latest sentence
+/// last), was no more than a nod to it, or that coming back. A nod to a
+/// question answers it.
+pub(crate) fn only_over(text: &str, said: &[String], language: &str) -> bool {
+    let asked = said.last().is_some_and(|s| s.trim_end().ends_with(['?', '？']));
+    let said: Vec<&str> = said.iter().map(String::as_str).collect();
+    (!asked && just_a_nod(text, language)) || sounds_like_ours(text, &said)
 }
 
 /// With fewer words than this left of what was said over our speech, it may

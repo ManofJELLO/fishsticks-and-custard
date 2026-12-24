@@ -719,12 +719,13 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 let mut early = Early::default();
                 let held = self.take_mic((follow_up && quiet).then_some(&mut early));
                 let reused = held.is_some();
-                let Early { audio: early, over } = early;
+                let Early { audio: early, over, unsure } = early;
                 if !early.is_empty() {
                     let from = if over > 0 { "from over the end of the reply" } else { "heard after the reply" };
                     eprintln!("fsc: follow-up starts with {:.2}s {from}", early.len() as f32 / MIC_RATE as f32);
                 }
                 let ours = self.speaking.as_ref().filter(|_| over > 0).and_then(|s| s.said.back()).map(|(_, text)| (text.clone(), over));
+                let unsure = self.speaking.as_ref().filter(|_| unsure).map(|s| s.said.iter().rev().take(2).rev().map(|(_, text)| text.clone()).collect());
                 let opened = match held {
                     Some(mic) => Ok(mic),
                     None => {
@@ -739,10 +740,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                     Ok(mic) => {
                         self.begin_listening(mic, follow_up, early, reused, dictate);
                         if let Some(l) = self.listening.as_mut() {
-                            l.ours = ours;
-                        }
-                        if let Some(l) = self.listening.as_mut() {
-                            l.working = working;
+                            (l.working, l.ours, l.unsure) = (working, ours, unsure);
                         }
                     }
                     Err(e) => {
@@ -1047,7 +1045,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             // Waiting (possibly indefinitely) for speech: keep only recent audio.
             // Safe because no index into `pcm` is held until speech starts.
             // (But for where our speech was over: long ago.)
-            l.ours = None;
+            (l.ours, l.unsure) = (None, None);
             let drop = l.pcm.len() - keep;
             l.pcm.drain(..drop);
         }
@@ -1076,7 +1074,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
 
     fn hear_out(&mut self, l: Listening) {
         let ours = l.speech_start.and_then(|s| l.over_ours(s)).map(|(ours, until)| (ours.to_string(), until));
-        let Listening { mic, mut pcm, speech_start, last_speech, follow_up, gate, ahead, dictate, working, .. } = l;
+        let Listening { mic, mut pcm, speech_start, last_speech, follow_up, gate, ahead, dictate, working, unsure, .. } = l;
         pcm.extend(mic.drain());
         if dictate {
             // Nothing to answer: the mic goes back to the wake phrase.
@@ -1147,6 +1145,11 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                         text = theirs;
                     }
                 }
+                // (It answers a permission question all the same.)
+                if !self.asking && unsure.is_some_and(|said| only_over(&text, &said, &language)) {
+                    eprintln!("fsc: no more than a nod to the reply, or that coming back: not a question");
+                    text.clear();
+                }
                 let text = match wake::match_wake_after(&text, &self.cfg.wake_phrase, wake::Lead::Fillers, &language) {
                     // Only the phrase, as if to wake it: it's listening already.
                     Some(rest) if follow_up && !dictate && (working || !rest.trim().is_empty()) => rest,
@@ -1212,6 +1215,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             live_text: None,
             dictate,
             ours: None,
+            unsure: None,
         });
         (self.emit)(if reused { AudioEvent::MicLive } else { AudioEvent::MicWaiting });
         self.analyzer.reset();

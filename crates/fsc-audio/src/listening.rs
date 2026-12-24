@@ -40,6 +40,9 @@ pub(crate) struct Listening {
     /// What we were saying as they began, if that may have been heard too,
     /// and where in `pcm` it was over.
     pub(crate) ours: Option<(String, usize)>,
+    /// The latest sentences we said, if what's heard began over the last of
+    /// that and may be no more than a nod.
+    pub(crate) unsure: Option<Vec<String>>,
 }
 
 /// Dictating, a pause this long ends it (the key ends it sooner): people
@@ -96,7 +99,7 @@ impl Listening {
         self.ahead = None;
         self.live_text = None;
         self.going_on = 0;
-        self.ours = None;
+        (self.ours, self.unsure) = (None, None);
         self.onset.reset();
     }
 }

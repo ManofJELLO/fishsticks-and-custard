@@ -1531,12 +1531,23 @@ fn what_was_over_our_speech_is_soon_forgotten() {
     e.begin_listening(Mic::heard(&[]), true, Vec::new(), true, false);
     let l = e.listening.as_mut().unwrap();
     l.ours = Some(("Let me check.".into(), 1000));
+    l.unsure = Some(vec!["Let me check.".into()]);
     assert_eq!(l.over_ours(400), Some(("Let me check.", 1000)));
     // They began after it: "Let me know…" is all theirs.
     assert_eq!(l.over_ours(1000), None);
     // It wasn't the user: nor is it over what they say next.
     l.start_over(Gate::new(0.0, near::Voice::default()));
-    assert_eq!(l.over_ours(400), None);
+    assert!(l.over_ours(400).is_none() && l.unsure.is_none());
+}
+
+#[test]
+fn a_nod_to_our_last_word_isnt_a_question() {
+    let only = |text: &str, last: &str| only_over(text, &["You have two meetings today.".into(), last.into()], "en");
+    let last = "Both of them are online.";
+    assert!(only("Mm-hm.", last) && only("Yeah, okay.", last) && only("them are online", last));
+    assert!(!only("Yeah, what about Friday?", last) && !only("No, I meant Friday.", last) && !only("Stop.", last));
+    // Unless we asked something.
+    assert!(!only("Yeah.", "Shall I move one of them?"));
 }
 
 #[test]
@@ -1568,16 +1579,17 @@ fn a_follow_up_starts_with_what_was_said_over_our_last_word() {
         assert!(!e.speaking.as_ref().unwrap().active && e.barge.over.is_none());
         let mut early = Early::default();
         assert!(e.take_mic(Some(&mut early)).is_some());
-        assert_eq!(early.over, 0);
+        assert_eq!((early.over, early.unsure), (0, early.audio.len() > CHUNK));
         early.audio
     };
     // All they said, once, and next to nothing of ours.
     let early = over(&mut e, 0);
     assert_eq!(early.len(), 7 * CHUNK);
     assert_eq!(early.iter().filter(|x| **x == 2.0).count(), 6 * CHUNK);
-    // They'd stopped before we did: that was no more than a nod.
+    // Between two words just then, it's no different.
+    assert_eq!(over(&mut e, BARGE_ENDED / 2).len(), 7 * CHUNK);
+    // They'd stopped before we did.
     assert_eq!(over(&mut e, BARGE_ENDED), [9.0; CHUNK]);
-    assert_eq!(over(&mut e, BARGE_ENDED / 2), [9.0; CHUNK]);
 }
 
 #[test]
