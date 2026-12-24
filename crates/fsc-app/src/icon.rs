@@ -323,8 +323,9 @@ mod tests {
                     assert_eq!(paths.len(), svg.matches("<path").count());
                     assert_eq!(paths.len(), if mono { 1 } else { 2 });
                     for (_, p) in paths {
-                        let b = p.bounds();
-                        assert!(b.left() >= 0.0 && b.top() >= 0.0 && b.right() <= 128.0 && b.bottom() <= 128.0, "{b:?}");
+                        // Of the curves themselves: their control points may lie further out.
+                        let b = p.compute_tight_bounds().unwrap();
+                        assert!(b.left() > 2.8 && b.top() > 2.8 && b.right() < 125.2 && b.bottom() < 125.2, "{b:?}");
                     }
                 }
             }
