@@ -108,9 +108,10 @@ jobs:
         shell: pwsh
         run: packaging/windows/build-zip.ps1 "${{ steps.version.outputs.version }}" "$env:RUNNER_TEMP\app"
 
+      # Not tried here: ci.yml's windows job installs and uninstalls it, on main.
       - name: Installer
         shell: pwsh
-        run: packaging/windows/build-installer.ps1 "${{ steps.version.outputs.version }}" "$env:RUNNER_TEMP\app"
+        run: packaging/windows/build-installer.ps1 "${{ steps.version.outputs.version }}" "$env:RUNNER_TEMP\app" -NoTest
 
       - name: Publish to the tag's release
         shell: pwsh

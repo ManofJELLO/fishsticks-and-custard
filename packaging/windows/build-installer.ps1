@@ -4,12 +4,14 @@
 # FSC_TEST_AGENTS=1 (ci.yml's "agents" box), also have Setup install each
 # agent, from its maker's servers, and check that it answers.
 #
-#   packaging/windows/build-installer.ps1 <version> <out dir>
+#   packaging/windows/build-installer.ps1 <version> <out dir> [-NoTest]
 #
+# -NoTest: only build it. For a tag, as ci.yml has tried the same one on main.
 # <out dir> is the one given to build-zip.ps1, which must have run first.
 param(
     [Parameter(Mandatory)] [string] $Version,
-    [Parameter(Mandatory)] [string] $Out
+    [Parameter(Mandatory)] [string] $Out,
+    [switch] $NoTest
 )
 $ErrorActionPreference = "Stop"
 
@@ -27,7 +29,7 @@ $hash = (Get-FileHash -Algorithm SHA256 $setup).Hash.ToLower()
 "$hash  $(Split-Path -Leaf $setup)" | Tee-Object -FilePath "$setup.sha256"
 
 # The rest changes the account it runs in.
-if (-not $env:GITHUB_ACTIONS) { return }
+if ($NoTest -or -not $env:GITHUB_ACTIONS) { return }
 
 $dir = "$env:LOCALAPPDATA\Programs\FishsticksAndCustard"
 $models = "$env:LOCALAPPDATA\fsc\models"
