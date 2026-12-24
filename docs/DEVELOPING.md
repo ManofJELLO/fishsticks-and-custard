@@ -317,5 +317,8 @@ FSC_SHOT=popup.png`, so nothing appears on screen. `fsc show` and `fsc ask "…"
 popup; `fsc hide` then `fsc show` fits it to what's in it before the capture. The corners
 are rounded in ImageMagick.
 
-`fscd --dump-icons DIR` writes the tray icons for `tray-icons.png`. The macOS picture is a
+`packaging/icons/custard-fish/generate.py` draws the icon, as the SVGs beside it; the tray
+icon in `icon.rs` is built from those. After a change to it, rebuild, run
+`fscd --dump-icons DIR` (in the test instance), then `packaging/icons/make.sh DIR`, which
+makes the app icon, the Windows Setup's pictures and `tray-icons.png`. The macOS picture is a
 screenshot taken on a Mac.

@@ -1,15 +1,15 @@
 //! The tray icon, drawn on a 32-unit grid and rasterised at whatever
-//! sizes the tray asks for. Three shapes: a police box (the default on
-//! Linux and Windows), a fishbone at 45°, or a fez (the default on macOS).
+//! sizes the tray asks for. Three shapes: a custard fish (the default), a
+//! fishbone at 45°, or a fez.
 //!
-//! - police box: blue with white lamp and windows, on any theme
-//! - fishbone and fez: white on dark themes, black on light themes (the
-//!   macOS menu bar tints them itself, from their shape alone)
+//! - white on dark themes, black on light themes; the fish's custard is
+//!   yellow
+//! - macOS: one colour, as the menu bar tints it itself, from its shape alone
 //! - recording: a red dot in the bottom-right corner, cut out of the shape
 //! - muted: dimmed
 
 use tiny_skia::{
-    BlendMode, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Rect, Stroke, Transform,
+    BlendMode, FillRule, LineCap, LineJoin, Paint, Path, PathBuilder, Pixmap, Stroke, Transform,
 };
 
 use fsc_core::Phase;
@@ -37,6 +37,11 @@ const DOT_R: f32 = 4.6;
 const DOT_GAP: f32 = 1.8;
 
 pub fn render(size: u32, st: &IconState) -> Pixmap {
+    draw(size, st, cfg!(target_os = "macos"))
+}
+
+/// `mono`: in one colour (for the macOS menu bar), but for the recording dot.
+pub fn draw(size: u32, st: &IconState, mono: bool) -> Pixmap {
     let mut pm = Pixmap::new(size, size).expect("non-zero icon size");
     let s = size as f32 / 32.0;
     let t = Transform::from_scale(s, s);
@@ -52,7 +57,7 @@ pub fn render(size: u32, st: &IconState) -> Pixmap {
     paint.anti_alias = true;
 
     match st.shape {
-        TrayIcon::PoliceBox => police_box(&mut pm, alpha, t, size),
+        TrayIcon::CustardFish => custard_fish(&mut pm, fish_drawing(size, st.theme, mono), alpha, t),
         TrayIcon::Fishbone => fishbone(&mut pm, &paint, t, size),
         TrayIcon::Fez => fez(&mut pm, &paint, t, size),
     }
@@ -80,59 +85,71 @@ fn fill_circle(pm: &mut Pixmap, paint: &Paint, t: Transform, c: (f32, f32), r: f
     }
 }
 
-/// Police-box colours: blue body, white lamp and windows, dark sign band.
-const BOX_BLUE: [u8; 3] = [0x2c, 0x5a, 0xa0];
-const BOX_DARK: [u8; 3] = [0x12, 0x26, 0x4a];
-const BOX_WHITE: [u8; 3] = [0xf4, 0xf6, 0xfa];
+/// The custard fish as SVG (drawn by packaging/icons/custard-fish/generate.py),
+/// which writes each colour as one `<path fill="#rrggbb" d="…"/>`.
+macro_rules! fish_svg {
+    ($name:literal) => {
+        include_str!(concat!("../../../packaging/icons/custard-fish/custard-fish-", $name, ".svg"))
+    };
+}
 
-/// A police box in blue with white lamp and windows: lamp, stepped roof,
-/// dark sign band, two door windows, a centre seam and a plinth. Its own
-/// colours read on light and dark bars alike, so it ignores the theme.
-fn police_box(pm: &mut Pixmap, alpha: u8, t: Transform, size: u32) {
-    let paint = |rgb: [u8; 3]| {
+/// The drawing for a tray icon `size` pixels wide: without the scales and
+/// fin lines below 48, where they'd blur (macOS draws its 22-point icon at
+/// 44, and Windows shrinks that further).
+fn fish_drawing(size: u32, theme: ThemeMode, mono: bool) -> &'static str {
+    match (theme, mono, size < 48) {
+        (ThemeMode::Dark, false, true) => fish_svg!("custard-light-small"),
+        (ThemeMode::Dark, false, false) => fish_svg!("custard-light"),
+        (ThemeMode::Light, false, true) => fish_svg!("custard-dark-small"),
+        (ThemeMode::Light, false, false) => fish_svg!("custard-dark"),
+        (ThemeMode::Dark, true, true) => fish_svg!("mono-light-small"),
+        (ThemeMode::Dark, true, false) => fish_svg!("mono-light"),
+        (ThemeMode::Light, true, true) => fish_svg!("mono-dark-small"),
+        (ThemeMode::Light, true, false) => fish_svg!("mono-dark"),
+    }
+}
+
+/// A custard fish: a taiyaki torn in two, its custard showing.
+fn custard_fish(pm: &mut Pixmap, svg: &str, alpha: u8, t: Transform) {
+    // Drawn on 128 units, the icon on 32.
+    let t = t.pre_scale(0.25, 0.25);
+    for (rgb, path) in svg_paths(svg) {
         let mut p = Paint::default();
         p.set_color_rgba8(rgb[0], rgb[1], rgb[2], alpha);
         p.anti_alias = true;
-        p
-    };
-    let fill_rects = |pm: &mut Pixmap, rgb: [u8; 3], rects: &[(f32, f32, f32, f32)]| {
-        let mut pb = PathBuilder::new();
-        for r in rects.iter().filter_map(|&(l, t, r, b)| Rect::from_ltrb(l, t, r, b)) {
-            pb.push_rect(r);
-        }
-        if let Some(path) = pb.finish() {
-            pm.fill_path(&path, &paint(rgb), FillRule::Winding, t, None);
-        }
-    };
-
-    // Lamp (white) on a small blue cap.
-    fill_rects(pm, BOX_WHITE, &[(14.4, 1.0, 17.6, 3.8)]);
-    // Roof tiers, body and plinth: one solid blue block, wider than tall-and-thin.
-    fill_rects(
-        pm,
-        BOX_BLUE,
-        &[
-            (13.6, 3.6, 18.4, 4.8), // lamp cap
-            (9.6, 4.6, 22.4, 6.4),  // upper roof
-            (7.8, 6.2, 24.2, 8.2),  // lower roof
-            (8.8, 8.0, 23.2, 28.4), // body
-            (7.2, 28.2, 24.8, 31.0), // plinth
-        ],
-    );
-    // Sign band across the top and the seam between the doors.
-    fill_rects(pm, BOX_DARK, &[(9.8, 9.0, 22.2, 11.0), (15.4, 18.2, 16.6, 27.6)]);
-    // Door windows; split into panes once there are enough pixels for it.
-    let windows = [(10.4, 12.4, 15.0, 16.8), (17.0, 12.4, 21.6, 16.8)];
-    fill_rects(pm, BOX_WHITE, &windows);
-    if size >= 32 {
-        let mut bars = Vec::new();
-        for (l, t, r, b) in windows {
-            let (cx, cy) = ((l + r) / 2.0, (t + b) / 2.0);
-            bars.push((cx - 0.4, t, cx + 0.4, b));
-            bars.push((l, cy - 0.4, r, cy + 0.4));
-        }
-        fill_rects(pm, BOX_BLUE, &bars);
+        pm.fill_path(&path, &p, FillRule::Winding, t, None);
     }
+}
+
+/// The filled paths of one of the fish's SVGs, bottom first.
+fn svg_paths(svg: &str) -> Vec<([u8; 3], Path)> {
+    let paths = svg.split("<path fill=\"#").skip(1);
+    paths.filter_map(|p| Some((svg_colour(p.get(..6)?)?, svg_path(p.split(" d=\"").nth(1)?.split('"').next()?)?))).collect()
+}
+
+fn svg_colour(hex: &str) -> Option<[u8; 3]> {
+    let part = |i: usize| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok();
+    Some([part(0)?, part(2)?, part(4)?])
+}
+
+/// An SVG path of absolute M, L, Q, C and Z, each with its letter.
+fn svg_path(d: &str) -> Option<Path> {
+    let mut pb = PathBuilder::new();
+    let mut rest = d;
+    while let Some(op) = rest.chars().next() {
+        let end = rest[1..].find(|c: char| c.is_ascii_alphabetic()).map_or(rest.len(), |i| i + 1);
+        let n = rest[1..end].split([' ', ',']).filter(|n| !n.is_empty()).map(|n| n.parse().ok()).collect::<Option<Vec<f32>>>()?;
+        match (op, n[..].as_ref()) {
+            ('M', &[x, y]) => pb.move_to(x, y),
+            ('L', &[x, y]) => pb.line_to(x, y),
+            ('Q', &[a, b, x, y]) => pb.quad_to(a, b, x, y),
+            ('C', &[a, b, c, d, x, y]) => pb.cubic_to(a, b, c, d, x, y),
+            ('Z', &[]) => pb.close(),
+            _ => return None,
+        }
+        rest = &rest[end..];
+    }
+    pb.finish()
 }
 
 /// A minimal fishbone, head down-left and tail up-right.
@@ -257,4 +274,48 @@ pub fn to_sni(pm: &Pixmap) -> ksni::Icon {
 #[cfg(target_os = "linux")]
 pub fn sni_icons(st: &IconState) -> Vec<ksni::Icon> {
     SIZES.iter().map(|&s| to_sni(&render(s, st))).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SIZES: [u32; 7] = [16, 22, 24, 32, 44, 48, 64];
+
+    #[test]
+    fn every_fish_is_read_whole() {
+        for size in SIZES {
+            for theme in [ThemeMode::Dark, ThemeMode::Light] {
+                for mono in [false, true] {
+                    let svg = fish_drawing(size, theme, mono);
+                    let paths = svg_paths(svg);
+                    assert_eq!(paths.len(), svg.matches("<path").count());
+                    assert_eq!(paths.len(), if mono { 1 } else { 2 });
+                    for (_, p) in paths {
+                        let b = p.bounds();
+                        assert!(b.left() >= 0.0 && b.top() >= 0.0 && b.right() <= 128.0 && b.bottom() <= 128.0, "{b:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// The head's colour follows the theme, and only the coloured fish has
+    /// yellow in it.
+    #[test]
+    fn the_fish_suits_the_bar() {
+        for (theme, body) in [(ThemeMode::Dark, [255, 255, 255]), (ThemeMode::Light, [18, 18, 18])] {
+            let st = IconState { phase: Phase::Idle, theme, muted: false, accent: crate::style::NOTHING_RED, shape: TrayIcon::CustardFish };
+            for size in SIZES {
+                for mono in [false, true] {
+                    let pm = draw(size, &st, mono);
+                    let solid: Vec<[u8; 3]> =
+                        pm.pixels().iter().map(|p| p.demultiply()).filter(|c| c.alpha() == 255).map(|c| [c.red(), c.green(), c.blue()]).collect();
+                    assert!(solid.iter().filter(|&&c| c == body).count() > solid.len() / 2, "{size} {theme:?}");
+                    let yellow = solid.iter().any(|&[r, g, b]| r > 200 && g > 150 && b < 100);
+                    assert_eq!(yellow, !mono, "{size} {theme:?}");
+                }
+            }
+        }
+    }
 }

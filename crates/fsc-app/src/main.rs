@@ -25,6 +25,8 @@ mod screen;
 mod server;
 mod speech_text;
 mod style;
+#[cfg(windows)]
+mod taskbar;
 #[cfg(target_os = "linux")]
 mod gtk_colors;
 #[cfg(target_os = "linux")]
@@ -258,6 +260,11 @@ fn run() -> Result<()> {
         rt.spawn(gtk_colors::watch(ev_tx.clone()));
     }
 
+    #[cfg(windows)]
+    if cfg.ui.theme == ThemePref::Auto {
+        taskbar::watch(ev_tx.clone());
+    }
+
     let (tray_tx, tray_rx) = mpsc::unbounded_channel();
     let first_icon = icon::IconState {
         phase: fsc_core::Phase::Idle,
@@ -460,7 +467,7 @@ fn dump_icons(dir: &str) -> Result<()> {
     use fsc_core::Phase;
     use fsc_core::config::TrayIcon;
     std::fs::create_dir_all(dir)?;
-    for shape in [TrayIcon::PoliceBox, TrayIcon::Fishbone, TrayIcon::Fez] {
+    for shape in [TrayIcon::CustardFish, TrayIcon::Fishbone, TrayIcon::Fez] {
         for theme in [ThemeMode::Dark, ThemeMode::Light] {
             for (name, phase, muted) in [("idle", Phase::Idle, false), ("rec", Phase::Listening, false), ("muted", Phase::Idle, true)] {
                 let st = icon::IconState {
@@ -473,6 +480,9 @@ fn dump_icons(dir: &str) -> Result<()> {
                 for size in [22u32, 64] {
                     let path = format!("{dir}/{shape:?}-{theme:?}-{name}-{size}.png").to_lowercase();
                     icon::render(size, &st).save_png(&path)?;
+                    if shape == TrayIcon::CustardFish {
+                        icon::draw(size, &st, true).save_png(path.replace("custardfish-", "custardfish-mono-"))?;
+                    }
                 }
             }
         }

@@ -744,20 +744,12 @@ impl Style {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum TrayIcon {
-    #[cfg_attr(not(target_os = "macos"), default)]
-    PoliceBox,
+    /// (`police-box` is the default it replaced, in 0.29.0.)
+    #[default]
+    #[serde(alias = "police-box")]
+    CustardFish,
     Fishbone,
-    /// One colour, so it suits the macOS menu bar (where it's the default):
-    /// the police box's colours are lost there, leaving a blob.
-    #[cfg_attr(target_os = "macos", default)]
     Fez,
-}
-
-impl TrayIcon {
-    /// Drawn in one colour (tinted by the macOS menu bar to suit itself).
-    pub fn one_colour(self) -> bool {
-        self != TrayIcon::PoliceBox
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
@@ -1138,6 +1130,11 @@ mod tests {
 
     #[test]
     fn old_ui_keys_still_load() {
+        // 0.28 and older: the police box, since replaced.
+        let c: Config = toml::from_str("[ui]\ntray_icon = \"police-box\"\n").unwrap();
+        assert_eq!(c.ui.tray_icon, TrayIcon::CustardFish);
+        let c: Config = toml::from_str("[ui]\ntray_icon = \"custard-fish\"\n").unwrap();
+        assert_eq!(c.ui.tray_icon, TrayIcon::CustardFish);
         // 0.5.x configs: `position` was renamed `anchor`, `glow` was removed.
         let c: Config = toml::from_str("[ui]\nposition = \"center\"\nglow = \"accent\"\n").unwrap();
         assert_eq!(c.ui.anchor, Anchor::Center);

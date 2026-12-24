@@ -54,7 +54,7 @@ SolidCompression=yes
 WizardSelectTasks=Fishsticks & Custard
 SelectTasksDesc=A voice assistant in the tray, for you on this computer.
 SelectTasksLabel2=Choose what Setup should do, then click Install.
-FinishedLabel=Fishsticks & Custard is installed.%n%nIts icon, a police box, sits in the tray at the end of the taskbar; Windows may tuck it under the ^ arrow. Press Alt+A to type, or hold Alt+Shift+A to talk.
+FinishedLabel=Fishsticks & Custard is installed.%n%nIts icon, a small fish, sits in the tray at the end of the taskbar; Windows may tuck it under the ^ arrow. Press Alt+A to type, or hold Alt+Shift+A to talk.
 
 [Tasks]
 Name: startup; Description: "Start it when I sign in (the wake phrase only works while it's running)"

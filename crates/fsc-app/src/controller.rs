@@ -523,6 +523,9 @@ pub struct Controller {
     effects: Vec<Effect>,
     /// The accent pinned in the config (hex), overriding the desktop's.
     accent_pin: Option<Rgb>,
+    /// The tray icon sits on a bar that's black in light mode too (GNOME's),
+    /// and the config doesn't say which icon it wants.
+    black_bar: bool,
     /// The popup is up, or, headless, a voice session is running.
     open: bool,
     /// The text field is empty (the view says when that changes).
@@ -563,6 +566,11 @@ impl Controller {
         sentences.set_language(spoken.language());
         fsc_core::ui_text::set_language(spoken.code);
         let viz = Viz::new(&cfg.ui);
+        #[cfg(target_os = "linux")]
+        let black_bar = cfg.ui.theme == fsc_core::config::ThemePref::Auto
+            && crate::theme::black_bar(&std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default());
+        #[cfg(not(target_os = "linux"))]
+        let black_bar = false;
         let tx = events.clone();
         let asides_from: asides::StartAside = Box::new(move |cfg, id| {
             let tx = tx.clone();
@@ -672,6 +680,7 @@ impl Controller {
             history: History::default(),
             effects: Vec::new(),
             accent_pin,
+            black_bar,
             open: false,
             entry_empty: true,
             flush_pending: false,
@@ -4149,7 +4158,7 @@ impl Controller {
         let st = &mut self.st;
         let state = IconState {
             phase: st.phase(),
-            theme: st.theme,
+            theme: if self.black_bar { ThemeMode::Dark } else { st.theme },
             muted: st.muted,
             accent: style::NOTHING_RED,
             shape: self.cfg.ui.tray_icon,

@@ -1,3 +1,5 @@
+<p align="center"><img src="packaging/icons/custard-fish/custard-fish-color.svg" alt="The Fishsticks &amp; Custard icon: a fish-shaped cake torn in two, with custard inside" width="128"></p>
+
 # Fishsticks & Custard
 
 A voice assistant for your Mac, your Windows PC or your Linux desktop (GNOME, KDE Plasma,
@@ -95,8 +97,8 @@ you spoke, reads the reply aloud.
    The self-test makes a sentence with the voice and transcribes it back. You won't
    hear it: it checks the models, not your speakers.
 
-4. **Start it.** Open **Fishsticks & Custard** from Applications or Spotlight. A fez
-   appears in the menu bar. The first time you talk to it, macOS asks whether it may use
+4. **Start it.** Open **Fishsticks & Custard** from Applications or Spotlight. A small
+   fish appears in the menu bar. The first time you talk to it, macOS asks whether it may use
    the microphone: allow it.
 
 5. **To start it when you log in,** add it in System Settings › General › Login Items.
@@ -124,7 +126,7 @@ microphone access again.
      your PATH
    - make the `fsc` command work in terminals
 
-4. **Use it.** A police box appears in the tray; Windows may tuck it under the **^** arrow,
+4. **Use it.** A small fish appears in the tray; Windows may tuck it under the **^** arrow,
    so drag it onto the taskbar to keep it in sight. Press **Alt+A** to type, or hold
    **Alt+Shift+A** to talk. If it can't hear you, turn on **Let desktop apps access your
    microphone** in Settings › Privacy & security › Microphone. Showing it your screen
@@ -215,8 +217,8 @@ updates**.
    `fsc autostart off`. On Hyprland you can paste
    `/usr/share/fishsticks-and-custard/hyprland/fsc.lua` into your config instead.
 
-7. **Start it.** Run `fscd`, or open **Fishsticks & Custard** from your app launcher. The
-   police box appears in your tray.
+7. **Start it.** Run `fscd`, or open **Fishsticks & Custard** from your app launcher. A
+   small fish appears in your tray.
 
 ### Debian and Ubuntu
 
@@ -506,11 +508,15 @@ do the same from a script.
 
 ## The tray icon
 
-<p align="center"><img src="docs/images/tray-icons.png" alt="Tray icons: police box when ready, with a red dot while recording, dimmed when the wake word is muted; the fishbone alternative; and the fez used in the macOS menu bar" width="780"></p>
+<p align="center"><img src="docs/images/tray-icons.png" alt="Tray icons: a white custard fish when ready, with a red dot while recording, dimmed when the wake word is muted; black on a light bar; in one colour on macOS; and the fishbone and fez alternatives" width="780"></p>
+
+The icon is a custard fish: a taiyaki, the Japanese fish-shaped cake, torn in two with its
+custard showing. It's white on a dark bar and black on a light one.
 
 On Linux, click the icon to show or hide the popup, and right-click it for its menu. On a
-Mac the icon is a fez in the menu bar, and clicking it opens the menu. A red dot means the
-microphone is recording. A fishbone icon is available as well (see [Settings](#settings)).
+Mac it's in the menu bar, in one colour like the other icons there, and clicking it opens
+the menu. A red dot means the microphone is recording. A fishbone and a fez are available
+as well (see [Settings](#settings)).
 
 The menu:
 
@@ -842,7 +848,8 @@ Some settings you might want to change:
 | Setting | What it does |
 |---|---|
 | `[ui] surface` | `"window"` (default) is a normal floating window. `"layer"` pins the popup to a screen edge or corner (`anchor`, `margin`, `margin_x`; also **Position** in the tray menu, or `fsc position`) and draws its own shadow, which desktops only give to windows; not on GNOME, where it stays a window. On macOS the popup always sits where `anchor` and the margins say (by default centred at the top, 120 px below the menu bar). `"headless"` shows no popup: you talk to it, and questions and typed replies arrive as notifications. |
-| `[ui] tray_icon` | `"police-box"` (default), `"fishbone"` or `"fez"` (the default on macOS, where the menu bar shows icons in one colour). |
+| `[ui] tray_icon` | `"custard-fish"` (default), `"fishbone"` or `"fez"`. |
+| `[ui] theme` | `"auto"` (default) picks the white or black tray icon to suit your desktop's dark or light mode (on Windows, the taskbar's). If your bar doesn't follow that, `"dark"` gives the white icon and `"light"` the black one. macOS sees to it by itself. |
 | `[ui] glass`, `opacity` | macOS: the popup sits on the system's glass (Liquid Glass on macOS 26 and later), like the system's own launcher. `opacity` adds a tint over it (0, none, by default; higher is darker in dark mode, lighter in light mode). `glass = false` gives a solid panel. On Windows 11, the acrylic style sits on the system's blur, with Windows' own smaller corners; `glass = false` turns that off there. |
 | `[ui] visualiser` | `"spectrum"` (default) shows bars, `"loudness"` shows a level over time. |
 | `[ui] accent` | The highlight colour. By default it follows your desktop. |

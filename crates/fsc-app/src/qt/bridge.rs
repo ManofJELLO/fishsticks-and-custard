@@ -576,8 +576,8 @@ impl qobject::Backend {
     fn tray_refresh(mut self: Pin<&mut Self>, icon: bool) {
         if icon && let Some(st) = self.as_ref().rust().tray.icon {
             // The macOS menu bar tints a one-colour (template) image to suit
-            // itself; the police box keeps its own colours.
-            let mask = cfg!(target_os = "macos") && st.shape.one_colour();
+            // itself.
+            let mask = cfg!(target_os = "macos");
             if *self.tray_mask() != mask {
                 self.as_mut().set_tray_mask(mask);
             }
