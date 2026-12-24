@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """After `git push --tags`: finish the release without watching it.
 
-Points the Homebrew tap and the Scoop bucket at the new version, each as soon
-as its zip is on the tag's GitHub release, then waits for the tag's workflows
-and says how each went. Nothing big is downloaded: the checksum is the one the
-build made, and must be the one GitHub works out for the file it serves.
+Points the Homebrew tap and the Scoop bucket at the new version, each once its
+zip is on the tag's GitHub release and the workflow that made it is over, and
+waits for all the tag's workflows and says how each went. Nothing big is
+downloaded: the checksum is the one the build made, and must be the one GitHub
+works out for the file it serves.
 
 A build that hangs, or whose machine went away or never came, is started
 again, `RETRIES` times at most. One that failed by itself isn't.
@@ -16,6 +17,7 @@ Safe to run again: what's already done is left alone.
 """
 
 import calendar
+import collections
 import json
 import re
 import subprocess
@@ -36,6 +38,8 @@ RETRIES = 2
 HANGS = 30 * 60
 HANGS_IN = {"windows-app": 20 * 60}
 # What GitHub says when it was the machine, not the build.
+# Asked for something and refused this often, it won't.
+REFUSED = 3
 NO_MACHINE = ("not acquired by Runner", "lost communication with the server")
 
 
@@ -99,6 +103,18 @@ def publish(repo, file, edit, version, sha):
     say(f"{repo}: now at {version} ({sha[:12]}…)")
 
 
+def ask(refused, *cmd):
+    """Have GitHub do something. False if it won't, None if it may yet."""
+    try:
+        out(*cmd)
+        return True
+    except subprocess.CalledProcessError as e:
+        refused[cmd] += 1
+        why = (e.stderr or str(e)).strip().splitlines()
+        say(f"{' '.join(cmd[1:4])}: {why[-1] if why else 'refused'} ({refused[cmd]} of {REFUSED})")
+        return False if refused[cmd] >= REFUSED else None
+
+
 def hangs(run):
     """The step of `run` that has gone on for too long, if one has."""
     most = HANGS_IN.get(run["workflowName"], HANGS)
@@ -111,8 +127,9 @@ def hangs(run):
     return None
 
 
-def start_again(run, stopped):
-    """Start `run`, which is over, again if that may help. True if it did."""
+def start_again(run, stopped, refused):
+    """Start `run`, which is over, again if that may help. False if not, None
+    if it's to be tried again."""
     ident = str(run["databaseId"])
     if run["conclusion"] == "success" or run["attempt"] > RETRIES:
         return False
@@ -122,22 +139,23 @@ def start_again(run, stopped):
         why = "no machine for it, or it went away"
     else:
         return False
-    out("gh", "run", "rerun", "-R", REPO, ident, "--failed")
-    say(f"{run['workflowName']}: {why}; started again ({run['attempt']} of {RETRIES})")
-    return True
+    done = ask(refused, "gh", "run", "rerun", "-R", REPO, ident, "--failed")
+    if done:
+        say(f"{run['workflowName']}: {why}; started again ({run['attempt']} of {RETRIES})")
+    return done
 
 
 def main():
     version = sys.argv[1] if len(sys.argv) > 1 else re.search(r'^version = "(.*)"', (ROOT / "Cargo.toml").read_text(), re.M)[1]
     tag = f"v{version}"
     todo = [
-        (f"FishsticksAndCustard-{version}.zip", "homebrew-tap", "Casks/fishsticks-and-custard.rb", cask),
-        (f"FishsticksAndCustard-{version}-windows-x64.zip", "scoop-bucket", "bucket/fishsticks-and-custard.json", scoop),
+        ("macos-app", f"FishsticksAndCustard-{version}.zip", "homebrew-tap", "Casks/fishsticks-and-custard.rb", cask),
+        ("windows-app", f"FishsticksAndCustard-{version}-windows-x64.zip", "scoop-bucket", "bucket/fishsticks-and-custard.json", scoop),
     ]
-    told, stopped, end = {}, set(), time.monotonic() + GIVE_UP
+    told, stopped, refused, end = {}, set(), collections.Counter(), time.monotonic() + GIVE_UP
     while time.monotonic() < end:
         try:
-            done = look(tag, version, todo, told, stopped)
+            done = look(tag, version, todo, told, stopped, refused)
         except (subprocess.CalledProcessError, json.JSONDecodeError) as e:
             # The network, or GitHub for a moment: it all can be done again.
             why = (getattr(e, "stderr", None) or str(e)).strip().splitlines()
@@ -150,32 +168,32 @@ def main():
     return 1
 
 
-def look(tag, version, todo, told, stopped):
+def look(tag, version, todo, told, stopped, refused):
     """Do what can be done now. The exit status once it's all over, else None."""
-    for item in list(todo):
-        name, repo, file, edit = item
+    runs = json.loads(out("gh", "run", "list", "-R", REPO, "--branch", tag, "--limit", "20",
+                          "--json", "workflowName,status,conclusion,databaseId,attempt"))
+    # Newest first: one begun by hand later replaces the one before it.
+    newest = {r["workflowName"]: r for r in reversed(runs) if r["workflowName"] in WORKFLOWS}
+    for name, r in newest.items():
+        this = (r["databaseId"], r["attempt"])
+        if r["status"] != "completed":
+            told.pop(name, None)
+            if r["status"] == "in_progress" and this not in stopped and (step := hangs(r)):
+                say(f"{name}: {step} hangs; stopping it ({r['databaseId']})")
+                if ask(refused, "gh", "api", "-X", "POST", f"repos/{REPO}/actions/runs/{r['databaseId']}/force-cancel") is not None:
+                    stopped.add(this)
+        elif told.get(name) != (*this, r["conclusion"]):
+            if start_again(r, stopped, refused) is not False:
+                told.pop(name, None)
+                continue
+            told[name] = (*this, r["conclusion"])
+            say(f"{name}: {r['conclusion']} ({r['databaseId']})")
+    # Not while its workflow goes on: started again, it makes another zip.
+    for item in [i for i in todo if i[0] in told]:
+        _, name, repo, file, edit = item
         if sha := checksum(tag, name):
             publish(repo, file, edit, version, sha)
             todo.remove(item)
-    runs = json.loads(out("gh", "run", "list", "-R", REPO, "--branch", tag, "--limit", "20",
-                          "--json", "workflowName,status,conclusion,databaseId,attempt"))
-    # Newest first: a rerun replaces the one before it.
-    for r in reversed(runs):
-        this = (r["databaseId"], r["attempt"])
-        if r["workflowName"] not in WORKFLOWS:
-            continue
-        if r["status"] != "completed":
-            told.pop(r["workflowName"], None)
-            if r["status"] == "in_progress" and this not in stopped and (step := hangs(r)):
-                say(f"{r['workflowName']}: {step} hangs; stopping it ({r['databaseId']})")
-                out("gh", "api", "-X", "POST", f"repos/{REPO}/actions/runs/{r['databaseId']}/force-cancel")
-                stopped.add(this)
-        elif told.get(r["workflowName"]) != (*this, r["conclusion"]):
-            if start_again(r, stopped):
-                told.pop(r["workflowName"], None)
-                continue
-            told[r["workflowName"]] = (*this, r["conclusion"])
-            say(f"{r['workflowName']}: {r['conclusion']} ({r['databaseId']})")
     if WORKFLOWS <= told.keys():
         bad = [w for w in WORKFLOWS if told[w][2] != "success"]
         if bad or not todo:

@@ -1001,6 +1001,8 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             && let (Some(start), Some(known)) = (l.speech_start, known)
         {
             let (a, b) = said(start, l.last_speech, l.pcm.len());
+            // Not by what was over our speech: that has our voice in it.
+            let a = l.over_ours(start).map_or(a, |(_, until)| until.clamp(a, b));
             match known.like(&l.pcm[a..b]) {
                 Some(like) if like < speaker::SAME => {
                     eprintln!("fsc: ignored a voice that isn't the user's ({like:.2} like theirs)");
@@ -1035,7 +1037,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             l.live_text = LiveRun::start(model, start.saturating_sub(PAD));
         }
         if let Some(mut text) = l.live_text.as_mut().and_then(|r| r.step(&l.pcm)) {
-            if let (Some((ours, _)), Some(stt)) = (&l.ours, &self.stt) {
+            if let (Some((ours, _)), Some(stt)) = (l.speech_start.and_then(|s| l.over_ours(s)), &self.stt) {
                 text = without_ours(&text, ours, &stt.language()).to_string();
             }
             (self.emit)(AudioEvent::Live(text));
@@ -1044,6 +1046,8 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         if l.speech_start.is_none() && l.pcm.len() > keep + PREROLL {
             // Waiting (possibly indefinitely) for speech: keep only recent audio.
             // Safe because no index into `pcm` is held until speech starts.
+            // (But for where our speech was over: long ago.)
+            l.ours = None;
             let drop = l.pcm.len() - keep;
             l.pcm.drain(..drop);
         }
@@ -1071,7 +1075,8 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     }
 
     fn hear_out(&mut self, l: Listening) {
-        let Listening { mic, mut pcm, speech_start, last_speech, follow_up, gate, ahead, dictate, working, ours, .. } = l;
+        let ours = l.speech_start.and_then(|s| l.over_ours(s)).map(|(ours, until)| (ours.to_string(), until));
+        let Listening { mic, mut pcm, speech_start, last_speech, follow_up, gate, ahead, dictate, working, .. } = l;
         pcm.extend(mic.drain());
         if dictate {
             // Nothing to answer: the mic goes back to the wake phrase.
@@ -1112,7 +1117,8 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 if let Some(w) = waited {
                     eprintln!("fsc: begun in the pause, so that held it up for {:.2}s", w.as_secs_f32());
                 }
-                if !text.trim().is_empty() && !dictate {
+                // (Over our speech, that's how loud we are as well.)
+                if !text.trim().is_empty() && !dictate && ours.is_none() {
                     if let Some(db) = self.user.above(gate.said()).filter(|_| follow_up) {
                         eprintln!("fsc: that was {:.0} dB {} than the user's voice so far", db.abs(), if db < 0.0 { "louder" } else { "quieter" });
                     }
@@ -1131,7 +1137,6 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                     let mut theirs = without_ours(&text, &ours, &language).to_string();
                     if theirs != text {
                         if word_count(&theirs, &language) < FEW_WORDS
-                            && until > a
                             && until < b
                             && let Ok(after) = stt.transcribe(&pcm[until..b])
                             && word_count(&after, &language) > word_count(&theirs, &language)

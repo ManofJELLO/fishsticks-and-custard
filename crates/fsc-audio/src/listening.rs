@@ -82,6 +82,11 @@ pub(crate) struct Ahead {
 }
 
 impl Listening {
+    /// What we were saying as they began at `start`, and where that was over.
+    pub(crate) fn over_ours(&self, start: usize) -> Option<(&str, usize)> {
+        self.ours.as_ref().filter(|(_, until)| *until > start).map(|(ours, until)| (ours.as_str(), *until))
+    }
+
     /// What was heard is as good as silence: it goes on waiting for the
     /// user, and the wait to hang up isn't restarted (a TV talking on would
     /// otherwise keep the conversation open for ever).
@@ -91,6 +96,7 @@ impl Listening {
         self.ahead = None;
         self.live_text = None;
         self.going_on = 0;
+        self.ours = None;
         self.onset.reset();
     }
 }

@@ -1470,28 +1470,73 @@ fn listening_along_doesnt_hang_up() {
     assert_eq!(e.listening.as_ref().unwrap().live, long_ago);
 }
 
+/// What a mic heard: `ours` chunks (1.0) over our speech, `guard` (2.0) as
+/// it may be heard still, then `next`; each how much like speech it was.
+fn tail(ours: &[f32], guard: &[f32], next: &[f32]) -> Tail {
+    let mut t = Tail::default();
+    ours.iter().for_each(|p| t.hear(true, true, *p, &[1.0; CHUNK]));
+    guard.iter().for_each(|p| t.hear(false, true, *p, &[2.0; CHUNK]));
+    next.iter().for_each(|p| t.hear(false, false, *p, &[3.0; CHUNK]));
+    t
+}
+
+/// How many chunks of those are the user's (`Tail::voice`).
+fn theirs(t: &Tail) -> (usize, usize) {
+    let (voice, over) = t.voice();
+    let of = |v: f32| voice.iter().filter(|x| **x == v).count() / CHUNK;
+    assert_eq!(of(1.0), over / CHUNK);
+    (of(1.0), of(2.0))
+}
+
 #[test]
 fn a_voice_over_the_end_of_our_speech_is_kept_from_its_start() {
-    let tail = |before: &[f32], after: &[f32]| {
-        let audio = (0..before.len()).flat_map(|i| vec![i as f32; CHUNK]).collect();
-        let t = Tail { audio, probs: [before, after].concat(), ..Tail::default() };
-        t.voice().0.first().map(|x| *x as usize)
-    };
     let (on, off) = (0.9, 0.1);
+    let kept = |guard: &[f32], next: &[f32]| theirs(&tail(&[off; 20], guard, next)).1;
     // They began as our speech ended, and went on: from just before that.
-    assert_eq!(tail(&[off, off, off, off, on, on, on, on], &[on, on, on, on]), Some(3));
+    assert_eq!(kept(&[off, off, off, off, on, on, on, on], &[on, on, on, on]), 5);
     // A short pause between words is part of it.
-    assert_eq!(tail(&[off, off, on, on, off, off, on, on], &[on, on, off, on]), Some(1));
+    assert_eq!(kept(&[off, off, on, on, off, off, on, on], &[on, on, off, on]), 7);
     // Our own voice dying away, then nothing, or the user later on.
-    assert_eq!(tail(&[on, on, on, on, on, off, off, off], &[off, off, off, off]), None);
-    assert_eq!(tail(&[on, on, on, on, off, off, off, off], &[on, on, on, on]), None);
-    assert_eq!(tail(&[on; 8], &[on, off, off, off]), None);
+    assert_eq!(kept(&[on, on, on, on, on, off, off, off], &[off, off, off, off]), 0);
+    assert_eq!(kept(&[on, on, on, on, off, off, off, off], &[on, on, on, on]), 0);
+    assert_eq!(kept(&[on; 8], &[on, off, off, off]), 0);
     // Asked for very soon: the voice had gone on through the guard.
-    assert_eq!(tail(&[off, off, on, on, on, on, on, on], &[on, on]), Some(1));
-    assert_eq!(tail(&[off, off, off, off, off, off, off, on], &[on, on]), None);
+    assert_eq!(kept(&[off, off, on, on, on, on, on, on], &[on, on]), 7);
+    assert_eq!(kept(&[off, off, off, off, off, off, off, on], &[on, on]), 0);
     // Nothing known of what came next.
-    assert_eq!(tail(&[on; 8], &[]), None);
-    assert_eq!(tail(&[], &[on; 5]), None);
+    assert_eq!(kept(&[on; 8], &[]), 0);
+    assert_eq!(kept(&[], &[on; 5]), 0);
+}
+
+#[test]
+fn a_voice_over_a_short_phrase_of_ours_is_kept_whole() {
+    let (on, off) = (0.9, 0.1);
+    // A voice all through and on: ours is in there too, which is said.
+    assert_eq!(theirs(&tail(&[on; 20], &[on; 8], &[on; 5])), (20, 8));
+    // They began after it.
+    assert_eq!(theirs(&tail(&[on; 20], &[off, off, off, off, on, on, on, on], &[on; 5])), (0, 5));
+    // It was only ours.
+    assert_eq!(theirs(&tail(&[on; 20], &[on, on, on, off, off, off, off, off], &[off; 5])), (0, 0));
+    // A long reply isn't kept, only what came once it was due to end.
+    assert_eq!(theirs(&tail(&[on; FLOOR_CHUNKS * 3], &[on; 8], &[on; 5])), (0, 8));
+    // The next phrase starts over.
+    let mut t = tail(&[on; 20], &[on; 8], &[on; 5]);
+    t.hear(true, true, on, &[1.0; CHUNK]);
+    assert_eq!((t.audio.len(), t.probs.len(), t.next.len(), t.ours), (CHUNK, 1, 0, 1));
+}
+
+#[test]
+fn what_was_over_our_speech_is_soon_forgotten() {
+    let mut e = Engine::new(VoiceConfig::default(), |_| {});
+    e.begin_listening(Mic::heard(&[]), true, Vec::new(), true, false);
+    let l = e.listening.as_mut().unwrap();
+    l.ours = Some(("Let me check.".into(), 1000));
+    assert_eq!(l.over_ours(400), Some(("Let me check.", 1000)));
+    // They began after it: "Let me know…" is all theirs.
+    assert_eq!(l.over_ours(1000), None);
+    // It wasn't the user: nor is it over what they say next.
+    l.start_over(Gate::new(0.0, near::Voice::default()));
+    assert_eq!(l.over_ours(400), None);
 }
 
 #[test]
@@ -1532,40 +1577,7 @@ fn a_follow_up_starts_with_what_was_said_over_our_last_word() {
     assert_eq!(early.iter().filter(|x| **x == 2.0).count(), 6 * CHUNK);
     // They'd stopped before we did: that was no more than a nod.
     assert_eq!(over(&mut e, BARGE_ENDED), [9.0; CHUNK]);
-}
-
-#[test]
-fn a_voice_over_a_short_phrase_of_ours_is_kept_whole() {
-    // Our phrase, `ours` chunks of it, and the guard after; then what's next.
-    let tail = |ours: usize, guard: &[f32], after: &[f32]| {
-        let mut t = Tail::default();
-        for _ in 0..ours {
-            t.hear(true, &[1.0; CHUNK]);
-        }
-        for _ in guard {
-            t.hear(false, &[2.0; CHUNK]);
-        }
-        if !t.long {
-            t.probs = vec![0.9; ours];
-        }
-        t.probs.extend(guard.iter().chain(after));
-        let (voice, over) = t.voice();
-        (voice.iter().filter(|x| **x == 1.0).count() / CHUNK, voice.iter().filter(|x| **x == 2.0).count() / CHUNK, over / CHUNK)
-    };
-    // A voice all through and on: ours is in there too, which is said.
-    assert_eq!(tail(20, &[0.9; 8], &[0.9; 5]), (20, 8, 20));
-    // They began after it.
-    assert_eq!(tail(20, &[0.1, 0.1, 0.1, 0.1, 0.9, 0.9, 0.9, 0.9], &[0.9; 5]), (0, 5, 0));
-    // It was only ours.
-    assert_eq!(tail(20, &[0.9, 0.9, 0.9, 0.1, 0.1, 0.1, 0.1, 0.1], &[0.1; 5]), (0, 0, 0));
-    // A long reply isn't kept, only what came once it was due to end.
-    assert_eq!(tail(FLOOR_CHUNKS * 3, &[0.9; 8], &[0.9; 5]), (0, 8, 0));
-    // The next phrase starts over.
-    let mut t = Tail::default();
-    for playing in [true, true, false, true] {
-        t.hear(playing, &[1.0; CHUNK]);
-    }
-    assert_eq!((t.audio.len(), t.ours), (CHUNK, 1));
+    assert_eq!(over(&mut e, BARGE_ENDED / 2), [9.0; CHUNK]);
 }
 
 #[test]

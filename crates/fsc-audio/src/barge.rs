@@ -53,10 +53,12 @@ pub(crate) struct Early {
 #[derive(Default)]
 pub(crate) struct Tail {
     /// From when the last of our speech was due at the speaker; from its
-    /// start, if it was no longer than `TAIL_MOST`.
+    /// start, if it was no longer than `TAIL_MOST`. Our own voice is taken
+    /// out as far as that goes.
     pub(crate) audio: Vec<f32>,
-    /// How much like speech each `CHUNK` of it was, and of what came next.
+    /// How much like speech each `CHUNK` of it was, and those that came next.
     pub(crate) probs: Vec<f32>,
+    pub(crate) next: Vec<f32>,
     /// How many of those chunks were before it was due to end; and whether
     /// it's still going on.
     pub(crate) ours: usize,
@@ -69,7 +71,7 @@ pub(crate) struct Tail {
 }
 
 /// Pauses in a voice up to this many chunks (0.1 s) don't end it.
-const TAIL_PAUSE: usize = 3;
+pub(crate) const TAIL_PAUSE: usize = 3;
 
 /// Of a phrase of ours no longer than this ("Let me check"), all is kept:
 /// it's over before it's known how loud our own voice comes back, so a voice
@@ -77,23 +79,26 @@ const TAIL_PAUSE: usize = 3;
 const TAIL_MOST: usize = FLOOR_CHUNKS * CHUNK;
 
 impl Tail {
-    /// Our speech is, or isn't any more, due at the speaker, and `fresh` was
-    /// just heard.
-    pub(crate) fn hear(&mut self, playing: bool, fresh: &[f32]) {
+    /// The next `chunk` heard, `p` like speech. `playing`: our speech is due
+    /// at the speaker still; `audible`: or it may be heard still.
+    pub(crate) fn hear(&mut self, playing: bool, audible: bool, p: f32, chunk: &[f32]) {
         if playing && !self.playing {
-            *self = Self { playing, ..Self::default() };
+            *self = Self::default();
         }
         self.playing = playing;
-        if playing && self.audio.len() > TAIL_MOST {
-            self.long = true;
+        if !audible {
+            self.next.push(p);
+            return;
         }
+        self.long |= playing && self.audio.len() >= TAIL_MOST;
         if playing && self.long {
             (self.audio, self.probs, self.ours) = (Vec::new(), Vec::new(), 0);
             return;
         }
-        self.audio.extend(fresh);
+        self.audio.extend_from_slice(chunk);
+        self.probs.push(p);
         if playing {
-            self.ours = self.audio.len() / CHUNK;
+            self.ours = self.probs.len();
         }
     }
 
@@ -103,18 +108,17 @@ impl Tail {
         if self.theirs {
             return (&self.audio, 0);
         }
-        let end = self.audio.len().div_ceil(CHUNK).min(self.probs.len());
-        let (before, after) = self.probs.split_at(end);
+        let end = self.probs.len();
         // How much came after differs by a few chunks, with how soon it's
         // asked for: the end of the guard, by when ours has all but died
         // away, counts along.
         let voiced = |of: &[f32]| of.iter().filter(|p| **p >= VAD_ON).count();
-        let next = voiced(&after[..after.len().min(5)]);
-        if next < 2 || next + voiced(&before[end.saturating_sub(4)..]) < 5 {
+        let next = voiced(&self.next[..self.next.len().min(5)]);
+        if next < 2 || next + voiced(&self.probs[end.saturating_sub(4)..]) < 5 {
             return (&[], 0);
         }
         let (mut from, mut pause) = (end, 0);
-        for (i, p) in before.iter().enumerate().rev() {
+        for (i, p) in self.probs.iter().enumerate().rev() {
             if *p >= VAD_OFF {
                 (from, pause) = (i, 0);
             } else {
@@ -390,8 +394,11 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         if audible {
             h.spoke = true;
             h.after_speech.clear();
-            h.tail.hear(playing, &fresh);
         } else if h.spoke {
+            if h.after_speech.is_empty() && !h.tail.audio.is_empty() {
+                // Heard before this, and less than the next chunk of `tail`.
+                h.after_speech.extend(&h.det.pending);
+            }
             h.after_speech.extend(&fresh);
             let excess = h.after_speech.len().saturating_sub(AFTER_SPEECH_MAX);
             if excess > 0 {
@@ -408,8 +415,8 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         let (said, len) = det.said;
         if let Some(h) = self.held.as_mut() {
             h.det = det;
-            if !(playing && h.tail.long) {
-                h.tail.probs.extend(tapped.iter().map(|(p, _)| *p));
+            for (p, chunk) in &tapped {
+                h.tail.hear(playing, audible, *p, chunk);
             }
         }
         if let Some(hit) = hit

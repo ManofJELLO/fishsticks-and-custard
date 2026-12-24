@@ -224,8 +224,9 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             // Held or paused as the last of it played: nothing is now.
             (self.held_since, self.paused, self.paused_from) = (None, None, None);
             s.player.pause(false);
-            // The user had begun to talk over the last of it, and still is.
-            if let Some(o) = self.barge.over.take().filter(|o| !self.spotted && o.gap < BARGE_ENDED)
+            // The user had begun to talk over the last of it, and still is
+            // (what's over by now was a nod, or our own voice).
+            if let Some(o) = self.barge.over.take().filter(|o| !self.spotted && o.gap <= TAIL_PAUSE * CHUNK)
                 && let Some(h) = self.held.as_mut()
             {
                 let audio = o.audio[o.pre.saturating_sub(CHUNK).min(o.audio.len())..].to_vec();
