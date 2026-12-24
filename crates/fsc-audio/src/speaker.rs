@@ -55,7 +55,7 @@ fn mel_banks() -> Vec<Vec<(usize, f32)>> {
             (0..FFT / 2)
                 .filter_map(|i| {
                     let m = mel(i as f32 * RATE / FFT as f32);
-                    (m > left && m < right).then(|| (i, if m <= centre { (m - left) / (centre - left) } else { (right - m) / (right - centre) }))
+                    (m > left && m < right).then_some((i, if m <= centre { (m - left) / (centre - left) } else { (right - m) / (right - centre) }))
                 })
                 .collect()
         })
