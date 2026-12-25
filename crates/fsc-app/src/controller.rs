@@ -974,7 +974,8 @@ impl Controller {
                 if self.st.claude != Phase::Responding && !self.aside_asking() {
                     self.set_claude(Phase::Responding);
                 }
-                let speak = self.should_speak();
+                // (What still comes of a reply that was stopped isn't spoken.)
+                let speak = self.should_speak() && !self.st.stopping;
                 let st = &mut self.st;
                 st.viz.kick(0.25 + t.len() as f32 * 0.03);
                 if let Some(cur) = st.current.as_mut() {

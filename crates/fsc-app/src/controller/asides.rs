@@ -124,6 +124,7 @@ impl Controller {
         let mut cfg = self.cfg.clone();
         cfg.agent.backend = self.st.agent;
         cfg.voice.language = self.st.language.clone();
+        cfg.agent.updates = false; // it's heard once it's done
         let agent = (self.asides_from)(&cfg, id);
         let mut sent = self.context_note(&w.text);
         sent.push_str(&self.briefing());

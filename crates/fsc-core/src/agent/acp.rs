@@ -291,6 +291,7 @@ impl AcpConn {
         let r = self.call("session/new", params).await?;
         self.session = r["sessionId"].as_str().ok_or("no session id from the agent")?.to_string();
         self.after_tool = false;
+        self.citing = false;
 
         (self.choices, self.via) = session_choices(&r);
         let s = self.settings.clone();
@@ -466,6 +467,7 @@ impl AcpConn {
             }
             Some("tool_call") => {
                 self.after_tool = true;
+                self.citing = false;
                 let name = u["title"].as_str().or(u["kind"].as_str()).unwrap_or("a tool");
                 let mut out = vec![Event::ToolUse { name: name.to_string() }];
                 if let Some(id) = u["toolCallId"].as_str() {
@@ -1039,7 +1041,8 @@ mod tests {
         assert_eq!(p["method"], "session/prompt");
         assert_eq!(p["params"]["prompt"][0]["text"], "hello");
 
-        a.update("s1", json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "Let me look." } }))
+        // (With a citation that's never closed.)
+        a.update("s1", json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "Let me look.\u{e200}cite" } }))
             .await;
         // Another session's output is ignored.
         a.update("old", json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "stale" } }))

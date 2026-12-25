@@ -308,6 +308,21 @@ fn what_it_looks_up_is_said_before_the_lookup() {
 }
 
 #[test]
+fn nothing_more_is_said_of_a_stopped_reply() {
+    let mut r = Rig::new(|_| {});
+    r.with(Controller::listen);
+    r.audio(AudioEvent::Transcript("When's the next train to Boston?".into()));
+    r.agent(AgentEvent::TextDelta("Looking up trains ".into()));
+    r.with(Controller::stop_reply);
+    r.told();
+    // On its way when it was stopped.
+    r.agent(AgentEvent::TextDelta("to Boston for this evening. One moment. ".into()));
+    r.agent(AgentEvent::ToolUse { name: "WebSearch".into() });
+    r.agent(done(true));
+    assert!(!r.told().1.contains(&"speak"));
+}
+
+#[test]
 fn it_listens_while_the_agent_works() {
     let mut r = at_work(|_| {});
     let (agent, audio) = r.told();
@@ -1166,6 +1181,7 @@ fn asides_start_as_the_agent_would() {
     let seen = std::rc::Rc::new(std::cell::RefCell::new(None));
     let put = seen.clone();
     r.c.asides_from = Box::new(move |cfg, _| {
+        assert!(!cfg.agent.updates);
         *put.borrow_mut() = Some((cfg.agent.backend, cfg.claude.model.clone()));
         AgentHandle::stand_in().0
     });
