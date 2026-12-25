@@ -220,6 +220,8 @@ pub(crate) struct AcpConn {
     outbox: Vec<Value>,
     /// A tool ran since the last reply text: the next text is a new block.
     after_tool: bool,
+    /// In the middle of a citation (`without_citations`).
+    citing: bool,
     /// What the session offers, and which config option (if any) sets
     /// each: [model, mode]. `None`: the session/set_model or set_mode method.
     choices: Choices,
@@ -247,6 +249,7 @@ impl AcpConn {
             pending: Vec::new(),
             outbox: Vec::new(),
             after_tool: false,
+            citing: false,
             choices: Choices::default(),
             via: [None, None],
             setting_requests: Vec::new(),
@@ -450,11 +453,15 @@ impl AcpConn {
                 let Some(text) = u["content"]["text"].as_str().filter(|_| u["content"]["type"] == "text") else {
                     return Vec::new();
                 };
+                let text = without_citations(text, &mut self.citing);
+                if text.is_empty() {
+                    return Vec::new();
+                }
                 let mut out = Vec::new();
                 if std::mem::take(&mut self.after_tool) {
                     out.push(Event::TextStart);
                 }
-                out.push(Event::Text(text.to_string()));
+                out.push(Event::Text(text));
                 out
             }
             Some("tool_call") => {
@@ -516,6 +523,7 @@ impl AcpConn {
         }
         self.prompt_id = None;
         self.after_tool = false;
+        self.citing = false;
         self.cancel_pending();
         let end = match v.get("error") {
             Some(e) => Event::TurnEnd { ok: false, error: Some(self.describe(e)) },
@@ -526,6 +534,26 @@ impl AcpConn {
         };
         vec![end]
     }
+}
+
+/// Codex marks what it found on the web with "cite", "turn0search0" and the
+/// like between private-use characters, meant for its own app to turn into
+/// links. They'd be read aloud. `citing`: a piece of text may end within one.
+fn without_citations(text: &str, citing: &mut bool) -> String {
+    let keep = |c: &char| {
+        match c {
+            '\u{e200}' => *citing = true,
+            '\u{e201}' => {
+                *citing = false;
+                return false;
+            }
+            // It never runs over a line: one left open ends there.
+            '\n' => *citing = false,
+            _ => {}
+        }
+        !*citing
+    };
+    text.chars().filter(keep).collect()
 }
 
 impl Conn for AcpConn {
@@ -982,6 +1010,16 @@ mod tests {
             c.flush().await;
         }
         out
+    }
+
+    #[test]
+    fn citations_are_left_out() {
+        let mut citing = false;
+        let mut take = |t: &str| without_citations(t, &mut citing);
+        assert_eq!(take("At TD Garden. \u{e200}cite\u{e202}turn0"), "At TD Garden. ");
+        assert_eq!(take("search0\u{e202}turn0search8"), "");
+        assert_eq!(take("\u{e201} On ESPN.\u{e200}cite"), " On ESPN.");
+        assert_eq!(take("\nThen Cleveland."), "\nThen Cleveland.");
     }
 
     #[tokio::test]

@@ -4,6 +4,7 @@
 backend = "claude"            # "claude", "codex", "antigravity", "opencode", or "acp" (any ACP agent: set command)
 # home = "~/.local/share/fsc/home"   # persona.md, memory.md and the agent's settings live here
 session_idle_minutes = 20     # start a fresh session after this long idle (0 = never)
+updates = true                # say what it's looking up before it does, and how longer work is going
 parallel = 2                  # questions asked while it's busy are worked on at the same time, this many besides the first (0: they wait their turn)
 memory = true                 # remember durable facts across sessions (fsc memory / fsc forget)
 # memory_path = "~/Sync/fsc"   # keep memory.md and persona.md in this folder instead, e.g. one a sync

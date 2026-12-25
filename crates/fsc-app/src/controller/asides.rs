@@ -125,7 +125,7 @@ impl Controller {
         cfg.agent.backend = self.st.agent;
         cfg.voice.language = self.st.language.clone();
         let agent = (self.asides_from)(&cfg, id);
-        let mut sent = self.window_note();
+        let mut sent = self.context_note(&w.text);
         sent.push_str(&self.briefing());
         if let Some(cut) = w.cut.take() {
             sent.push_str(&cut_note(&cut));
@@ -164,7 +164,8 @@ impl Controller {
         s.push_str(&format!(
             " If this needs the result of that, or would change the same files or settings, do nothing and answer with \
              exactly {WAIT}: it's asked again once that's done. Otherwise go ahead, and finish everything before you \
-             answer: this session ends with your answer. It's told right after another one, as if in one breath, so \
+             answer: this session ends with your answer. Say nothing before that, not even what you're looking up: nobody hears \
+             it until you're done. The answer is told right after another one, as if in one breath, so \
              begin with a few words that lead over to it and say what it's about, such as \"As for the match, …\", in \
              the user's language. Don't mention sessions.)\n\n"
         ));

@@ -344,6 +344,13 @@ follow up without the wake phrase. While the status says **LISTENING**, or has
 the red dot beside it, what it hears goes to the agent. Press **Esc** to hang up. It also hangs up
 after a minute of silence.
 
+**While you wait:** before it looks something up, it says what (*"Looking up trains to
+Boston this evening"*), so you know at once if it misheard you. Anything it already knows
+comes with that (*"It's ten past two; checking when your meeting starts"*). In longer work it
+tells you when a part is done or didn't work out. The answer itself begins with what you
+asked for, and the details come after. If you'd rather it kept quiet until it has the
+answer, set `updates = false` under `[agent]`.
+
 **Talk while it works:** in a conversation it goes on listening while the agent looks
 something up or does a job. The status says **THINKING** or **WORKING** with the red
 listening dot beside it, and changes to **LISTENING** when you speak. What you say doesn't
@@ -875,6 +882,7 @@ Some settings you might want to change:
 | `[voice] cpu_model` | The smaller speech model used when there's no GPU to run on, or it's a slow one: `"small-q8_0"` (default), or `""` to keep `whisper_model` (slow on the CPU, but more accurate). |
 | `[voice] slow_cpu_model` | The smaller one again for a CPU that's slow with `cpu_model`: `"base-q8_0"` (default), or `""` to keep `cpu_model`. It mishears more. |
 | `[voice] wake_model` | The speech model that listens for the wake phrase: `"small-q8_0"` (default) is fast. `""` uses the full model for it too, slower to notice the phrase. It's only used when it's smaller than `whisper_model`. |
+| `[agent] updates` | Say what it's looking up before it does, and how longer work is going (on). |
 | `[agent] parallel` | How many questions asked while it's busy are worked on at the same time (2). Each uses your agent's allowance as any other. `0`: they wait their turn. |
 | `[agent] session_idle_minutes` | Minutes without a message before a new conversation starts. |
 | `[context] window` | Send the window you were in (app and title) and the text you'd selected with each question. Off by default. |
@@ -924,8 +932,8 @@ list to be asked again, or add one to `deny` to refuse it every time.
   [Choosing an agent](#choosing-an-agent)). The popup names the command.
 - **It doesn't hear you:** check the tray's **Microphone** menu, and that **Mute wake
   word** isn't ticked. Run `fscd --self-test` to check the speech models.
-- **Answers take long:** if you spoke and it has to look something up, it says "Let me
-  check" after 4 seconds. The log has a line for each answer that says where the time
+- **Answers take long:** it should say what it's looking up before a lookup, or if the
+  agent leaves that out, "Let me check" after 4 seconds. The log has a line for each answer that says where the time
   went, such as `answered after 17.4s: Claude 5.1s, its tools 12.0s, fsc 0.3s`. "Its
   tools" is mostly waiting for websites.
 - **It cuts you off mid-sentence:** raise `end_silence_ms` in the `[voice]` settings. If

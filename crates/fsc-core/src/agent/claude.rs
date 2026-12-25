@@ -1054,4 +1054,73 @@ mod real {
         let _ = std::fs::remove_dir_all(&home);
         assert_eq!(seen, ["done true false true", "done true true false"]);
     }
+
+    /// What is said around the tools, and when, for a look at how well the
+    /// agent keeps to `UPDATES` (FSC_MODEL, default haiku; FSC_ASK: questions
+    /// of your own, a line each; FSC_BACKEND: another agent;
+    /// FSC_UPDATES=0: without them). Only looks things up on the web.
+    #[tokio::test]
+    #[ignore]
+    async fn real_claude_speaks_while_it_works() {
+        let home = std::env::temp_dir().join(format!("fsc-real-claude-says-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let cfg = crate::config::Config {
+            claude: ClaudeConfig { model: std::env::var("FSC_MODEL").unwrap_or("haiku".into()), ..Default::default() },
+            agent: crate::config::AgentConfig {
+                memory: Some(false),
+                backend: std::env::var("FSC_BACKEND").map_or(Default::default(), |b| toml::Value::String(b).try_into().unwrap()),
+                updates: std::env::var("FSC_UPDATES").as_deref() != Ok("0"),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let agent = AgentHandle::spawn(&cfg, home.clone(), move |e| {
+            let _ = tx.send(e);
+        });
+        let own = std::env::var("FSC_ASK").unwrap_or_default();
+        let slow = "When do the Boston Celtics play next?";
+        let quick = "Which is heavier, a litre of honey or a litre of milk, and why?";
+        let asked: Vec<&str> = if own.is_empty() { vec![slow, quick] } else { own.lines().collect() };
+        for q in &asked {
+            println!("\n> {q}");
+            let since = std::time::Instant::now();
+            agent.ask(format!("(It's Thursday, December 24, 2026, 2:10 PM.)\n\n{q}"));
+            let (mut text, mut before) = (String::new(), None);
+            let wait = std::time::Duration::from_secs(120);
+            while let Ok(Some(e)) = tokio::time::timeout(wait, rx.recv()).await {
+                let at = since.elapsed().as_secs_f32();
+                match e {
+                    AgentEvent::Permission(ask) => {
+                        use crate::permission::Answer;
+                        let web = matches!(ask.kind, crate::lang::AskKind::WebSearch) || ask.tool.starts_with("Web");
+                        agent.answer(&ask.id, if web { Answer::Once } else { Answer::Deny });
+                    }
+                    AgentEvent::TextDelta(t) => {
+                        if text.is_empty() {
+                            println!("{at:5.1} says");
+                        }
+                        text.push_str(&t);
+                    }
+                    AgentEvent::ToolUse { name } => {
+                        before.get_or_insert(!text.trim().is_empty());
+                        println!("      {:?}\n{at:5.1} [{name}]", std::mem::take(&mut text));
+                    }
+                    AgentEvent::ToolsDone(_) => println!("{at:5.1} [done]"),
+                    AgentEvent::TurnDone { ok, .. } => {
+                        println!("      {text:?}\n{at:5.1} over");
+                        assert!(ok);
+                        break;
+                    }
+                    AgentEvent::Exited { reason } => panic!("{reason}"),
+                    _ => {}
+                }
+            }
+            if own.is_empty() {
+                assert_eq!(before, (*q == slow).then_some(cfg.agent.updates), "{q}");
+            }
+        }
+        agent.end(false);
+        let _ = std::fs::remove_dir_all(&home);
+    }
 }

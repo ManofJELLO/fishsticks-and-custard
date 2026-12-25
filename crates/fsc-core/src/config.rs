@@ -441,6 +441,9 @@ pub struct AgentConfig {
     /// same time, each in a session of its own. More wait their turn; with 0
     /// all do. Default 2.
     pub parallel: u32,
+    /// The agent says what it's looking up before it does, and how longer
+    /// work is going. Default on.
+    pub updates: bool,
     /// Before a session ends, save durable facts about the user to
     /// `<home>/memory.md` and load them into new sessions. Default on.
     pub memory: Option<bool>,
@@ -458,6 +461,7 @@ impl Default for AgentConfig {
             home: None,
             session_idle_minutes: None,
             parallel: 2,
+            updates: true,
             memory: None,
             memory_path: None,
         }

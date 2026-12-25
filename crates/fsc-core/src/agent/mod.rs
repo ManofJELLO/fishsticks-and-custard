@@ -33,6 +33,29 @@ pub use claude::pretty_tool;
 /// no system: [`session_prompt`] adds the one fscd is running on.
 const PERSONA: &str = include_str!("../../../../voice-home/persona.md");
 
+/// For every session, after the persona (which is the user's to edit, so
+/// it may be an old one).
+const ANSWERING: &str = "\
+## Answering
+
+Begin the answer with what was asked for: the yes or no, the number, the name, the time. Reasons and details come after it, if they're needed at all.
+";
+
+/// How to make a wait worth hearing (`[agent] updates`). The agent says it
+/// itself, along with calling the tool: that takes no request of its own, is
+/// in the user's language, and shows what it understood.
+const UPDATES: &str = "\
+## Speaking while you work
+
+The user hears each sentence as you write it, and nothing at all while a tool runs. Without a word from you they sit in silence, not knowing whether you heard them right. So:
+
+- Never call a tool that can take more than a moment (a web search, a web page, mail, a calendar or another service, a long command) without first writing one short sentence, in the same message, that says what you're looking up. Do this every time you start on a question, even a simple one: it isn't filler. Name the subject as you understood it, so that a misheard word is noticed: \"Looking up trains to Boston this evening.\" It isn't needed before quick tools, such as reading a file or finding out which tools there are, and once is enough for several lookups that serve the same question.
+- If you already know a part of the answer for certain, from this conversation, the time given with the message or a tool's result, put it in that sentence: \"It's ten past two; checking when your meeting starts.\" Never guess at the rest.
+- In longer work, say one short sentence when something has changed that the user would want to know: a part is done and what came of it, or something failed and what you're trying instead. Nothing just to fill the silence, such as \"still working on it\".
+- These sentences are heard by anyone in the room: no file paths, commands, addresses, or what private messages say.
+- Then give the answer without repeating them.
+";
+
 /// SHA-256 of personas this app used to seed, which told the agent it was on
 /// "Arch Linux + Hyprland" whatever the system. One still unedited is
 /// replaced with today's; an edited one is the user's and is left alone.
@@ -511,7 +534,16 @@ pub fn adopt_memory_dir(home: &Path, dir: &Path) -> std::io::Result<()> {
 /// persona.md, the system it runs on, and remembered facts (and the user's
 /// language, when it isn't English), fresh for each session. `dir` is
 /// `Config::memory_dir`.
-fn session_prompt(dir: &Path, memory: bool) -> String {
+/// What a session is told besides the persona.
+#[derive(Clone, Copy)]
+struct Told {
+    /// Long-term memory, and to save it.
+    memory: bool,
+    /// See `UPDATES`.
+    updates: bool,
+}
+
+fn session_prompt(dir: &Path, told: Told) -> String {
     let persona = std::fs::read_to_string(dir.join("persona.md")).unwrap_or_else(|_| PERSONA.to_string());
     let persona = format!(
         "{}\n\n## This computer\n\nYou are running on {}. Use commands, paths and app names that suit it, \
@@ -519,12 +551,14 @@ and check before assuming a program is installed.\n",
         persona.trim_end(),
         crate::system::describe()
     );
+    let updates = if told.updates { format!("\n{UPDATES}") } else { String::new() };
+    let persona = format!("{}\n\n{ANSWERING}{updates}", persona.trim_end());
     let persona = match LANGUAGE.lock().unwrap_or_else(|e| e.into_inner()).as_deref() {
         Some(note) => format!("{}\n\n## Language\n\n{note}\n", persona.trim_end()),
         None => persona,
     };
-    let facts = if memory { memory::load(dir) } else { Vec::new() };
-    memory::session_prompt(&persona, &facts, memory)
+    let facts = if told.memory { memory::load(dir) } else { Vec::new() };
+    memory::session_prompt(&persona, &facts, told.memory)
 }
 
 #[derive(Default)]
@@ -567,7 +601,7 @@ struct Session<B: Backend, F> {
     home: PathBuf,
     /// Where memory.md and persona.md are (`Config::memory_dir`).
     files: PathBuf,
-    memory: bool,
+    told: Told,
     emit: F,
     conn: Option<B::Conn>,
     turn: Turn,
@@ -591,7 +625,7 @@ struct Session<B: Backend, F> {
 
 impl<B: Backend, F: Fn(AgentEvent)> Session<B, F> {
     async fn start(&mut self) {
-        let prompt = session_prompt(&self.files, self.memory);
+        let prompt = session_prompt(&self.files, self.told);
         match self.backend.start(&self.home, &prompt).await {
             Ok((conn, events)) => {
                 self.conn = Some(conn);
@@ -629,7 +663,7 @@ impl<B: Backend, F: Fn(AgentEvent)> Session<B, F> {
         self.dirty = false;
         self.also_said.clear();
         if !self.closing && let Some(c) = self.conn.as_mut() {
-            let prompt = session_prompt(&self.files, self.memory);
+            let prompt = session_prompt(&self.files, self.told);
             match c.new_session(&self.home, &prompt).await {
                 Ok(events) => return self.apply(events),
                 Err(e) if !e.is_empty() => eprintln!("fsc: new session failed, restarting the agent: {e}"),
@@ -876,7 +910,7 @@ impl<B: Backend, F: Fn(AgentEvent)> Session<B, F> {
                     self.drop_queued();
                     return;
                 }
-                let save = save && self.memory;
+                let save = save && self.told.memory;
                 self.deny_pending().await;
                 if self.turn.active {
                     (self.emit)(AgentEvent::TurnDone { ok: true, interrupted: true, error: None });
@@ -1002,17 +1036,17 @@ where
 {
     let mut carried = VecDeque::new();
     loop {
-        let memory = cfg.memory();
+        let told = Told { memory: cfg.memory(), updates: cfg.agent.updates };
         let files = cfg.memory_dir();
         let screen = ScreenServer::find(&cfg);
         let next = match cfg.agent.backend {
             AgentKind::Claude => {
                 let backend = claude::ClaudeCli::new(cfg.claude.clone(), screen);
-                actor(backend, memory, (home.clone(), files), &mut rx, &emit, carried).await
+                actor(backend, told, (home.clone(), files), &mut rx, &emit, carried).await
             }
             kind => {
                 let backend = acp::Acp::new(kind, cfg.acp_agent(kind), &cfg.agent.auto_allow).with_screen(screen);
-                actor(backend, memory, (home.clone(), files), &mut rx, &emit, carried).await
+                actor(backend, told, (home.clone(), files), &mut rx, &emit, carried).await
             }
         };
         let Some((next, queued)) = next else { return };
@@ -1025,7 +1059,7 @@ where
 /// another: then its config and the prompts waiting for it.
 async fn actor<B, F>(
     backend: B,
-    memory: bool,
+    told: Told,
     (home, files): (PathBuf, PathBuf),
     rx: &mut mpsc::UnboundedReceiver<Req>,
     emit: &F,
@@ -1045,7 +1079,7 @@ where
         backend,
         home,
         files,
-        memory,
+        told,
         emit,
         conn: None,
         turn: Turn::default(),
@@ -1276,7 +1310,7 @@ mod tests {
         adopt_memory_dir(&laptop, &shared).unwrap();
         assert_eq!(std::fs::read_to_string(shared.join("persona.md")).unwrap(), "You are Custard.\n");
         assert_eq!(memory::load(&shared), facts(&["- Has a cat"]));
-        assert!(session_prompt(&shared, true).starts_with("You are Custard."));
+        assert!(session_prompt(&shared, Told { memory: true, updates: true }).starts_with("You are Custard."));
 
         // Facts it later forgets aren't brought back from the laptop's old file.
         memory::save(&shared, &facts(&["- Has two cats"])).unwrap();
@@ -1322,8 +1356,15 @@ mod tests {
         ensure_home(&home).unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), edited);
         assert!(!PERSONA.contains("Arch") && !PERSONA.contains("Hyprland"));
-        let prompt = session_prompt(&home, false);
+        let quiet = Told { memory: false, updates: false };
+        let prompt = session_prompt(&home, quiet);
         assert!(prompt.contains("## This computer") && prompt.contains(crate::system::describe()));
+        // Whatever persona it is.
+        std::fs::write(&file, "You are Custard.").unwrap();
+        let prompt = session_prompt(&home, quiet);
+        assert!(prompt.contains(ANSWERING) && !prompt.contains(UPDATES));
+        let prompt = session_prompt(&home, Told { updates: true, ..quiet });
+        assert!(prompt.contains(ANSWERING) && prompt.contains(UPDATES));
         std::fs::remove_dir_all(&home).unwrap();
     }
 
@@ -1546,7 +1587,7 @@ mod tests {
                 let emit = move |e| {
                     let _ = etx.send(e);
                 };
-                actor(f, true, (h.clone(), h), &mut rx, &emit, VecDeque::new()).await
+                actor(f, Told { memory: true, updates: true }, (h.clone(), h), &mut rx, &emit, VecDeque::new()).await
             });
             Self { fake, tx, events, home, done }
         }

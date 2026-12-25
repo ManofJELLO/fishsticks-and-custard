@@ -201,6 +201,12 @@ and opens the folder. Quit fscd first. Speed is only worth measuring with a rele
 files (or CI's, kept 14 days with each run): a build from source is made for the PC it was
 built on, and is several times faster at whisper without a GPU.
 
+`UPDATES` in `fsc-core/src/agent/mod.rs` tells every agent to say what it's looking up,
+right before the tool (`[agent] updates`), and `ANSWERING` to begin with the answer. The app flushes the sentence when the
+tool starts (`AgentEvent::ToolUse`). To see how well an agent keeps to it, and when each
+sentence comes, run `cargo test -p fsc-core real_claude_speaks -- --ignored --nocapture`
+with `FSC_MODEL`, `FSC_BACKEND`, `FSC_UPDATES=0` and `FSC_ASK` (your own questions, a line each).
+
 The "answered after" lines among those timings split the wait for each answer between the
 agent, its tools, your permission and fscd (`fsc-app/src/wait.rs`). The log also names the
 kinds of tool; the report leaves them out.

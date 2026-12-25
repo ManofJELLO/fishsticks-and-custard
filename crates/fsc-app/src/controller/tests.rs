@@ -30,6 +30,7 @@ impl Rig {
         let mut c = Controller::new(cfg, Palette::new(ThemeMode::Dark, style::NOTHING_RED), None, agent, audio, tray, tx);
         c.st.voice = Voice { stt: true, tts: true, loaded: true };
         c.open = true;
+        c.now = String::new;
         drop(_in);
         Rig { c, agent: Box::new(asked), audio: Box::new(told), _events: events, _rt: rt }
     }
@@ -276,6 +277,34 @@ fn says(r: &mut Rig, text: &str) {
     r.audio(AudioEvent::SpeechStarted);
     r.audio(AudioEvent::Transcribing);
     r.audio(AudioEvent::Transcript(text.into()));
+}
+
+#[test]
+fn what_it_looks_up_is_said_before_the_lookup() {
+    let mut r = Rig::new(|_| {});
+    r.c.now = || "Thursday, 2:10 PM".into();
+    r.with(Controller::listen);
+    r.audio(AudioEvent::Transcript("When's the next train to Boston?".into()));
+    assert_eq!(r.told().0, ["ask (It's Thursday, 2:10 PM.)\n\nWhen's the next train to Boston?"]);
+    // No space after the full stop yet, nor will there be before the tool ends.
+    r.agent(AgentEvent::TextDelta("Looking up trains to Boston.".into()));
+    assert!(!r.told().1.contains(&"speak"));
+    r.agent(AgentEvent::ToolUse { name: "WebSearch".into() });
+    r.agent(AgentEvent::ToolUse { name: "WebSearch".into() });
+    let spoken = |r: &mut Rig| r.told().1.iter().filter(|a| **a == "speak").count();
+    assert_eq!(spoken(&mut r), 1);
+    let said = |r: &Rig| r.c.st.told.iter().map(|t| t.text.clone()).collect::<Vec<_>>();
+    assert_eq!(said(&r), ["Looking up trains to Boston."]);
+    // That will do: no "Let me check" on top of it.
+    let group = r.c.st.current.as_ref().unwrap().group;
+    r.with(|c| c.timer_due(Timer::Checking(group)));
+    assert_eq!(spoken(&mut r), 0);
+    r.agent(AgentEvent::TextDelta("\n\nAt ten past three, from platform two.".into()));
+    r.agent(done(false));
+    assert_eq!(said(&r), ["Looking up trains to Boston.", "At ten past three, from platform two."]);
+    // The agent's own commands stay as they are.
+    r.with(|c| c.ask("/compact", false));
+    assert!(r.told().0.contains(&"ask /compact".to_string()));
 }
 
 #[test]

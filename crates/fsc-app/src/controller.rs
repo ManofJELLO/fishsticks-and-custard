@@ -514,6 +514,8 @@ pub struct Controller {
     pub cfg: Config,
     claude: AgentHandle,
     asides_from: asides::StartAside,
+    /// The time, for the agent.
+    now: fn() -> String,
     audio: AudioHandle,
     tray_tx: mpsc::UnboundedSender<TrayUpdate>,
     /// For work done off the UI thread (timers, downloads) to report back.
@@ -582,6 +584,7 @@ impl Controller {
             cfg,
             claude,
             asides_from,
+            now: || jiff::ZonedDateTime::now().strftime("%A, %B %-d, %Y, %-I:%M %p %Z").to_string(),
             audio,
             tray_tx,
             events,
@@ -990,6 +993,15 @@ impl Controller {
                 self.scroll_to_end(false);
             }
             AgentEvent::ToolUse { name } => {
+                // What it said it's about to do is to be heard now, not once
+                // it's done: nothing more comes to end that sentence with.
+                if self.should_speak()
+                    && let Some(reply) = self.st.current.as_ref().map(|c| c.reply)
+                    && let Some(rest) = self.st.sentences.flush()
+                {
+                    self.answer_begins(true);
+                    self.say(rest, reply);
+                }
                 if self.st.asks.is_empty() {
                     self.set_claude(Phase::Working);
                 }
@@ -1734,10 +1746,17 @@ impl Controller {
         Waiting { text: text.to_string(), voice, speak: voice, cut: self.st.cut_off.take(), image, group, note: None, in_turn: None }
     }
 
-    /// What window the user is in, for the agent (`[context] window`).
-    fn window_note(&self) -> String {
+    /// What goes with `question`: the time, so that it needn't be looked up,
+    /// and what window the user is in (`[context] window`).
+    fn context_note(&self, question: &str) -> String {
+        // A command of the agent's own ("/compact") has to come first.
+        let now = if question.starts_with('/') { String::new() } else { (self.now)() };
+        let mut s = if now.is_empty() { now } else { format!("(It's {now}.)\n\n") };
         let note = self.cfg.context.window.then(|| crate::screen::context_note(self.st.outside.0.as_ref(), self.st.outside.1.as_deref()));
-        note.flatten().map_or(String::new(), |n| format!("{n}\n\n"))
+        if let Some(n) = note.flatten() {
+            s.push_str(&format!("{n}\n\n"));
+        }
+        s
     }
 
     /// Send a prompt that's in the conversation. The agent is free. `now`:
@@ -1807,7 +1826,7 @@ impl Controller {
         }
         let can_wait = self.st.current.as_ref().is_some_and(|c| c.again.is_some());
         self.set_claude(if self.st.asks.is_empty() { Phase::Thinking } else { Phase::Asking });
-        let mut sent = self.window_note();
+        let mut sent = self.context_note(&text);
         sent.push_str(&self.meanwhile(can_wait));
         if let Some(note) = self.st.language_note.take() {
             sent.push_str(&format!("({note})\n\n"));
