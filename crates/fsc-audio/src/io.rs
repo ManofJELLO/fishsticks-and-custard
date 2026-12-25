@@ -7,7 +7,7 @@
 use anyhow::{Context, Result, anyhow};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{
-    BufferSize, Device, DeviceDirection, ErrorKind, FromSample, Sample, SampleFormat, SizedSample, Stream, StreamConfig,
+    BufferSize, Device, DeviceDirection, ErrorKind, FromSample, InterfaceType, Sample, SampleFormat, SizedSample, Stream, StreamConfig,
     SupportedStreamConfig,
 };
 use std::collections::VecDeque;
@@ -132,14 +132,67 @@ pub fn default_devices() -> (String, String) {
     )
 }
 
+/// What kind of thing the microphone (`setting`: `voice.input_device`) and the
+/// default speaker are: "USB", "Bluetooth", "built-in"... Never their names.
+pub fn device_kinds(setting: &str) -> (&'static str, &'static str) {
+    let host = cpal::default_host();
+    let kind = |dev: Option<Device>, which: &str| {
+        let Some(dev) = dev else { return "none" };
+        let by = dev.description().ok().map(|d| d.interface_type());
+        let id = pipewire_property(which, "node.name").or_else(|| dev.id().ok().map(|i| i.to_string())).unwrap_or_default();
+        device_kind(&id, by)
+    };
+    let mic = match setting.trim() {
+        s if s.is_empty() || s.eq_ignore_ascii_case("default") => kind(host.default_input_device(), "@DEFAULT_AUDIO_SOURCE@"),
+        s if cfg!(target_os = "linux") => {
+            which_mic(s, &microphones()).map_or("not connected", |m| device_kind(&m.id, None))
+        }
+        s => find_input(&host, s).map_or("not connected", |d| {
+            device_kind(&d.id().map(|i| i.to_string()).unwrap_or_default(), d.description().ok().map(|d| d.interface_type()))
+        }),
+    };
+    (mic, kind(host.default_output_device(), "@DEFAULT_AUDIO_SINK@"))
+}
+
+/// The kind from what the system says of it, else from its id: PipeWire's
+/// ("alsa_input.usb-...", "bluez_output...") and Core Audio's
+/// ("BuiltInMicrophoneDevice", "AppleUSBAudioEngine:...") name it.
+fn device_kind(id: &str, by: Option<InterfaceType>) -> &'static str {
+    match by {
+        Some(InterfaceType::Usb) => return "USB",
+        Some(InterfaceType::Bluetooth) => return "Bluetooth",
+        Some(InterfaceType::BuiltIn) => return "built-in",
+        Some(InterfaceType::Hdmi) => return "HDMI",
+        _ => {}
+    }
+    let id = id.to_lowercase();
+    if id == "auto_null" {
+        "none" // PipeWire's stand-in with no speaker connected
+    } else if id.contains("bluez") || id.contains("bluetooth") {
+        "Bluetooth"
+    } else if id.contains(".usb-") || id.contains("usbaudio") {
+        "USB"
+    } else if id.contains("hdmi") {
+        "HDMI"
+    } else if id.contains(".pci-") || id.contains(".platform-") || id.contains("builtin") {
+        "built-in"
+    } else {
+        "other"
+    }
+}
+
 /// What PipeWire calls a default device (cpal only says "default_output").
 fn pipewire_name(which: &str) -> Option<String> {
+    pipewire_property(which, "node.description")
+}
+
+fn pipewire_property(which: &str, property: &str) -> Option<String> {
     if !cfg!(target_os = "linux") {
         return None;
     }
     let out = std::process::Command::new("wpctl").args(["inspect", which]).stderr(std::process::Stdio::null()).output().ok()?;
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
-    let (_, rest) = text.split_once("node.description = \"")?;
+    let (_, rest) = text.split_once(&format!("{property} = \""))?;
     Some(rest.split_once('"')?.0.to_string())
 }
 
@@ -934,6 +987,31 @@ mod tests {
             rs.push(&[s], &mut pulled);
         }
         assert_eq!(bulk, Vec::from(pulled));
+    }
+
+    #[test]
+    fn kinds_of_device_from_their_ids() {
+        for (id, kind) in [
+            ("alsa_input.usb-046d_HD_Pro_Webcam_C920_98793E2F-02.analog-stereo", "USB"),
+            ("bluez_input.94:DB:56:40:85:61", "Bluetooth"),
+            ("alsa_output.pci-0000_0a_00.4.analog-stereo", "built-in"),
+            ("alsa_output.pci-0000_01_00.1.hdmi-stereo", "HDMI"),
+            ("coreaudio:BuiltInMicrophoneDevice", "built-in"),
+            ("coreaudio:AppleUSBAudioEngine:Jabra:Evolve:1", "USB"),
+            ("easyeffects_source", "other"),
+            ("auto_null", "none"),
+        ] {
+            assert_eq!(device_kind(id, None), kind, "{id}");
+        }
+        assert_eq!(device_kind("wasapi:{0.0.1}", Some(InterfaceType::Usb)), "USB");
+    }
+
+    /// This PC's, and how long they take to find (`--ignored --nocapture`).
+    #[test]
+    #[ignore]
+    fn kinds_of_device_here() {
+        let t = std::time::Instant::now();
+        println!("{:?} after {:?}", device_kinds(""), t.elapsed());
     }
 
     #[test]

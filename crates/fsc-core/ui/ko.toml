@@ -229,3 +229,15 @@
 "Can't read the selection aloud: {why}." = "선택한 내용을 읽을 수 없어요: {why}."
 "Couldn't open the settings ({e}). They are in {path}" = "설정을 열지 못했어요({e}). 설정 위치: {path}"
 "Couldn't download the voice {voice}: {e}" = "음성 {voice}을(를) 다운로드하지 못했어요: {e}"
+
+# The performance report: the tray's item, and its card in the popup
+"Send performance report…" = "성능 보고서 보내기…"
+"Performance report: limit reached today" = "성능 보고서: 오늘 한도에 도달함"
+"PERFORMANCE REPORT" = "성능 보고서"
+"Send this to FSC's developer? This is all of it: nothing you said, and no device names." = "이것을 FSC 개발자에게 보낼까요? 보내는 내용은 이것이 전부입니다. 말한 내용과 기기 이름은 없습니다."
+"DON'T SEND" = "보내지 않기"
+"SENDING…" = "보내는 중…"
+"SENT · THANK YOU" = "보냈습니다 · 감사합니다"
+"NOT SENT" = "보내지 않음"
+"NOT SENT · TODAY'S LIMIT IS REACHED" = "보내지 않음 · 오늘 한도에 도달함"
+"COULDN'T SEND IT · TRY AGAIN LATER" = "보내지 못했습니다 · 나중에 다시 시도하세요"

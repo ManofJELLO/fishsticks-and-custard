@@ -1,0 +1,13 @@
+// The service that takes FSC's performance reports (docs/DEVELOPING.md).
+{
+  "name": "fsc-reports",
+  "main": "index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // No request logs: they'd have people's addresses in them.
+  "observability": { "enabled": false },
+  // A little after midnight UTC: `scheduled` deletes what's too old.
+  "triggers": { "crons": ["7 0 * * *"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "fsc-reports" }]
+}

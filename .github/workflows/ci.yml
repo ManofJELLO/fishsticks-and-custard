@@ -104,6 +104,14 @@ jobs:
         with:
           command: check
 
+  # The service that takes performance reports (server/reports).
+  reports:
+    runs-on: ubuntu-latest
+    container: node:24-slim
+    steps:
+      - uses: actions/checkout@v7
+      - run: node --test server/reports/test.mjs
+
   macos:
     runs-on: macos-15
     env:

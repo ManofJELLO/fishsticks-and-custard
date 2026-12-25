@@ -228,3 +228,15 @@
 "Can't read the selection aloud: {why}." = "Výběr nelze přečíst nahlas: {why}."
 "Couldn't open the settings ({e}). They are in {path}" = "Nastavení se nepodařilo otevřít ({e}). Je v {path}"
 "Couldn't download the voice {voice}: {e}" = "Hlas {voice} se nepodařilo stáhnout: {e}"
+
+# The performance report: the tray's item, and its card in the popup
+"Send performance report…" = "Odeslat zprávu o výkonu…"
+"Performance report: limit reached today" = "Zpráva o výkonu: dnešní limit vyčerpán"
+"PERFORMANCE REPORT" = "ZPRÁVA O VÝKONU"
+"Send this to FSC's developer? This is all of it: nothing you said, and no device names." = "Odeslat toto vývojáři FSC? Tohle je všechno: nic z toho, co jste řekli, a žádné názvy zařízení."
+"DON'T SEND" = "NEODESÍLAT"
+"SENDING…" = "ODESÍLÁ SE…"
+"SENT · THANK YOU" = "ODESLÁNO · DĚKUJEME"
+"NOT SENT" = "NEODESLÁNO"
+"NOT SENT · TODAY'S LIMIT IS REACHED" = "NEODESLÁNO · DNEŠNÍ LIMIT JE VYČERPÁN"
+"COULDN'T SEND IT · TRY AGAIN LATER" = "ODESLÁNÍ SE NEZDAŘILO · ZKUSTE TO POZDĚJI"

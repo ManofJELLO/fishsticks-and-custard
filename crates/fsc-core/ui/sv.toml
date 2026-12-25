@@ -228,3 +228,15 @@
 "Can't read the selection aloud: {why}." = "Kan inte läsa upp markeringen: {why}."
 "Couldn't open the settings ({e}). They are in {path}" = "Kunde inte öppna inställningarna ({e}). De finns i {path}"
 "Couldn't download the voice {voice}: {e}" = "Kunde inte ladda ner rösten {voice}: {e}"
+
+# The performance report: the tray's item, and its card in the popup
+"Send performance report…" = "Skicka prestandarapport…"
+"Performance report: limit reached today" = "Prestandarapport: dagens gräns är nådd"
+"PERFORMANCE REPORT" = "PRESTANDARAPPORT"
+"Send this to FSC's developer? This is all of it: nothing you said, and no device names." = "Skicka det här till FSC:s utvecklare? Det här är allt: inget av det du har sagt och inga enhetsnamn."
+"DON'T SEND" = "SKICKA INTE"
+"SENDING…" = "SKICKAR…"
+"SENT · THANK YOU" = "SKICKAD · TACK"
+"NOT SENT" = "INTE SKICKAD"
+"NOT SENT · TODAY'S LIMIT IS REACHED" = "INTE SKICKAD · DAGENS GRÄNS ÄR NÅDD"
+"COULDN'T SEND IT · TRY AGAIN LATER" = "KUNDE INTE SKICKAS · FÖRSÖK IGEN SENARE"

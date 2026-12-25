@@ -229,3 +229,15 @@
 "Can't read the selection aloud: {why}." = "Không đọc to được phần đã chọn: {why}."
 "Couldn't open the settings ({e}). They are in {path}" = "Không mở được cài đặt ({e}). Cài đặt nằm ở {path}"
 "Couldn't download the voice {voice}: {e}" = "Không tải được giọng {voice}: {e}"
+
+# The performance report: the tray's item, and its card in the popup
+"Send performance report…" = "Gửi báo cáo hiệu năng…"
+"Performance report: limit reached today" = "Báo cáo hiệu năng: đã đạt giới hạn hôm nay"
+"PERFORMANCE REPORT" = "BÁO CÁO HIỆU NĂNG"
+"Send this to FSC's developer? This is all of it: nothing you said, and no device names." = "Gửi nội dung này cho nhà phát triển FSC? Đây là tất cả: không có điều gì bạn đã nói và không có tên thiết bị."
+"DON'T SEND" = "KHÔNG GỬI"
+"SENDING…" = "ĐANG GỬI…"
+"SENT · THANK YOU" = "ĐÃ GỬI · CẢM ƠN BẠN"
+"NOT SENT" = "CHƯA GỬI"
+"NOT SENT · TODAY'S LIMIT IS REACHED" = "CHƯA GỬI · ĐÃ ĐẠT GIỚI HẠN HÔM NAY"
+"COULDN'T SEND IT · TRY AGAIN LATER" = "KHÔNG GỬI ĐƯỢC · HÃY THỬ LẠI SAU"

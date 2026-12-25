@@ -229,3 +229,15 @@
 "Can't read the selection aloud: {why}." = "无法朗读所选内容：{why}。"
 "Couldn't open the settings ({e}). They are in {path}" = "无法打开设置（{e}）。设置文件在 {path}"
 "Couldn't download the voice {voice}: {e}" = "无法下载声音 {voice}：{e}"
+
+# The performance report: the tray's item, and its card in the popup
+"Send performance report…" = "发送性能报告…"
+"Performance report: limit reached today" = "性能报告：今日已达上限"
+"PERFORMANCE REPORT" = "性能报告"
+"Send this to FSC's developer? This is all of it: nothing you said, and no device names." = "将此内容发送给 FSC 的开发者？发送的就是这些：不含你说过的话，也不含设备名称。"
+"DON'T SEND" = "不发送"
+"SENDING…" = "正在发送…"
+"SENT · THANK YOU" = "已发送 · 谢谢"
+"NOT SENT" = "未发送"
+"NOT SENT · TODAY'S LIMIT IS REACHED" = "未发送 · 今日已达上限"
+"COULDN'T SEND IT · TRY AGAIN LATER" = "发送失败 · 请稍后再试"

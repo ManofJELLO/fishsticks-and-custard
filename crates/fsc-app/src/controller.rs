@@ -22,7 +22,11 @@ use fsc_core::permission::{self, Answer, PermissionAsk};
 use fsc_core::ui_text::{fill, tr, upper};
 
 mod asides;
+mod reports;
 mod updates;
+pub use reports::ReportEvent;
+#[cfg(test)]
+pub(crate) use reports::REPORT_BUTTONS;
 pub use updates::UpdateEvent;
 
 use crate::{AppEvent, Asked};
@@ -314,6 +318,8 @@ struct State {
     live_fetching: Option<u32>,
     /// Windows: a newer version found, or being installed.
     updates: updates::Updates,
+    /// The performance report being shown or sent, and how many today.
+    reports: reports::Reports,
     /// Every voice download running (one per voice: two would write the
     /// same file).
     downloads: Vec<String>,
@@ -618,6 +624,7 @@ impl Controller {
                 live: String::new(),
                 live_fetching: None,
                 updates: updates::Updates::default(),
+                reports: reports::Reports::new(),
                 wanted: None,
                 unsaved: None,
                 downloads: Vec::new(),
@@ -759,6 +766,7 @@ impl Controller {
             AppEvent::Selection(r) => self.selection(r),
             AppEvent::Copied { serial, allowed } => self.effects.push(Effect::TakeCopied { serial, allowed }),
             AppEvent::Update(e) => self.update_event(e),
+            AppEvent::Report(e) => self.report_event(e),
             AppEvent::Theme(mode) => self.set_theme(mode),
             AppEvent::Accent(c) => {
                 self.st.desktop_accent = c;
@@ -804,7 +812,8 @@ impl Controller {
                     // The wake phrase being said, or a screenshot to ask about.
                     && !matches!(st.spot, Spot::Hearing | Spot::Finishing)
                     && st.attached.is_none()
-                    && !st.hid_for_capture;
+                    && !st.hid_for_capture
+                    && !st.reports.waiting();
                 if idle && self.entry_empty && self.is_open() {
                     self.hide();
                 }
@@ -954,6 +963,7 @@ impl Controller {
             Command::Voice { name } => return self.set_voice(name),
             Command::MyVoice { action } => return self.my_voice(action.as_deref()),
             Command::Update { install } => return self.update_command(install),
+            Command::SendReport => return self.send_report(),
             Command::Quit => self.quit(),
         }
         Reply::ok()
@@ -1456,6 +1466,9 @@ impl Controller {
 
     /// A card's button.
     pub fn answer_button(&mut self, ask_id: &str, label: &str) {
+        if self.answer_report(ask_id, label) {
+            return;
+        }
         // In the language shown, or English's (a card shown before a change of language).
         let answer = BUTTONS
             .into_iter()
@@ -3031,6 +3044,8 @@ impl Controller {
         if quiet && self.session_idle() {
             self.rotate_session();
         }
+        // A new day: reports can be sent again.
+        self.push_tray();
     }
 
     fn add_divider(&mut self, text: &str) {
@@ -3733,6 +3748,7 @@ impl Controller {
         // question is always taken.
         self.stop_reply();
         self.end_session(false);
+        self.drop_report();
         self.history.clear();
         self.effects.push(Effect::HistoryShown(false));
         self.flash_meta(tr("NEW CONVERSATION"));
@@ -3771,6 +3787,7 @@ impl Controller {
             self.send_answer(&id, Answer::Deny);
             self.close_ask(&id, &format!("󰅖 {}", tr("DENIED (CLOSED)")));
         }
+        self.drop_report();
         self.cancel_listen();
         self.end_conversation();
         if self.st.spot != Spot::None {
@@ -3816,6 +3833,7 @@ impl Controller {
         let card = Card {
             ask_id: ask.id.clone(),
             action: sentence(&ask.action),
+            below: false,
             detail: ask.detail.clone().unwrap_or_default(),
             buttons: buttons.join(","),
             answered: false,
@@ -4206,6 +4224,7 @@ impl Controller {
             live_text: self.cfg.voice.live_text,
             live_fetching: st.live_fetching,
             update: st.updates.shown.clone(),
+            report: st.reports.shown(),
         };
         if st.menu_sent.as_ref() != Some(&menu) {
             st.menu_sent = Some(menu.clone());

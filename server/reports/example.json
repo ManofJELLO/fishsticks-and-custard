@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "version": "0.30.0",
+  "system": "Windows (x86_64), build 26100",
+  "processor": "Intel(R) Celeron(R) N4020 CPU @ 1.10GHz",
+  "threads": 2,
+  "memory_gb": 4,
+  "hearing_on": "CPU",
+  "gpu": "Intel(R) UHD Graphics 600",
+  "gpu_problem": "too slow",
+  "cpu_code": "SSE4.2",
+  "hearing_model": "ggml-base-q8_0.bin",
+  "voice_quality": "medium",
+  "voice_speed": 2.1,
+  "microphone": "USB",
+  "speaker": "built-in",
+  "start": { "voice_s": 9.5, "hearing_s": 21.5, "listening_after_s": 34 },
+  "speech": { "replies": 2, "with_pauses": 1, "pauses": 3, "in_all_s": 1.5 },
+  "waits": [
+    { "what": "popup on screen (key)", "times": 3, "middle_ms": 70, "longest_ms": 90 },
+    { "what": "transcribing", "times": 1, "middle_ms": 520, "longest_ms": 520 }
+  ]
+}

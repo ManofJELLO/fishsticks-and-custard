@@ -102,9 +102,11 @@ pub enum AppEvent {
     LiveFetch(Result<Option<u32>, String>),
     /// Windows: news of looking for, or installing, a newer version.
     Update(controller::UpdateEvent),
+    /// The performance report is gathered, or has gone.
+    Report(controller::ReportEvent),
     /// A timer the controller set is due.
     Timer(controller::Timer),
-    /// A minute has passed (idle sessions are rotated).
+    /// A minute has passed (idle sessions are rotated, and a new day is noticed).
     IdleTick,
     /// A mic just chosen by id has this name.
     MicName(String),
@@ -296,19 +298,17 @@ fn run() -> Result<()> {
         })
     };
 
-    if cfg.session_idle_minutes() > 0 {
-        let tx = ev_tx.clone();
-        rt.spawn(async move {
-            let mut every = tokio::time::interval(std::time::Duration::from_secs(60));
+    let tx = ev_tx.clone();
+    rt.spawn(async move {
+        let mut every = tokio::time::interval(std::time::Duration::from_secs(60));
+        every.tick().await;
+        loop {
             every.tick().await;
-            loop {
-                every.tick().await;
-                if tx.send(AppEvent::IdleTick).await.is_err() {
-                    break;
-                }
+            if tx.send(AppEvent::IdleTick).await.is_err() {
+                break;
             }
-        });
-    }
+        }
+    });
 
     // SIGINT/SIGTERM: clean quit (saves memory, removes the socket). A second
     // signal while that's under way exits immediately.

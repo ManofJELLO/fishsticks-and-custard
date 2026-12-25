@@ -228,3 +228,15 @@
 "Can't read the selection aloud: {why}." = "Seçim sesli okunamıyor: {why}."
 "Couldn't open the settings ({e}). They are in {path}" = "Ayarlar açılamadı ({e}). Ayarlar şurada: {path}"
 "Couldn't download the voice {voice}: {e}" = "{voice} sesi indirilemedi: {e}"
+
+# The performance report: the tray's item, and its card in the popup
+"Send performance report…" = "Performans raporu gönder…"
+"Performance report: limit reached today" = "Performans raporu: bugünkü sınıra ulaşıldı"
+"PERFORMANCE REPORT" = "PERFORMANS RAPORU"
+"Send this to FSC's developer? This is all of it: nothing you said, and no device names." = "Bu, FSC'nin geliştiricisine gönderilsin mi? Gönderilecek her şey bu: söylediğiniz hiçbir şey ve hiçbir cihaz adı yok."
+"DON'T SEND" = "GÖNDERME"
+"SENDING…" = "GÖNDERİLİYOR…"
+"SENT · THANK YOU" = "GÖNDERİLDİ · TEŞEKKÜRLER"
+"NOT SENT" = "GÖNDERİLMEDİ"
+"NOT SENT · TODAY'S LIMIT IS REACHED" = "GÖNDERİLMEDİ · BUGÜNKÜ SINIRA ULAŞILDI"
+"COULDN'T SEND IT · TRY AGAIN LATER" = "GÖNDERİLEMEDİ · DAHA SONRA YENİDEN DENEYİN"

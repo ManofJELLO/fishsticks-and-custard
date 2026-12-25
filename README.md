@@ -544,6 +544,7 @@ The menu:
 | **Style** | How the popup is drawn: original, neumorphic, neubrutalism or acrylic (see [Settings](#settings)). |
 | **Colours** | Linux: takes the popup's colours from your Qt theme, your GTK theme, or its own black and white. |
 | **Settings…** | Opens your settings (see [Settings](#settings)). |
+| **Send performance report…** | Shows how quick FSC is on your computer, and sends that to its developer if you click **SEND** (see [Privacy](#privacy)). Up to 3 a day. |
 | **Quit** | Closes the assistant. |
 
 Changes made from the menu take effect straight away and are saved.
@@ -837,6 +838,16 @@ mic) for listening: choose it in the tray's **Microphone** menu.
 - **Your screen:** nothing is sent unless you take a screenshot (**Alt+S**) or allow the
   agent's request to look. With `[context] window = true`, each question also carries the
   name and title of the window you were in, and the text you'd selected.
+- **Performance reports:** sent only when you choose **Send performance report…** in the
+  tray menu and click **SEND**. The popup first shows all of what goes: FSC's version,
+  your system, processor, memory and graphics card, the speech models in use, what kind of
+  microphone and speaker you have (such as USB, never their names), and how long things
+  took. Nothing you said is in it, nor anything that says who you are or ties two reports
+  together, so one can't be picked out and deleted later; all are deleted after 12 months.
+  They go to a small service of ours at Cloudflare
+  ([its code](server/reports/service.js)). To limit how many come in, it keeps a scrambled
+  form of your internet address, which it deletes the next day (Cloudflare's own backups
+  last 7 days more).
 - **Speech models:** downloaded from fixed versions on Hugging Face and GitHub, and each
   file is checked against a fingerprint (SHA-256) built into the app before it's used.
 - **Actions:** anything that changes your computer or opens a web page is asked about

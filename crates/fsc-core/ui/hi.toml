@@ -229,3 +229,15 @@
 "Can't read the selection aloud: {why}." = "चुना हुआ हिस्सा पढ़कर नहीं सुनाया जा सकता: {why}।"
 "Couldn't open the settings ({e}). They are in {path}" = "सेटिंग्स खुल नहीं सकीं ({e})। वे यहाँ हैं: {path}"
 "Couldn't download the voice {voice}: {e}" = "आवाज़ {voice} डाउनलोड नहीं हो सकी: {e}"
+
+# The performance report: the tray's item, and its card in the popup
+"Send performance report…" = "प्रदर्शन रिपोर्ट भेजें…"
+"Performance report: limit reached today" = "प्रदर्शन रिपोर्ट: आज की सीमा पूरी"
+"PERFORMANCE REPORT" = "प्रदर्शन रिपोर्ट"
+"Send this to FSC's developer? This is all of it: nothing you said, and no device names." = "इसे FSC के डेवलपर को भेजें? बस यही भेजा जाएगा: आपकी कही कोई बात नहीं, और किसी डिवाइस का नाम नहीं।"
+"DON'T SEND" = "न भेजें"
+"SENDING…" = "भेजा जा रहा है…"
+"SENT · THANK YOU" = "भेज दिया · धन्यवाद"
+"NOT SENT" = "नहीं भेजा"
+"NOT SENT · TODAY'S LIMIT IS REACHED" = "नहीं भेजा · आज की सीमा पूरी"
+"COULDN'T SEND IT · TRY AGAIN LATER" = "भेजा नहीं जा सका · बाद में फिर कोशिश करें"

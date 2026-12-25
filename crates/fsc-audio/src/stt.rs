@@ -25,6 +25,8 @@ pub struct Stt {
     /// The smaller model loaded because there's no GPU that's fast enough
     /// (its file name).
     pub cpu_fallback: Option<String>,
+    /// The file name of the model that hears what's said.
+    pub model: String,
     /// The CPU is slow enough for `voice.slow_cpu_model`, and it isn't
     /// downloaded: where it goes.
     pub wants: Option<PathBuf>,
@@ -383,12 +385,12 @@ impl Stt {
                 }
             })
         };
-        let (main, wake, cpu_fallback, wants) = match on_gpu {
+        let (main, wake, path, wants) = match on_gpu {
             Ok((main, wake)) => {
                 // It was only busy last time, if it was slow.
                 speeds = Speeds::default();
                 eprintln!("fsc: speech recognition runs on the GPU: {}", gpu_name());
-                (main, wake, None, None)
+                (main, wake, m.main.clone(), None)
             }
             Err(why) => {
                 eprintln!("fsc: speech recognition runs on the CPU: {why}");
@@ -399,7 +401,7 @@ impl Stt {
                 } else if m.cpu.is_some() {
                     eprintln!("fsc: {} is slow there; `fsc fetch-models` gets the smaller voice.cpu_model", file_name(&path));
                 }
-                (main, wake, (path != m.main).then(|| file_name(&path)), wants)
+                (main, wake, path, wants)
             }
         };
         if let Some(f) = file
@@ -412,7 +414,8 @@ impl Stt {
             wake,
             language: Mutex::new(language.to_string()),
             wake_phrase: Mutex::new(wake_phrase.to_string()),
-            cpu_fallback,
+            cpu_fallback: (path != m.main).then(|| file_name(&path)),
+            model: file_name(&path),
             wants,
             speech_first: AtomicBool::new(false),
         })

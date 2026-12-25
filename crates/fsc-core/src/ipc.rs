@@ -104,6 +104,9 @@ pub enum Command {
     /// Windows: look for a newer version; with `install`, also install it
     /// (fscd downloads it, quits, and the new one starts).
     Update { install: bool },
+    /// Gather the performance report (`perf`) and show it in the popup, which
+    /// asks whether to send it.
+    SendReport,
     Quit,
 }
 

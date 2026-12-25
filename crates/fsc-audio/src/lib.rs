@@ -65,7 +65,7 @@ use vad::{CHUNK, Vad};
 
 pub use report::report;
 pub use spectrum::BANDS;
-pub use io::{Microphone, device_setting, is_device_id, microphones, which_mic};
+pub use io::{Microphone, device_kinds, device_setting, is_device_id, microphones, which_mic};
 pub use wake::check_phrase as check_wake_phrase;
 
 /// Whether the user's voice is learned: the seconds of speech it was
@@ -576,7 +576,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 if s.separate_wake() {
                     eprintln!("fsc: the wake phrase is heard by {}", self.cfg.wake_model.trim());
                 }
-                eprintln!("fsc: whisper ready in {:.1}s", t0.elapsed().as_secs_f32());
+                eprintln!("fsc: whisper ready in {:.1}s, with {}", t0.elapsed().as_secs_f32(), s.model);
                 cpu_fallback = s.cpu_fallback.is_some();
                 if let Some(path) = &s.wants {
                     self.fetch_slow_cpu_model(path);

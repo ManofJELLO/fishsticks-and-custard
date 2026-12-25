@@ -1,5 +1,7 @@
 /target
 __pycache__/
 .claude/settings.local.json
+# Wrangler's local copy of the report service.
+.wrangler/
 # Editor helper for qmlls written by cxx-qt-build; it holds a local path.
 .qmlls.ini

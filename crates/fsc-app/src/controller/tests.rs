@@ -2,6 +2,7 @@
 //! there.
 
 use super::*;
+use crate::tray_menu::ReportShown;
 use fsc_core::lang::AskKind;
 
 type Told<T> = Box<dyn FnMut() -> Vec<T>>;
@@ -1325,4 +1326,39 @@ fn an_aside_thats_over_asks_nothing() {
     assert_eq!(beside(), ["1: p Deny", "1: interrupt"]);
     r.agent(done(true));
     assert!(r.c.st.asks.is_empty());
+}
+
+#[test]
+fn a_report_goes_only_with_a_click_on_send() {
+    let gathered = || ReportEvent::Gathered(r#"{"format":1,"system":"Test OS"}"#.into());
+    let card = |r: &Rig| r.c.history.get(r.c.history.last(Kind::Ask).unwrap()).unwrap().card.clone();
+    let mut r = Rig::new(|_| {});
+    r.with(|c| c.report_event(gathered()));
+    let shown = card(&r);
+    assert_eq!((shown.buttons.as_str(), shown.answered), ("SEND,DON'T SEND", false));
+    assert!(shown.detail.contains("system: Test OS"));
+    // Nor by voice: it isn't a permission question.
+    assert!(r.c.st.asks.is_empty());
+    assert!(!r.with(|c| c.command(Command::Allow { always: false })).ok);
+    r.with(|c| c.answer_button(&shown.ask_id, "DON'T SEND"));
+    assert_eq!((card(&r).note.as_str(), r.c.st.reports.shown()), ("󰅖 NOT SENT", ReportShown::Ready));
+
+    // Closing the popup is a no, and a click that comes after it does nothing.
+    r.with(|c| c.report_event(gathered()));
+    let ask = card(&r).ask_id;
+    r.with(Controller::hide);
+    assert_eq!(card(&r).note, "󰅖 NOT SENT");
+    r.with(|c| c.answer_button(&ask, "SEND"));
+    assert_eq!(r.c.st.reports.shown(), ReportShown::Ready);
+    // The popup opens with the next one.
+    assert!(!r.c.is_open());
+    r.with(|c| c.report_event(gathered()));
+    assert!(r.c.is_open() && r.c.st.reports.waiting());
+    let ask = card(&r).ask_id;
+    r.with(|c| c.answer_button(&ask, "SEND"));
+    assert_eq!((card(&r).note.as_str(), r.c.st.reports.shown()), ("SENDING…", ReportShown::Busy));
+    let id = r.c.history.last(Kind::Ask).unwrap();
+    r.with(|c| c.report_event(ReportEvent::Done(id, Err("no network".into()))));
+    assert!(card(&r).note.contains("TRY AGAIN LATER"));
+    assert_eq!(r.c.st.reports.shown(), ReportShown::Ready);
 }

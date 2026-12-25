@@ -228,3 +228,15 @@
 "Can't read the selection aloud: {why}." = "Не удаётся прочитать выделение вслух: {why}."
 "Couldn't open the settings ({e}). They are in {path}" = "Не удалось открыть настройки ({e}). Они в {path}"
 "Couldn't download the voice {voice}: {e}" = "Не удалось загрузить голос {voice}: {e}"
+
+# The performance report: the tray's item, and its card in the popup
+"Send performance report…" = "Отправить отчёт о производительности…"
+"Performance report: limit reached today" = "Отчёт о производительности: лимит на сегодня исчерпан"
+"PERFORMANCE REPORT" = "ОТЧЁТ О ПРОИЗВОДИТЕЛЬНОСТИ"
+"Send this to FSC's developer? This is all of it: nothing you said, and no device names." = "Отправить это разработчику FSC? Здесь всё, что будет отправлено: ничего из сказанного вами и никаких названий устройств."
+"DON'T SEND" = "НЕ ОТПРАВЛЯТЬ"
+"SENDING…" = "ОТПРАВКА…"
+"SENT · THANK YOU" = "ОТПРАВЛЕНО · СПАСИБО"
+"NOT SENT" = "НЕ ОТПРАВЛЕНО"
+"NOT SENT · TODAY'S LIMIT IS REACHED" = "НЕ ОТПРАВЛЕНО · ЛИМИТ НА СЕГОДНЯ ИСЧЕРПАН"
+"COULDN'T SEND IT · TRY AGAIN LATER" = "НЕ УДАЛОСЬ ОТПРАВИТЬ · ПОПРОБУЙТЕ ПОЗЖЕ"

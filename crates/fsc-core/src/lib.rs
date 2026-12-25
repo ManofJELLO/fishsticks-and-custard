@@ -11,6 +11,7 @@ pub mod model_hashes;
 pub mod models;
 pub mod own_env;
 pub mod paths;
+pub mod perf;
 pub mod permission;
 pub mod phase;
 pub mod remarks;

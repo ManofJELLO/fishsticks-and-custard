@@ -228,3 +228,15 @@
 "Can't read the selection aloud: {why}." = "Valintaa ei voi lukea ääneen: {why}."
 "Couldn't open the settings ({e}). They are in {path}" = "Asetuksia ei voitu avata ({e}). Ne ovat täällä: {path}"
 "Couldn't download the voice {voice}: {e}" = "Äänen {voice} lataus ei onnistunut: {e}"
+
+# The performance report: the tray's item, and its card in the popup
+"Send performance report…" = "Lähetä suorituskykyraportti…"
+"Performance report: limit reached today" = "Suorituskykyraportti: päivän raja täynnä"
+"PERFORMANCE REPORT" = "SUORITUSKYKYRAPORTTI"
+"Send this to FSC's developer? This is all of it: nothing you said, and no device names." = "Lähetetäänkö tämä FSC:n kehittäjälle? Tässä on kaikki: ei mitään sanomaasi eikä laitteiden nimiä."
+"DON'T SEND" = "ÄLÄ LÄHETÄ"
+"SENDING…" = "LÄHETETÄÄN…"
+"SENT · THANK YOU" = "LÄHETETTY · KIITOS"
+"NOT SENT" = "EI LÄHETETTY"
+"NOT SENT · TODAY'S LIMIT IS REACHED" = "EI LÄHETETTY · PÄIVÄN RAJA TÄYNNÄ"
+"COULDN'T SEND IT · TRY AGAIN LATER" = "LÄHETYS EI ONNISTUNUT · YRITÄ MYÖHEMMIN"

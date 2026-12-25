@@ -180,6 +180,7 @@ mod tests {
                 live_text: false,
                 live_fetching: None,
                 update: Default::default(),
+                report: Default::default(),
             }),
             ..Default::default()
         };

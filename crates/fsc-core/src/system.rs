@@ -76,6 +76,55 @@ pub fn processor() -> String {
     name.map(|n| n.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|n| !n.is_empty()).unwrap_or_else(|| std::env::consts::ARCH.into())
 }
 
+/// How much memory this computer has, to the nearest GB.
+pub fn memory_gb() -> Option<u32> {
+    #[cfg(target_os = "linux")]
+    let bytes = std::fs::read_to_string("/proc/meminfo").ok().and_then(|t| {
+        let kb: u64 = t.lines().find_map(|l| l.strip_prefix("MemTotal:"))?.trim().strip_suffix("kB")?.trim().parse().ok()?;
+        Some(kb * 1024)
+    });
+    #[cfg(target_os = "macos")]
+    let bytes = std::process::Command::new("/usr/sbin/sysctl")
+        .args(["-n", "hw.memsize"])
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok()?.trim().parse::<u64>().ok());
+    #[cfg(windows)]
+    let bytes = {
+        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        // SAFETY: a plain struct of numbers, which says its own size.
+        unsafe {
+            let mut m: MEMORYSTATUSEX = std::mem::zeroed();
+            m.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+            (GlobalMemoryStatusEx(&mut m) != 0).then_some(m.ullTotalPhys)
+        }
+    };
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    let bytes: Option<u64> = None;
+    bytes.map(|b| (b as f64 / (1u64 << 30) as f64).round() as u32)
+}
+
+/// Windows' build number ("26100"), which tells 10 from 11.
+pub fn windows_build() -> Option<String> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let mut buf = [0u16; 32];
+        let mut bytes = std::mem::size_of_val(&buf) as u32;
+        // SAFETY: both strings end in NUL, and `bytes` is the buffer's size.
+        let r = unsafe {
+            let key = wide(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+            let out = buf.as_mut_ptr().cast();
+            RegGetValueW(HKEY_LOCAL_MACHINE, key.as_ptr(), wide("CurrentBuildNumber").as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), out, &mut bytes)
+        };
+        let end = buf.iter().position(|&c| c == 0)?;
+        (r == 0 && end > 0).then(|| String::from_utf16_lossy(&buf[..end]))
+    }
+    #[cfg(not(windows))]
+    None
+}
+
 /// os-release(5): /etc first, /usr/lib as the fallback.
 fn os_release() -> Option<String> {
     ["/etc/os-release", "/usr/lib/os-release"].iter().find_map(|f| std::fs::read_to_string(f).ok())
@@ -244,6 +293,13 @@ mod tests {
     fn processor_has_a_name() {
         let name = processor();
         assert!(!name.is_empty() && !name.contains('\0') && name.trim() == name, "{name:?}");
+    }
+
+    #[test]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    fn memory_is_known() {
+        assert!(memory_gb().is_some_and(|gb| gb > 0));
+        assert_eq!(windows_build().is_some(), cfg!(windows));
     }
 
     #[test]

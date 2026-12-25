@@ -228,3 +228,15 @@
 "Can't read the selection aloud: {why}." = "Nu pot citi selecția cu voce tare: {why}."
 "Couldn't open the settings ({e}). They are in {path}" = "Nu am putut deschide setările ({e}). Sunt în {path}"
 "Couldn't download the voice {voice}: {e}" = "Nu am putut descărca vocea {voice}: {e}"
+
+# The performance report: the tray's item, and its card in the popup
+"Send performance report…" = "Trimite raportul de performanță…"
+"Performance report: limit reached today" = "Raport de performanță: limita de azi a fost atinsă"
+"PERFORMANCE REPORT" = "RAPORT DE PERFORMANȚĂ"
+"Send this to FSC's developer? This is all of it: nothing you said, and no device names." = "Trimiți asta dezvoltatorului FSC? Asta e tot: nimic din ce ai spus și niciun nume de dispozitiv."
+"DON'T SEND" = "NU TRIMITE"
+"SENDING…" = "SE TRIMITE…"
+"SENT · THANK YOU" = "TRIMIS · MULȚUMIM"
+"NOT SENT" = "NETRIMIS"
+"NOT SENT · TODAY'S LIMIT IS REACHED" = "NETRIMIS · LIMITA DE AZI A FOST ATINSĂ"
+"COULDN'T SEND IT · TRY AGAIN LATER" = "NU S-A PUTUT TRIMITE · ÎNCEARCĂ MAI TÂRZIU"

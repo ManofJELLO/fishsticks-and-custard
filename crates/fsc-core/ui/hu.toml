@@ -228,3 +228,15 @@
 "Can't read the selection aloud: {why}." = "A kijelölés nem olvasható fel: {why}."
 "Couldn't open the settings ({e}). They are in {path}" = "Nem sikerült megnyitni a beállításokat ({e}). Itt vannak: {path}"
 "Couldn't download the voice {voice}: {e}" = "Nem sikerült letölteni a(z) {voice} hangot: {e}"
+
+# The performance report: the tray's item, and its card in the popup
+"Send performance report…" = "Teljesítményjelentés küldése…"
+"Performance report: limit reached today" = "Teljesítményjelentés: a mai keret betelt"
+"PERFORMANCE REPORT" = "TELJESÍTMÉNYJELENTÉS"
+"Send this to FSC's developer? This is all of it: nothing you said, and no device names." = "Elküldöd ezt az FSC fejlesztőjének? Ez minden: semmi abból, amit mondtál, és egyetlen eszköznév sem."
+"DON'T SEND" = "NE KÜLDD EL"
+"SENDING…" = "KÜLDÉS…"
+"SENT · THANK YOU" = "ELKÜLDVE · KÖSZÖNJÜK"
+"NOT SENT" = "NINCS ELKÜLDVE"
+"NOT SENT · TODAY'S LIMIT IS REACHED" = "NINCS ELKÜLDVE · A MAI KERET BETELT"
+"COULDN'T SEND IT · TRY AGAIN LATER" = "NEM SIKERÜLT ELKÜLDENI · PRÓBÁLD KÉSŐBB"

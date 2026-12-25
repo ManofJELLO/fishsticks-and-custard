@@ -34,7 +34,7 @@ Item {
 
         function block(kind, text, more) {
             return Object.assign({ key: ++nextKey, group: 1, kind: kind, text: text, shown: true, gap: 6, finished: false, reading: false,
-                                   askId: "", action: "", detail: "", buttons: "", answered: false, note: "" }, more ?? {})
+                                   askId: "", action: "", below: false, detail: "", buttons: "", answered: false, note: "" }, more ?? {})
         }
         function insert(i, b) {
             list.splice(i, 0, b)

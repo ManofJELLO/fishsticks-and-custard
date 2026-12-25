@@ -228,3 +228,15 @@
 "Can't read the selection aloud: {why}." = "Kan de selectie niet voorlezen: {why}."
 "Couldn't open the settings ({e}). They are in {path}" = "Kon de instellingen niet openen ({e}). Ze staan in {path}"
 "Couldn't download the voice {voice}: {e}" = "Kon de stem {voice} niet downloaden: {e}"
+
+# The performance report: the tray's item, and its card in the popup
+"Send performance report…" = "Prestatierapport verzenden…"
+"Performance report: limit reached today" = "Prestatierapport: limiet van vandaag bereikt"
+"PERFORMANCE REPORT" = "PRESTATIERAPPORT"
+"Send this to FSC's developer? This is all of it: nothing you said, and no device names." = "Dit naar de ontwikkelaar van FSC sturen? Dit is alles: niets van wat je hebt gezegd en geen apparaatnamen."
+"DON'T SEND" = "NIET VERZENDEN"
+"SENDING…" = "VERZENDEN…"
+"SENT · THANK YOU" = "VERZONDEN · BEDANKT"
+"NOT SENT" = "NIET VERZONDEN"
+"NOT SENT · TODAY'S LIMIT IS REACHED" = "NIET VERZONDEN · LIMIET VAN VANDAAG BEREIKT"
+"COULDN'T SEND IT · TRY AGAIN LATER" = "VERZENDEN MISLUKT · PROBEER HET LATER"

@@ -211,7 +211,26 @@ The "answered after" lines among those timings split the wait for each answer be
 agent, its tools, your permission and fscd (`fsc-app/src/wait.rs`). The log also names the
 kinds of tool; the report leaves them out.
 
-The report's code is `crates/fsc-audio/src/report.rs` (`fscd --report`) and
+The tray's **Send performance report…** is something else: a few fixed fields
+(`fsc-core/src/perf.rs`), made from the log and shown in the popup before they're sent
+(`fsc-app/src/controller/reports.rs`). The service that takes them is `server/reports`, a
+Cloudflare Worker with a D1 database, and it refuses any field it doesn't know. To add one,
+change `Report`, `service.js` and `example.json` (both sides' tests read that), and deploy
+the service before releasing the app:
+
+```sh
+node --test server/reports/test.mjs     # nothing online; needs Node 22.13 or newer
+cd server/reports
+npx wrangler dev --local                # try it: FSC_REPORT_URL=http://127.0.0.1:8787/v1/report fscd
+npx wrangler deploy                     # needs `npx wrangler login`
+npx wrangler d1 execute fsc-reports --remote --command "SELECT day, report FROM reports"
+```
+
+A new database needs `npx wrangler d1 create fsc-reports`, then `d1 execute fsc-reports
+--file schema.sql`, with `--local` for trying it and `--remote` for the real one.
+`cargo test -p fsc-core send_one_from_here -- --ignored --nocapture` sends a real report.
+
+`fsc report`'s code is `crates/fsc-audio/src/report.rs` (`fscd --report`) and
 `crates/fsc-cli/src/report.rs`. `cargo test -p fsc-audio --release -- --ignored reply_`
 checks the same reply against a pretend speaker.
 

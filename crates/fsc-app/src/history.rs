@@ -24,6 +24,9 @@ pub struct Card {
     #[serde(rename = "askId")]
     pub ask_id: String,
     pub action: String,
+    /// The action goes under the detail, by the buttons: a long detail would
+    /// push it out of sight.
+    pub below: bool,
     pub detail: String,
     /// The answers offered, as "ALLOW,ALWAYS,DENY"; empty once answered.
     pub buttons: String,
@@ -256,6 +259,11 @@ impl History {
     #[cfg(test)]
     pub fn place(&self, text: &str) -> Option<usize> {
         self.blocks.iter().position(|b| b.text.contains(text))
+    }
+
+    #[cfg(test)]
+    pub fn last(&self, kind: Kind) -> Option<u64> {
+        self.blocks.iter().rev().find(|b| b.kind == kind).map(|b| b.id)
     }
 
     #[cfg(test)]

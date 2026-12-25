@@ -228,3 +228,15 @@
 "Can't read the selection aloud: {why}." = "No se puede leer la selección en voz alta: {why}."
 "Couldn't open the settings ({e}). They are in {path}" = "No se pudieron abrir los ajustes ({e}). Están en {path}"
 "Couldn't download the voice {voice}: {e}" = "No se pudo descargar la voz {voice}: {e}"
+
+# The performance report: the tray's item, and its card in the popup
+"Send performance report…" = "Enviar informe de rendimiento…"
+"Performance report: limit reached today" = "Informe de rendimiento: límite de hoy alcanzado"
+"PERFORMANCE REPORT" = "INFORME DE RENDIMIENTO"
+"Send this to FSC's developer? This is all of it: nothing you said, and no device names." = "¿Enviar esto al desarrollador de FSC? Es todo lo que se envía: nada de lo que has dicho ni nombres de dispositivos."
+"DON'T SEND" = "NO ENVIAR"
+"SENDING…" = "ENVIANDO…"
+"SENT · THANK YOU" = "ENVIADO · GRACIAS"
+"NOT SENT" = "NO ENVIADO"
+"NOT SENT · TODAY'S LIMIT IS REACHED" = "NO ENVIADO · LÍMITE DE HOY ALCANZADO"
+"COULDN'T SEND IT · TRY AGAIN LATER" = "NO SE PUDO ENVIAR · INTÉNTALO MÁS TARDE"

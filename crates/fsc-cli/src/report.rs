@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
 use anyhow::{Context, Result, bail};
-use fsc_core::{ipc, paths};
+use fsc_core::{ipc, paths, perf};
 
 /// How many of the log's timings are kept, the newest.
 const FROM_LOG: usize = 40;
@@ -69,7 +69,7 @@ fn make() -> Result<(PathBuf, bool)> {
     messages.lines().filter(|l| ["fsc:", "fscd:", "whisper:"].iter().any(|p| l.starts_with(p))).for_each(|l| push_line(&mut text, l));
     let log = std::fs::read(dir.join("fscd.log")).unwrap_or_default();
     let log = String::from_utf8_lossy(&log);
-    let summary = summary(&timings_all(&log));
+    let summary = summary(&log);
     if !summary.is_empty() {
         text.push_str("\nHow quick it was, since it last started:\n");
         summary.iter().for_each(|l| push_line(&mut text, l));
@@ -137,11 +137,7 @@ fn timings_all(log: &str) -> Vec<String> {
     let lines: Vec<String> = log
         .lines()
         .filter_map(|line| {
-            let (time, said) = line.split_once(" fsc: ")?;
-            let time = time.trim();
-            if time.contains(' ') {
-                return None;
-            }
+            let (time, said) = perf::ours(line)?;
             if said.starts_with("transcribed ") {
                 let (took, _) = said.split_once(':')?;
                 return Some(format!("{time} {took}"));
@@ -154,52 +150,21 @@ fn timings_all(log: &str) -> Vec<String> {
     lines
 }
 
-/// What each kind of wait came to: how often, the middle one, the longest.
-/// Plain numbers with nothing personal in them, as a report sent to us one
-/// day would carry (sending isn't built: nothing leaves the PC).
-fn summary(lines: &[String]) -> Vec<String> {
-    // Each kind's name and how its lines start. The popup's are told apart
-    // by what asked for it ("(key)").
-    const KINDS: [(&str, &str); 6] = [
-        ("popup on screen", "popup on screen after "),
-        ("wake phrase spotted, into the speech", "wake phrase spotted "),
-        ("mic live", "mic live after "),
-        ("transcribing", "transcribed "),
-        ("voice starting, once asked", "speaking after "),
-        ("answered, from the end of the question", "answered after "),
-    ];
-    let mut kinds: Vec<(String, Vec<f32>)> = Vec::new();
-    for line in lines {
-        let said = line.split_once(' ').map_or(line.as_str(), |(_, s)| s);
-        let Some((name, start)) = KINDS.iter().find(|(_, start)| said.starts_with(start)) else { continue };
-        let rest = &said[start.len()..];
-        // "transcribed 3.1s of audio in 0.52s": the second.
-        let rest = if *name == "transcribing" { rest.split_once(" in ").map_or("", |(_, r)| r) } else { rest };
-        let Some((secs, after)) = rest.split_once('s') else { continue };
-        let Ok(secs) = secs.parse::<f32>() else { continue };
-        let by = after.trim().strip_prefix('(').and_then(|b| b.strip_suffix(')')).filter(|_| *name == "popup on screen");
-        let name = by.map_or(name.to_string(), |b| format!("{name} ({b})"));
-        match kinds.iter_mut().find(|(n, _)| *n == name) {
-            Some((_, v)) => v.push(secs),
-            None => kinds.push((name, vec![secs])),
-        }
-    }
-    kinds
+/// What each kind of wait came to, a line each (as a report sent to us has
+/// them: `fsc_core::perf`).
+fn summary(log: &str) -> Vec<String> {
+    perf::waits(log)
         .into_iter()
-        .map(|(name, mut v)| {
-            v.sort_by(f32::total_cmp);
-            let n = v.len();
-            let middle = if n % 2 == 1 { v[n / 2] } else { (v[n / 2 - 1] + v[n / 2]) / 2.0 };
-            let longest = v[n - 1];
-            let times = if v.len() == 1 { "once".to_string() } else { format!("{} times", v.len()) };
-            format!("{name}: {times}, middle {}, longest {}", secs(middle), secs(longest))
+        .map(|w| {
+            let times = if w.times == 1 { "once".to_string() } else { format!("{} times", w.times) };
+            format!("{}: {times}, middle {}, longest {}", w.what, secs(w.middle_ms), secs(w.longest_ms))
         })
         .collect()
 }
 
 /// Seconds, to the millisecond below one.
-fn secs(s: f32) -> String {
-    if s < 1.0 { format!("{:.0} ms", s * 1000.0) } else { format!("{s:.1} s") }
+fn secs(ms: u32) -> String {
+    if ms < 1000 { format!("{ms} ms") } else { format!("{:.1} s", ms as f32 / 1000.0) }
 }
 
 /// The home folder, which has the user's name in it, as "~".
@@ -258,7 +223,7 @@ fscd 0.26.0 started 2026-12-22 09:00:00 -08:00
 09:00:08 fsc: answered after 2.5s: Claude 2.0s, fsc 0.5s
 ";
         assert_eq!(
-            summary(&timings_all(log)),
+            summary(log),
             [
                 "popup on screen (key): 3 times, middle 70 ms, longest 90 ms",
                 "popup on screen (wake phrase): once, middle 400 ms, longest 400 ms",

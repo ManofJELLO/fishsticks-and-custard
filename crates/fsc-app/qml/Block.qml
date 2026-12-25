@@ -1,7 +1,7 @@
 // One line of the conversation: a prompt, the reply, a tool used, a note,
 // an error, or a permission card with its buttons. Its role values come
 // from Backend's history (see history.rs: key, group, kind, text, shown,
-// gap, and the card's askId, action, detail, buttons, answered, note).
+// gap, and the card's askId, action, below, detail, buttons, answered, note).
 import QtQuick
 import QtQuick.Layouts
 import dev.fsc.app
@@ -88,6 +88,17 @@ Item {
         }
     }
 
+    // What a card asks to do.
+    component Action: Text {
+        Layout.fillWidth: true
+        text: block.model.action
+        wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+        textFormat: Text.PlainText
+        font.family: Backend.fontFamily
+        color: block.fg(0.95)
+        font.pixelSize: 14
+    }
+
     // A permission question: tool, what it wants to do, the detail, and
     // the answers. Once answered, the buttons give way to what became of it.
     Component {
@@ -131,15 +142,7 @@ Item {
                     font.pixelSize: 11
                     font.letterSpacing: 1
                 }
-                Text {
-                    Layout.fillWidth: true
-                    text: block.model.action
-                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                    textFormat: Text.PlainText
-                    font.family: Backend.fontFamily
-                    color: block.fg(0.95)
-                    font.pixelSize: 14
-                }
+                Action { visible: !block.model.below }
                 Rectangle {
                     Layout.fillWidth: true
                     visible: block.model.detail.length > 0
@@ -163,6 +166,7 @@ Item {
                         font.pixelSize: 12
                     }
                 }
+                Action { visible: !!block.model.below }
                 Row {
                     visible: block.model.buttons.length > 0
                     spacing: 8

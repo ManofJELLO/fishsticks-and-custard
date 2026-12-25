@@ -25,6 +25,7 @@ fn dynamic() -> BTreeSet<String> {
     keys.insert("high quality".into());
     keys.insert(crate::controller::LEARN_TEXT.to_string());
     keys.extend(crate::controller::BUTTONS.iter().map(|(t, _)| t.to_string()));
+    keys.extend(crate::controller::REPORT_BUTTONS.map(str::to_string));
     keys
 }
 

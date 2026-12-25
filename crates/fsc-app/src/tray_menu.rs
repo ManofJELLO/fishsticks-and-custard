@@ -50,6 +50,19 @@ pub struct MenuState {
     pub live_fetching: Option<u32>,
     /// Windows: where looking for a newer version has got to.
     pub update: UpdateShown,
+    /// Whether a performance report can be sent now.
+    pub report: ReportShown,
+}
+
+/// The performance report item's state (`report_item`).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum ReportShown {
+    #[default]
+    Ready,
+    /// One is being gathered or sent.
+    Busy,
+    /// As many as a day allows have gone.
+    Enough,
 }
 
 /// The Windows update item's state (`update_item`).
@@ -93,6 +106,7 @@ impl MenuState {
             live_text: cfg.voice.live_text,
             live_fetching: None,
             update: UpdateShown::default(),
+            report: if fsc_core::perf::Sent::read().enough() { ReportShown::Enough } else { ReportShown::Ready },
         }
     }
 }
@@ -181,11 +195,12 @@ pub fn items(muted: bool, m: &MenuState, mics: &Mics) -> Vec<Item> {
         position_menu(m),
         style_menu(m),
         action(tr("Settings…"), "preferences-system-symbolic", Command::Settings),
+        report_item(m.report),
         action(tr("Quit"), "", Command::Quit),
     ];
     // macOS and Windows: the popup follows the system's colours.
     if cfg!(target_os = "linux") {
-        let settings = items.len() - 2;
+        let settings = items.len() - 3;
         items.insert(settings, palette_menu(m));
     }
     // Windows: no package manager updates the zip (see `fsc_core::update`).
@@ -194,6 +209,13 @@ pub fn items(muted: bool, m: &MenuState, mics: &Mics) -> Vec<Item> {
         items.insert(quit, update_item(&m.update));
     }
     items
+}
+
+/// "Send performance report…", greyed out while one is on its way and once a
+/// day's have gone.
+fn report_item(r: ReportShown) -> Item {
+    let label = if r == ReportShown::Enough { tr("Performance report: limit reached today") } else { tr("Send performance report…") };
+    Item::Action { label: label.into(), icon: "document-send-symbolic", enabled: r == ReportShown::Ready, cmd: Command::SendReport }
 }
 
 /// Windows: "Update to 0.16.6…" when there's a newer version, else greyed
@@ -404,6 +426,7 @@ mod tests {
             live_text: false,
             live_fetching: None,
             update: UpdateShown::Unchecked,
+            report: ReportShown::Ready,
         }
     }
 
@@ -423,6 +446,21 @@ mod tests {
     }
 
     #[test]
+    fn a_report_can_be_sent_only_when_ready() {
+        for (r, on, text) in [
+            (ReportShown::Ready, true, "Send performance report…"),
+            (ReportShown::Busy, false, "Send performance report…"),
+            (ReportShown::Enough, false, "Performance report: limit reached today"),
+        ] {
+            let Item::Action { label, enabled, cmd, .. } = report_item(r) else { panic!() };
+            assert_eq!((label.as_str(), enabled, cmd), (text, on, Command::SendReport));
+        }
+        let all = items(false, &state(), &Mics::default());
+        let at = all.iter().position(|i| matches!(i, Item::Action { cmd: Command::Settings, .. })).unwrap();
+        assert_eq!(all[at + 1], report_item(ReportShown::Ready));
+    }
+
+    #[test]
     fn the_update_item_sits_above_quit_on_windows_only() {
         let all = items(false, &state(), &Mics::default());
         let above_quit = &all[all.len() - 2];
@@ -437,6 +475,7 @@ mod tests {
         m.mic = "pipewire:42".into();
         m.agents = [true; AgentKind::ALL.len()];
         let mics = Mics { now: vec![Microphone { id: "7".into(), name: "USB".into() }], ..Default::default() };
+        m.report = ReportShown::Enough;
         assert_eq!(items(true, &m, &mics).len(), before);
     }
 
