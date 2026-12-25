@@ -1749,6 +1749,7 @@ impl Controller {
 
     /// Put a prompt in the conversation, with the screenshot that's attached.
     fn show_prompt(&mut self, text: &str, voice: bool) -> Waiting {
+        self.drop_report();
         let image = self.st.attached.take();
         if image.is_some() {
             self.effects.push(Effect::Attached(false));

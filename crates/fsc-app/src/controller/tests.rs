@@ -1362,3 +1362,43 @@ fn a_report_goes_only_with_a_click_on_send() {
     assert!(card(&r).note.contains("TRY AGAIN LATER"));
     assert_eq!(r.c.st.reports.shown(), ReportShown::Ready);
 }
+
+#[test]
+fn a_report_keeps_out_of_the_way() {
+    let gathered = || ReportEvent::Gathered(r#"{"format":1}"#.into());
+    let mut r = Rig::new(|_| {});
+    // With a reply on its way: above it, so more of it moves nothing.
+    r.with(|c| c.ask("a long question", false));
+    r.with(|c| c.report_event(gathered()));
+    let (report, reply) = (r.c.history.last(Kind::Ask).unwrap(), r.c.st.current.as_ref().unwrap().reply);
+    r.c.history.set_text(reply, "the reply");
+    assert!(r.c.history.place("PERFORMANCE REPORT").unwrap() < r.c.history.place("the reply").unwrap());
+    assert!(r.c.scroll_force);
+    // Going on to ask something is a no.
+    r.agent(done(false));
+    r.with(|c| c.ask("something else", false));
+    assert_eq!(r.c.history.get(report).unwrap().card.note, "󰅖 NOT SENT");
+    assert!(!r.c.st.reports.waiting());
+    // A permission question that waits isn't scrolled away from.
+    r.permission("a");
+    r.c.scroll_force = false;
+    r.with(|c| c.report_event(gathered()));
+    assert!(!r.c.scroll_force && r.c.st.reports.waiting());
+}
+
+#[test]
+fn a_report_neither_closes_by_itself_nor_gets_in_a_screenshot() {
+    let gathered = || ReportEvent::Gathered(r#"{"format":1}"#.into());
+    let mut r = Rig::new(|_| {});
+    // The popup came up for what might have been the wake phrase, and wasn't.
+    r.c.st.spot = Spot::Finishing;
+    r.c.st.spot_opened = true;
+    r.with(|c| c.report_event(gathered()));
+    r.with(Controller::on_wake_dropped);
+    assert!(r.c.is_open() && r.c.st.reports.waiting());
+    // Off the screen for a screenshot: it isn't brought back early.
+    r.c.st.hid_for_capture = true;
+    r.c.take_effects();
+    r.with(|c| c.report_event(gathered()));
+    assert!(!r.c.take_effects().iter().any(|e| matches!(e, Effect::Show { .. })));
+}

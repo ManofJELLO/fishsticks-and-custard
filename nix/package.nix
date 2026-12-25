@@ -107,6 +107,7 @@ rustPlatform.buildRustPackage {
       ../crates
       ../packaging
       ../voice-home
+      ../server/reports/example.json # a test of fsc-core's reads it
       ../README.md
       ../LICENSE
       ../THIRD-PARTY.md

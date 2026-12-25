@@ -156,19 +156,23 @@ pub fn device_kinds(setting: &str) -> (&'static str, &'static str) {
 
 /// The kind from what the system says of it, else from its id: PipeWire's
 /// ("alsa_input.usb-...", "bluez_output...") and Core Audio's
-/// ("BuiltInMicrophoneDevice", "AppleUSBAudioEngine:...") name it.
+/// ("BuiltInMicrophoneDevice", "AppleUSBAudioEngine:..."; a Bluetooth device's
+/// is its address, "AA-BB-CC-DD-EE-FF:input") name it.
 fn device_kind(id: &str, by: Option<InterfaceType>) -> &'static str {
     match by {
         Some(InterfaceType::Usb) => return "USB",
         Some(InterfaceType::Bluetooth) => return "Bluetooth",
         Some(InterfaceType::BuiltIn) => return "built-in",
         Some(InterfaceType::Hdmi) => return "HDMI",
+        Some(InterfaceType::DisplayPort) => return "DisplayPort",
+        Some(InterfaceType::Spdif) => return "S/PDIF",
+        Some(InterfaceType::Virtual) => return "virtual",
         _ => {}
     }
     let id = id.to_lowercase();
     if id == "auto_null" {
         "none" // PipeWire's stand-in with no speaker connected
-    } else if id.contains("bluez") || id.contains("bluetooth") {
+    } else if id.contains("bluez") || id.contains("bluetooth") || address_first(id.strip_prefix("coreaudio:").unwrap_or(&id)) {
         "Bluetooth"
     } else if id.contains(".usb-") || id.contains("usbaudio") {
         "USB"
@@ -179,6 +183,12 @@ fn device_kind(id: &str, by: Option<InterfaceType>) -> &'static str {
     } else {
         "other"
     }
+}
+
+/// It begins with a Bluetooth address.
+fn address_first(id: &str) -> bool {
+    let b = id.as_bytes();
+    b.len() >= 17 && (0..17).all(|i| if i % 3 == 2 { b[i] == b'-' || b[i] == b':' } else { b[i].is_ascii_hexdigit() })
 }
 
 /// What PipeWire calls a default device (cpal only says "default_output").
@@ -1000,6 +1010,8 @@ mod tests {
             ("coreaudio:AppleUSBAudioEngine:Jabra:Evolve:1", "USB"),
             ("easyeffects_source", "other"),
             ("auto_null", "none"),
+            ("coreaudio:AA-BB-CC-0D-EE-FF:input", "Bluetooth"),
+            ("coreaudio:AABBCC-0D-EE-FF-00-11", "other"),
         ] {
             assert_eq!(device_kind(id, None), kind, "{id}");
         }

@@ -369,11 +369,12 @@ FocusScope {
             onContentHeightChanged: follow()
             onHeightChanged: if (stick) { if (askKey !== 0) showAsk(); else toEnd() }
 
-            // While a permission question waits, the view doesn't follow the
-            // end: more text, another tool or a second question coming in
-            // below would move its buttons from under your pointer, and put
-            // another question's there. `askKey`: the question's block (0:
-            // none waiting), `askHeight` its height as last shown.
+            // While a card's question waits (a permission, or a report to
+            // send), the view doesn't follow the end: more text, another
+            // tool or a second question coming in below would move its
+            // buttons from under your pointer, and put another question's
+            // there. `askKey`: the question's block (0: none waiting),
+            // `askHeight` its height as last shown.
             property int askKey: 0
             property real askHeight: 0
             function follow() {
@@ -486,13 +487,15 @@ FocusScope {
             Connections {
                 target: Backend
                 function onScrollToEnd(force) {
-                    // Forced: you sent a prompt. Make room for the reply.
+                    // Forced: you sent a prompt, or asked for a report. Make
+                    // room for the reply. A question that waits stays in view.
                     if (force) {
                         history.stick = true
                         history.settle()
                     }
-                    if (force) history.toEnd()
-                    else history.follow()
+                    if (!force) history.follow()
+                    else if (history.askKey !== 0) history.showAsk()
+                    else history.toEnd()
                 }
             }
 

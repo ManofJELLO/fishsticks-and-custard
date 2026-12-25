@@ -99,8 +99,6 @@ pub struct Here<'a> {
     pub version: &'a str,
     pub microphone: &'a str,
     pub speaker: &'a str,
-    /// The Piper voice in use.
-    pub voice: &'a str,
 }
 
 impl Report {
@@ -130,7 +128,7 @@ impl Report {
             gpu_problem: None,
             cpu_code: None,
             hearing_model: None,
-            voice_quality: Some(voice_quality(here.voice).into()),
+            voice_quality: None,
             voice_speed: None,
             microphone: short(here.microphone),
             speaker: short(here.speaker),
@@ -168,11 +166,10 @@ impl Report {
                 r.hearing_model = rest.split_once(", with ").map(|(_, m)| model(m));
                 r.start.listening_after_s = started.zip(clock(time)).map(|(from, to)| (to + DAY - from) % DAY);
             }
-            if r.start.voice_s.is_none()
-                && said.starts_with("voice ")
-                && let Some((_, rest)) = said.split_once(" ready in ")
-            {
-                r.start.voice_s = seconds(rest);
+            if let Some((name, rest)) = said.strip_prefix("voice ").and_then(|v| v.split_once(" ready in ")) {
+                // The first is the start's; the last is the voice in use.
+                r.start.voice_s = r.start.voice_s.or_else(|| seconds(rest));
+                r.voice_quality = Some(voice_quality(name).into());
                 r.voice_speed = rest.split_once("it makes speech ").and_then(|(_, s)| s.split(' ').next()?.parse().ok()).filter(|s: &f32| s.is_finite());
             }
             if let Some(rest) = said.strip_prefix("finished speaking") {
@@ -487,7 +484,7 @@ mod tests {
 ";
 
     fn here() -> Here<'static> {
-        Here { version: "0.30.0", microphone: "USB", speaker: "built-in", voice: "en_GB-alan-medium" }
+        Here { version: "0.30.0", microphone: "USB", speaker: "built-in" }
     }
 
     #[test]
@@ -514,11 +511,19 @@ mod tests {
     #[test]
     fn an_errors_own_words_stay_here() {
         let log = "09:00:01 fsc: speech recognition runs on the CPU: loading /home/ann/models/x: no memory (on Some GPU)\n\
-                   09:00:02 fsc: whisper ready in 2.0s, with anns-own.bin\n";
-        let r = Report::of(&Here { voice: "ann", ..here() }, log);
+                   09:00:02 fsc: whisper ready in 2.0s, with anns-own.bin\n\
+                   09:00:03 fsc: voice ann ready in 1.0s; it makes speech 9.0 times as fast as it's said\n";
+        let r = Report::of(&here(), log);
         assert_eq!((r.gpu, r.gpu_problem.as_deref(), r.hearing_model.as_deref()), (None, Some("didn't start"), Some("other")));
         assert_eq!(r.voice_quality.as_deref(), Some("other"));
         assert_eq!(r.start.listening_after_s, None);
+    }
+
+    #[test]
+    fn the_voice_is_the_one_in_use_now() {
+        let log = format!("{LOG}00:02:00 fsc: voice en_GB-cori-high ready in 3.0s; it makes speech 0.6 times as fast as it's said\n");
+        let r = Report::of(&here(), &log);
+        assert_eq!((r.voice_quality.as_deref(), r.voice_speed, r.start.voice_s), (Some("high"), Some(0.6), Some(9.5)));
     }
 
     #[test]
@@ -558,7 +563,7 @@ mod tests {
     #[ignore]
     fn send_one_from_here() {
         let log = std::fs::read(paths::state_dir().unwrap().join("fscd.log")).unwrap_or_default();
-        let here = Here { version: env!("CARGO_PKG_VERSION"), microphone: "unknown", speaker: "unknown", ..here() };
+        let here = Here { version: env!("CARGO_PKG_VERSION"), microphone: "unknown", speaker: "unknown" };
         let json = Report::new(&here, &String::from_utf8_lossy(&log)).json();
         println!("{}\n{:?}", shown(&json), send(&json).unwrap());
     }

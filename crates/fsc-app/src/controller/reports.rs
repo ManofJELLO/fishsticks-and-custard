@@ -11,7 +11,7 @@ use fsc_core::ui_text::tr;
 
 use super::{Controller, Effect};
 use crate::AppEvent;
-use crate::history::{Card, Kind};
+use crate::history::Card;
 use crate::tray_menu::ReportShown;
 
 /// The card's buttons, by their English names; the first sends.
@@ -21,7 +21,7 @@ pub(crate) const REPORT_BUTTONS: [&str; 2] = ["SEND", "DON'T SEND"];
 const REPORT_ASK: &str = "fsc-report-";
 
 /// How long to wait for what kind the microphone and speaker are.
-const SOUND_WAIT: Duration = Duration::from_secs(3);
+const SOUND_WAIT: Duration = Duration::from_secs(1);
 
 /// News from the threads that gather and send one.
 #[derive(Debug)]
@@ -79,7 +79,7 @@ impl Controller {
         }
         self.st.reports.busy = true;
         self.push_tray();
-        let (tx, mic, voice) = (self.events.clone(), self.st.mic.clone(), self.st.voice_name.clone());
+        let (tx, mic) = (self.events.clone(), self.st.mic.clone());
         // Off this thread: it asks the sound system what the devices are.
         std::thread::spawn(move || {
             let log = crate::log::path().and_then(|p| std::fs::read(p).ok()).unwrap_or_default();
@@ -87,7 +87,7 @@ impl Controller {
             let (say, said) = std::sync::mpsc::channel();
             std::thread::spawn(move || say.send(fsc_audio::device_kinds(&mic)));
             let (microphone, speaker) = said.recv_timeout(SOUND_WAIT).unwrap_or(("unknown", "unknown"));
-            let here = Here { version: env!("CARGO_PKG_VERSION"), microphone, speaker, voice: &voice };
+            let here = Here { version: env!("CARGO_PKG_VERSION"), microphone, speaker };
             let json = Report::new(&here, &String::from_utf8_lossy(&log)).json();
             let _ = tx.send_blocking(AppEvent::Report(ReportEvent::Gathered(json)));
         });
@@ -99,9 +99,15 @@ impl Controller {
         match ev {
             ReportEvent::Gathered(json) => {
                 self.drop_report();
-                // Together with the card, not when it was asked for: what's
-                // added while the popup is still coming up may not be drawn.
-                self.show(false);
+                // Asked for, so it stays up (see `Command::Show`).
+                self.st.spot_opened = false;
+                // Opened together with the card, not when it was asked for:
+                // what's added while the popup is still coming up may not be
+                // drawn. (Open but off the screen for a screenshot, it comes
+                // back once that's taken.)
+                if !self.is_open() {
+                    self.show(false);
+                }
                 self.st.reports.asked += 1;
                 let ask = format!("{REPORT_ASK}{}", self.st.reports.asked);
                 let card = Card {
@@ -113,11 +119,15 @@ impl Controller {
                     answered: false,
                     note: String::new(),
                 };
-                let id = self.history.push_item(Kind::Ask, tr("PERFORMANCE REPORT"));
-                self.history.update(id, |b| b.card = card);
+                // Above a reply that's still coming, as permission cards are:
+                // below it, every line would push the buttons down.
+                let reply = self.st.current.as_ref().map(|c| c.reply);
+                let id = self.history.insert_card(reply, tr("PERFORMANCE REPORT"), card);
                 self.st.reports.pending = Some(Pending { ask, card: id, json });
                 self.effects.push(Effect::HistoryShown(true));
-                self.scroll_to_end(true);
+                // Not past a permission question: its buttons stay put, and
+                // this one comes into view once it's answered.
+                self.scroll_to_end(self.st.asks.is_empty());
             }
             ReportEvent::Done(card, result) => {
                 if let Ok(outcome) = &result {
@@ -159,7 +169,8 @@ impl Controller {
         true
     }
 
-    /// The popup is closing, or another report is taking its place: a no.
+    /// The popup is closing, the user has gone on to ask something, or another
+    /// report is taking its place: a no.
     pub(super) fn drop_report(&mut self) {
         if let Some(p) = self.st.reports.pending.take() {
             self.close_report(p.card, &format!("󰅖 {}", tr("NOT SENT")));

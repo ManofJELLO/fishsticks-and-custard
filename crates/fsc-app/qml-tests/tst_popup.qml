@@ -135,6 +135,20 @@ Item {
             verify(v.atEnd())
         }
 
+        function test_a_report_asked_for_comes_into_view_whole_or_by_its_buttons() {
+            add(block("reply", longReply(40), { finished: true }))
+            settled()
+            const b = add(block("ask", "PERFORMANCE REPORT"))
+            change(b, { askId: "fsc-report-1", action: "Send this?", below: true, detail: longReply(60), buttons: "SEND,DON'T SEND" })
+            Backend.scrollToEnd(true)
+            settled()
+            const send = buttons("SEND")[0], v = view()
+            verify(yOf(send) >= yOf(v) && yOf(send) + send.height <= yOf(v) + v.height)
+            // What it asks is by the buttons, under the long detail.
+            const asks = shownText("Send this?")
+            verify(yOf(asks) >= yOf(v) && yOf(asks) < yOf(send))
+        }
+
         function test_reading_further_up_stays_put() {
             const old = add(block("reply", longReply(40), { finished: true }))
             const reply = turn(0)
