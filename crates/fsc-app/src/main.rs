@@ -223,6 +223,7 @@ fn run() -> Result<()> {
     }
     // Only the instance that stays: a second launch mustn't rotate its log.
     log::start();
+    fsc_core::timings::begin(env!("CARGO_PKG_VERSION"));
     #[cfg(any(target_os = "macos", windows))]
     eprintln!("fsc: {path_note}");
 
@@ -429,6 +430,7 @@ fn run() -> Result<()> {
     drop(_hotkeys);
     drop(_guard);
     rt.shutdown_timeout(std::time::Duration::from_secs(2));
+    fsc_core::timings::end();
     eprintln!("fsc: stopped");
     // Then the process ends at once, skipping the libraries' own teardown:
     // the audio thread may still be loading whisper.cpp or ONNX Runtime, or

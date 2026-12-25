@@ -13,11 +13,66 @@ const KEEP_MONTHS = 12;
 const text = (max) => (v) => typeof v === "string" && v.length <= max && !/[\u0000-\u001f\u007f]/.test(v);
 const number = (max) => (v) => typeof v === "number" && v >= 0 && v <= max;
 const whole = (max) => (v) => Number.isInteger(v) && v >= 0 && v <= max;
+const howMany = whole(0xffffffff);
 const object = (fields, needed = []) => (v) =>
   v !== null && typeof v === "object" && !Array.isArray(v) &&
   needed.every((k) => Object.hasOwn(v, k)) &&
   Object.entries(v).every(([k, x]) => Object.hasOwn(fields, k) && fields[k](x));
 const list = (max, item) => (v) => Array.isArray(v) && v.length <= max && v.every(item);
+
+// The steps and problems there are (`Step` and `Problem` in timings.rs): no
+// other words are taken.
+export const STEPS = [
+  "start: speech detector",
+  "start: end-of-turn model",
+  "start: reply voice",
+  "start: wake phrase model",
+  "start: wake phrase model's speed test",
+  "start: main speech model",
+  "start: main speech model's speed test",
+  "start: ready",
+  "start: ready, first time on a version",
+  "start: listening for the wake phrase",
+  "live text model loading",
+  "microphone opening",
+  "microphone's first sound",
+  "wake phrase: one check",
+  "wake phrase: noticing it",
+  "popup on screen (wake phrase)",
+  "popup on screen (key)",
+  "popup on screen (tray or command)",
+  "hearing: pause before you're taken as finished",
+  "hearing: up to 3 s of speech",
+  "hearing: 3 to 10 s of speech",
+  "hearing: over 10 s of speech",
+  "hearing: wait after the pause",
+  "answer: in all",
+  "answer: the AI",
+  "answer: its tools",
+  "answer: your permission",
+  "answer: FSC",
+  "speaking: first sound",
+  "speaking: speaker's own delay",
+  "speaking: gap, the voice not being ready",
+];
+export const PROBLEMS = [
+  "microphone missing",
+  "microphone didn't open",
+  "microphone stopped",
+  "microphone silent",
+  "speaker stopped",
+  "speech detector didn't load",
+  "end-of-turn model didn't load",
+  "wake phrase model didn't load",
+  "speech model didn't load",
+  "speech recognition failed",
+  "live text failed",
+  "reply voice didn't load",
+  "speaking failed",
+  "popup opened, but no wake phrase",
+  "AI didn't start",
+];
+const one = (of) => (v) => of.includes(v);
 
 // `Report` in perf.rs. A field that isn't here is refused, not dropped.
 const report = object(
@@ -26,20 +81,22 @@ const report = object(
     version: (v) => typeof v === "string" && /^\d+\.\d+\.\d+$/.test(v) && v.length <= 20,
     system: text(120),
     processor: text(120),
+    cores: whole(4096),
     threads: whole(4096),
     memory_gb: whole(65536),
+    fsc_memory_mb: whole(1e7),
     hearing_on: text(20),
     gpu: text(120),
     gpu_problem: text(40),
     cpu_code: text(120),
     hearing_model: text(80),
+    wake_model: text(80),
     voice_quality: text(20),
     voice_speed: number(100000),
     microphone: text(20),
     speaker: text(20),
-    start: object({ voice_s: number(86400), hearing_s: number(86400), listening_after_s: number(86400) }),
-    speech: object({ replies: whole(1e6), with_pauses: whole(1e6), pauses: whole(1e6), in_all_s: number(1e6) }),
-    waits: list(20, object({ what: text(60), times: whole(1e6), middle_ms: whole(1e9), longest_ms: whole(1e9) }, ["what", "times", "middle_ms", "longest_ms"])),
+    steps: list(STEPS.length, object({ what: one(STEPS), times: howMany, middle_ms: howMany, slowest_tenth_ms: howMany, longest_ms: howMany }, ["what", "times", "middle_ms", "slowest_tenth_ms", "longest_ms"])),
+    problems: list(PROBLEMS.length, object({ what: one(PROBLEMS), times: howMany }, ["what", "times"])),
   },
   ["format", "version", "system"],
 );

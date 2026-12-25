@@ -46,6 +46,7 @@ use std::time::{Duration, Instant};
 use fsc_core::commands::{self, SpokenCommand};
 use fsc_core::config::{OnlyMyVoice, VoiceConfig};
 use fsc_core::models;
+use fsc_core::timings::{self, Problem, Step, took, went_wrong};
 use fsc_core::turn_words;
 
 use echo::Echo;
@@ -419,6 +420,9 @@ struct Engine<F> {
     held: Option<Held>,
     watching: Option<Watching>,
     wake_enabled: bool,
+    /// The wake phrase has been on since the start, and wasn't listened for
+    /// yet: how long that takes is timed.
+    first_watch: bool,
     watch_failed_at: Option<Instant>,
     /// The named mic was reported missing (so it's said once, not on every retry).
     mic_missing: bool,
@@ -499,11 +503,21 @@ impl Onset {
 }
 const PAD: usize = (MIC_RATE as usize * 3) / 10; // 300 ms either side of speech
 
+/// Which step hearing this many samples of speech is.
+pub(crate) fn hear_step(samples: usize) -> Step {
+    match samples as f32 / MIC_RATE as f32 {
+        s if s <= 3.0 => Step::HearShort,
+        s if s <= 10.0 => Step::HearMedium,
+        _ => Step::HearLong,
+    }
+}
+
 impl<F: Fn(AudioEvent)> Engine<F> {
     fn new(cfg: VoiceConfig, emit: F) -> Self {
         Self {
             // Muted when the config says so (`set_wake_enabled` from then on).
             wake_enabled: cfg.wake_word,
+            first_watch: cfg.wake_word,
             cfg,
             emit,
             vad: None,
@@ -552,21 +566,37 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             }
         };
         if let Some(env) = &env {
+            let t = Instant::now();
             match Vad::load(env, &models::vad_path()) {
-                Ok(v) => self.vad = Some(v),
-                Err(e) => eprintln!("fsc: VAD unavailable: {e:#}"),
+                Ok(v) => {
+                    took(Step::StartPauses, t.elapsed());
+                    self.vad = Some(v);
+                }
+                Err(e) => {
+                    went_wrong(Problem::SpeechDetector);
+                    eprintln!("fsc: VAD unavailable: {e:#}");
+                }
             }
             if self.cfg.smart_turn {
+                let t = Instant::now();
                 match turn::Turn::load(env) {
-                    Ok(t) => self.turn = Some(Arc::new(std::sync::Mutex::new(t))),
-                    Err(e) => eprintln!("fsc: end-of-turn model unavailable, so pauses alone end what's said: {e:#}"),
+                    Ok(m) => {
+                        took(Step::StartEndOfTurn, t.elapsed());
+                        self.turn = Some(Arc::new(std::sync::Mutex::new(m)));
+                    }
+                    Err(e) => {
+                        went_wrong(Problem::EndOfTurn);
+                        eprintln!("fsc: end-of-turn model unavailable, so pauses alone end what's said: {e:#}");
+                    }
                 }
             }
         }
         self.env = env;
         self.load_known();
         self.voice = self.cfg.voice();
-        self.load_voice();
+        if let Some(t) = self.load_voice() {
+            took(Step::StartVoice, t);
+        }
         let t0 = Instant::now();
         let mut cpu_fallback = false;
         let speeds = fsc_core::paths::state_dir().map(|d| d.join("speech-speeds.json"));
@@ -583,7 +613,14 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 }
                 self.stt = Some(Arc::new(s));
             }
-            Err(e) => eprintln!("fsc: speech recognition unavailable: {e:#}"),
+            Err(e) => {
+                went_wrong(Problem::SpeechModel);
+                timings::hearing(timings::Hearing::default());
+                eprintln!("fsc: speech recognition unavailable: {e:#}");
+            }
+        }
+        if self.stt.is_some() {
+            timings::ready();
         }
         (self.emit)(AudioEvent::Ready {
             stt: self.stt.is_some() && self.vad.is_some(),
@@ -606,23 +643,30 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     }
 
     /// Load `self.voice` (none if it isn't downloaded).
-    fn load_voice(&mut self) {
+    /// How long that took, if it's there.
+    fn load_voice(&mut self) -> Option<Duration> {
         self.tts = None;
-        let Some(env) = &self.env else { return };
+        let env = self.env.as_ref()?;
         if !models::voice_ready(&self.voice) {
             eprintln!("fsc: voice {} isn't downloaded", self.voice);
-            return;
+            return None;
         }
         let t0 = Instant::now();
         let loaded = Tts::load(env, &models::piper_path(&self.voice), &models::piper_config_path(&self.voice), self.cfg.speech_rate)
             .and_then(|t| Ok((t.speed(), Voice::start(t)?)));
         match loaded {
             Ok((speed, v)) => {
-                let secs = t0.elapsed().as_secs_f32();
-                eprintln!("fsc: voice {} ready in {secs:.1}s; it makes speech {speed:.1} times as fast as it's said", self.voice);
+                let t = t0.elapsed();
+                eprintln!("fsc: voice {} ready in {:.1}s; it makes speech {speed:.1} times as fast as it's said", self.voice, t.as_secs_f32());
+                timings::voice(&self.voice, speed);
                 self.tts = Some(v);
+                Some(t)
             }
-            Err(e) => eprintln!("fsc: TTS unavailable: {e:#}"),
+            Err(e) => {
+                went_wrong(Problem::Voice);
+                eprintln!("fsc: TTS unavailable: {e:#}");
+                None
+            }
         }
     }
 
@@ -821,6 +865,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             }
             Cmd::WakeEnabled(on) => {
                 self.wake_enabled = on;
+                self.first_watch &= on;
                 eprintln!("fsc: wake word {}", if on { "on" } else { "muted" });
                 if !on {
                     self.watching = None;
@@ -896,6 +941,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         let failed = l.mic.failed();
         if l.live.is_some() && failed {
             // Transcribe what was said before it went.
+            went_wrong(Problem::MicStopped);
             (self.emit)(AudioEvent::Error("microphone stopped".into()));
             if let Some(mut l) = self.listening.take() {
                 l.pcm.extend(fresh);
@@ -910,6 +956,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 if l.started.elapsed() > MIC_START_TIMEOUT {
                     let nothing = answer(l.dictate, String::new());
                     self.listening = None;
+                    went_wrong(Problem::MicSilent);
                     (self.emit)(AudioEvent::Error("microphone sent no audio (muted?)".into()));
                     (self.emit)(nothing);
                 }
@@ -919,6 +966,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             if let Some(v) = self.vad.as_mut() {
                 v.reset();
             }
+            took(Step::MicLive, l.started.elapsed());
             eprintln!("fsc: mic live after {:.1}s", l.started.elapsed().as_secs_f32());
             (self.emit)(AudioEvent::MicLive);
         }
@@ -984,6 +1032,9 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 limit.is_some_and(|d| l.live.is_some_and(|t| t.elapsed() > d))
             }
         };
+        if done && l.speech_start.is_some() {
+            took(Step::PauseEnds, Duration::from_secs_f32(silence as f32 / MIC_RATE as f32));
+        }
         if done && l.follow_up && l.speech_start.is_some() && let Some(below) = l.gate.distant() {
             eprintln!("fsc: ignored what a voice {below:.0} dB quieter than the user's said");
             l.start_over(Gate::new(self.cfg.ignore_quieter_by, self.user));
@@ -1101,16 +1152,19 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         // let go while still speaking) or its thread is gone.
         let ahead = ahead.filter(|r| r.of == (a, b)).and_then(Ahead::wait);
         let waited = ahead.is_some().then(|| t0.elapsed());
-        let (heard, took) = ahead.unwrap_or_else(|| (stt.transcribe(&pcm[a..b]), t0.elapsed()));
+        let (heard, run) = ahead.unwrap_or_else(|| (stt.transcribe(&pcm[a..b]), t0.elapsed()));
         match heard {
             Ok(text) => {
+                let secs = (b - a) as f32 / MIC_RATE as f32;
+                took(hear_step(b - a), run);
+                took(Step::HearWait, waited.unwrap_or(run));
                 // What's dictated may be anything (an address, a password):
                 // only how much.
                 let shown = if dictate { format!("dictated, {} words", text.split_whitespace().count()) } else { format!("{text:?}") };
                 eprintln!(
                     "fsc: transcribed {:.1}s of audio in {:.2}s: {shown}",
-                    (b - a) as f32 / MIC_RATE as f32,
-                    took.as_secs_f32()
+                    secs,
+                    run.as_secs_f32()
                 );
                 if let Some(w) = waited {
                     eprintln!("fsc: begun in the pause, so that held it up for {:.2}s", w.as_secs_f32());
@@ -1158,6 +1212,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 (self.emit)(answer(dictate, turn_words::without_thinking(&text, &language)));
             }
             Err(e) => {
+                went_wrong(Problem::Hearing);
                 (self.emit)(AudioEvent::Error(format!("transcription: {e:#}")));
                 (self.emit)(answer(dictate, String::new()));
             }
@@ -1171,6 +1226,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             (Some(m), false) => {
                 eprintln!("fsc: {m}; waiting for it");
                 self.mic_missing = true;
+                went_wrong(Problem::MicMissing);
                 (self.emit)(AudioEvent::MicMissing(Some(m.0.clone())));
             }
             // Back (opening it may still fail for another reason, which is
@@ -1190,6 +1246,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         if let Some(v) = self.vad.as_mut() {
             v.reset();
         }
+        self.first_watch = false;
         self.listening = Some(Listening {
             mic,
             follow_up,
@@ -1297,6 +1354,9 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             match opened {
                 Ok(mic) => {
                     eprintln!("fsc: watching for the wake phrase");
+                    if std::mem::take(&mut self.first_watch) {
+                        timings::listening();
+                    }
                     self.watch_failed_at = None;
                     if let Some(v) = self.vad.as_mut() {
                         v.reset();
@@ -1306,6 +1366,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 Err(e) => {
                     // Said once; a missing mic is retried every WATCH_RETRY.
                     if e.downcast_ref::<io::MicMissing>().is_none() {
+                        went_wrong(Problem::MicFailed);
                         eprintln!("fsc: wake word mic unavailable: {e:#}");
                     }
                     self.watch_failed_at = Some(Instant::now());
@@ -1318,6 +1379,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         if w.mic.failed() {
             // Unplugged, or the stream died: reopen it (after WATCH_RETRY,
             // so a device that keeps failing isn't hammered).
+            went_wrong(Problem::MicStopped);
             eprintln!("fsc: wake word mic stopped; reopening");
             self.watching = None;
             self.watch_failed_at = Some(Instant::now());

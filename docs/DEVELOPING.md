@@ -211,24 +211,27 @@ The "answered after" lines among those timings split the wait for each answer be
 agent, its tools, your permission and fscd (`fsc-app/src/wait.rs`). The log also names the
 kinds of tool; the report leaves them out.
 
-The tray's **Send performance report…** is something else: a few fixed fields
-(`fsc-core/src/perf.rs`), made from the log and shown in the popup before they're sent
-(`fsc-app/src/controller/reports.rs`). The service that takes them is `server/reports`, a
-Cloudflare Worker with a D1 database, and it refuses any field it doesn't know. To add one,
-change `Report`, `service.js` and `example.json` (both sides' tests read that), and deploy
-the service before releasing the app:
+The tray's **Send performance report…** is something else: what kind of PC it is, and how
+long each step took over the last week. fscd counts those as it goes
+(`fsc-core/src/timings.rs`): a fixed list of steps and problems with numbers beside them,
+which has no way to take any text. `fsc-core/src/perf.rs` makes the report of it, and
+`fsc-app/src/controller/reports.rs` shows it in the popup and sends it on a click.
+
+To time another step, add it to `Step`, call `took` where it happens, and add its name to
+`STEPS` in `server/reports/service.js` and to `example.json` (both sides' tests read that).
+The service, a Cloudflare Worker with a D1 database, refuses any name or field it doesn't
+know, so deploy it before releasing the app:
 
 ```sh
 node --test server/reports/test.mjs     # nothing online; needs Node 22.13 or newer
+node server/reports/read.mjs            # what's been sent, by type of PC, slowest steps first
 cd server/reports
 npx wrangler dev --local                # try it: FSC_REPORT_URL=http://127.0.0.1:8787/v1/report fscd
 npx wrangler deploy                     # needs `npx wrangler login`
-npx wrangler d1 execute fsc-reports --remote --command "SELECT day, report FROM reports"
 ```
 
 A new database needs `npx wrangler d1 create fsc-reports`, then `d1 execute fsc-reports
 --file schema.sql`, with `--local` for trying it and `--remote` for the real one.
-`cargo test -p fsc-core send_one_from_here -- --ignored --nocapture` sends a real report.
 
 `fsc report`'s code is `crates/fsc-audio/src/report.rs` (`fscd --report`) and
 `crates/fsc-cli/src/report.rs`. `cargo test -p fsc-audio --release -- --ignored reply_`

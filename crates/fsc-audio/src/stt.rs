@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 use fsc_core::models::SpeechModels;
+use fsc_core::timings::{self, Problem, Step, took, went_wrong};
 use crate::speeds::{self, SlowCpu, Speeds};
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState};
 
@@ -36,6 +37,8 @@ pub struct Stt {
 
 /// A whisper model, ready to run.
 struct Model {
+    /// Its file's name.
+    name: String,
     _ctx: WhisperContext,
     state: Mutex<WhisperState>,
     on_cpu: bool,
@@ -237,6 +240,14 @@ enum NoGpu {
     Other(String),
 }
 
+/// Do `f`, a step of the start.
+fn timed<T>(step: Step, f: impl FnOnce() -> T) -> T {
+    let t = Instant::now();
+    let done = f();
+    took(step, t.elapsed());
+    done
+}
+
 /// The usual models on the GPU. `Err` says why the CPU should do it: the GPU
 /// didn't start or, when there are smaller models to turn to, is too slow or
 /// can't hold them.
@@ -249,9 +260,10 @@ fn load_on_gpu(m: &SpeechModels) -> Result<std::result::Result<(Model, Option<Mo
     let has_smaller = m.cpu.as_ref().is_some_and(|(p, _)| p.exists());
     // The small one first: if that's slow, the big one needn't be tried,
     // which could take half a minute.
-    let wake = m.wake.as_deref().and_then(|p| match Model::load(p, true) {
+    let wake = m.wake.as_deref().and_then(|p| match timed(Step::StartWakeModel, || Model::load(p, true)) {
         Ok(w) => Some(w),
         Err(e) => {
+            went_wrong(Problem::WakeModel);
             eprintln!("fsc: wake phrase model unavailable ({e:#}); the main model listens for it");
             None
         }
@@ -260,12 +272,12 @@ fn load_on_gpu(m: &SpeechModels) -> Result<std::result::Result<(Model, Option<Mo
         return didnt_start();
     }
     if let Some(w) = &wake {
-        let t = w.time(SLOW_SMALL_ON_GPU);
+        let t = timed(Step::StartWakeTest, || w.time(SLOW_SMALL_ON_GPU));
         if has_smaller && t > SLOW_SMALL_ON_GPU {
             return too_slow(t);
         }
     }
-    let main = match Model::load(&m.main, true) {
+    let main = match timed(Step::StartMainModel, || Model::load(&m.main, true)) {
         Ok(main) => main,
         Err(e) if has_smaller => return Ok(Err(NoGpu::Other(format!("{e:#} (on {})", gpu_name())))),
         Err(e) => return Err(e),
@@ -273,7 +285,7 @@ fn load_on_gpu(m: &SpeechModels) -> Result<std::result::Result<(Model, Option<Mo
     if gpu_failed() {
         return didnt_start();
     }
-    let t = main.time(SLOW_ON_GPU);
+    let t = timed(Step::StartMainTest, || main.time(SLOW_ON_GPU));
     if has_smaller && t > SLOW_ON_GPU {
         return too_slow(t);
     }
@@ -287,9 +299,9 @@ fn load_on_gpu(m: &SpeechModels) -> Result<std::result::Result<(Model, Option<Mo
 fn load_on_cpu(m: &SpeechModels, speeds: &mut Speeds) -> Result<(Model, Option<Model>, PathBuf, Option<PathBuf>)> {
     if let Some(known) = speeds.cpu
         && let Some(p) = m.slow.as_ref().filter(|p| p.exists())
-        && let Ok(mut smaller) = Model::load(p, false)
+        && let Ok(mut smaller) = timed(Step::StartMainModel, || Model::load(p, false))
     {
-        let t = smaller.time(Duration::MAX / 4);
+        let t = timed(Step::StartMainTest, || smaller.time(Duration::MAX / 4));
         if known.holds(t) {
             smaller.fit(t);
             eprintln!("fsc: using {} ({:.1}s for a word; the bigger one was too slow here: voice.slow_cpu_model)", file_name(p), t.as_secs_f32());
@@ -298,7 +310,7 @@ fn load_on_cpu(m: &SpeechModels, speeds: &mut Speeds) -> Result<(Model, Option<M
         eprintln!("fsc: this CPU is quicker than it was; trying the bigger model again");
     }
     speeds.cpu = None;
-    let small = m.cpu.as_ref().filter(|(p, _)| p.exists()).and_then(|(p, wake)| match Model::load(p, false) {
+    let small = m.cpu.as_ref().filter(|(p, _)| p.exists()).and_then(|(p, wake)| match timed(Step::StartMainModel, || Model::load(p, false)) {
         Ok(model) => Some((model, p.clone(), wake.as_deref())),
         Err(e) => {
             eprintln!("fsc: voice.cpu_model {} didn't load ({e:#}); using {} instead", p.display(), m.main.display());
@@ -307,19 +319,19 @@ fn load_on_cpu(m: &SpeechModels, speeds: &mut Speeds) -> Result<(Model, Option<M
     });
     let (mut main, path, wake) = match small {
         Some(s) => s,
-        None => (Model::load(&m.main, false)?, m.main.clone(), m.wake.as_deref()),
+        None => (timed(Step::StartMainModel, || Model::load(&m.main, false))?, m.main.clone(), m.wake.as_deref()),
     };
-    let t = main.time(SLOW_ON_CPU);
+    let t = timed(Step::StartMainTest, || main.time(SLOW_ON_CPU));
     main.fit(t);
     if t > SLOW_ON_CPU
         && let Some(p) = m.slow.as_ref().filter(|p| p.exists())
     {
         // Two at once would take the memory of both.
         drop(main);
-        match Model::load(p, false) {
+        match timed(Step::StartMainModel, || Model::load(p, false)) {
             Ok(mut smaller) => {
                 // The better of two, as it's what later starts go by.
-                let smaller_t = smaller.time(Duration::MAX / 4).min(smaller.time(Duration::MAX / 4));
+                let smaller_t = timed(Step::StartMainTest, || smaller.time(Duration::MAX / 4).min(smaller.time(Duration::MAX / 4)));
                 smaller.fit(smaller_t);
                 speeds.cpu = (t < FAILED && smaller_t < FAILED).then_some(SlowCpu { bigger: t, smaller: smaller_t });
                 eprintln!(
@@ -333,15 +345,16 @@ fn load_on_cpu(m: &SpeechModels, speeds: &mut Speeds) -> Result<(Model, Option<M
             }
             Err(e) => eprintln!("fsc: voice.slow_cpu_model {} didn't load: {e:#}", p.display()),
         }
-        main = Model::load(&path, false)?;
+        main = timed(Step::StartMainModel, || Model::load(&path, false))?;
         main.fit(t);
     }
-    let wake = wake.and_then(|p| match Model::load(p, false) {
+    let wake = wake.and_then(|p| match timed(Step::StartWakeModel, || Model::load(p, false)) {
         Ok(mut w) => {
-            w.fit(w.time(Duration::MAX / 4));
+            w.fit(timed(Step::StartWakeTest, || w.time(Duration::MAX / 4)));
             Some(w)
         }
         Err(e) => {
+            went_wrong(Problem::WakeModel);
             eprintln!("fsc: wake phrase model unavailable ({e:#}); the main model listens for it");
             None
         }
@@ -371,20 +384,21 @@ impl Stt {
         let known = file.map(|f| Speeds::read(f, &key)).unwrap_or_default();
         let mut speeds = known.clone();
         let on_gpu = if !gpu {
-            Err("voice.gpu is off".to_string())
+            Err(("voice.gpu is off".to_string(), "turned off"))
         } else if gpus().is_empty() {
-            Err("no Vulkan GPU found (is your graphics driver's Vulkan package installed?)".into())
+            Err(("no Vulkan GPU found (is your graphics driver's Vulkan package installed?)".into(), "none found"))
         } else if let Some(g) = known.gpu.filter(|g| g.sure) {
-            Err(format!("{} was too slow for it ({:.1}s) when last tried", gpu_name(), g.took.as_secs_f32()))
+            Err((format!("{} was too slow for it ({:.1}s) when last tried", gpu_name(), g.took.as_secs_f32()), "too slow"))
         } else {
             load_on_gpu(m)?.map_err(|why| match why {
-                NoGpu::Other(why) => why,
+                NoGpu::Other(why) => (why, "didn't start"),
                 NoGpu::Slow(t) => {
                     speeds.gpu_was_slow(t);
-                    format!("{} is too slow for it ({:.1}s)", gpu_name(), t.as_secs_f32())
+                    (format!("{} is too slow for it ({:.1}s)", gpu_name(), t.as_secs_f32()), "too slow")
                 }
             })
         };
+        let gpu_problem = on_gpu.as_ref().err().map(|(_, short)| *short);
         let (main, wake, path, wants) = match on_gpu {
             Ok((main, wake)) => {
                 // It was only busy last time, if it was slow.
@@ -392,7 +406,7 @@ impl Stt {
                 eprintln!("fsc: speech recognition runs on the GPU: {}", gpu_name());
                 (main, wake, m.main.clone(), None)
             }
-            Err(why) => {
+            Err((why, _)) => {
                 eprintln!("fsc: speech recognition runs on the CPU: {why}");
                 eprintln!("fsc: its CPU code uses {}, with {} threads", crate::cpu::features(), crate::cpu::threads());
                 let (main, wake, path, wants) = load_on_cpu(m, &mut speeds)?;
@@ -409,6 +423,13 @@ impl Stt {
         {
             speeds.write(f, &key);
         }
+        timings::hearing(timings::Hearing {
+            gpu: (!gpus().is_empty()).then(gpu_name),
+            gpu_problem,
+            cpu_code: gpu_problem.map(|_| crate::cpu::features()),
+            model: file_name(&path),
+            wake_model: wake.as_ref().map(|w| w.name.clone()),
+        });
         Ok(Self {
             main,
             wake,
@@ -543,7 +564,7 @@ impl Model {
         let state = ctx.create_state().map_err(|e| anyhow!("{e}"))?;
         // On the GPU it's fast enough as it is.
         let short_window = (!gpu && fsc_core::models::is_small(path)).then_some(LEAST_WINDOW);
-        Ok(Self { _ctx: ctx, state: Mutex::new(state), on_cpu: !gpu, short_window, took: AtomicU32::new(0) })
+        Ok(Self { name: file_name(path), _ctx: ctx, state: Mutex::new(state), on_cpu: !gpu, short_window, took: AtomicU32::new(0) })
     }
 
     /// How long it takes over a second of silence, after a first run to warm

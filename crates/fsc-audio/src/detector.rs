@@ -100,6 +100,10 @@ pub(crate) struct Job {
     /// Samples transcribed.
     pub(crate) len: usize,
     pub(crate) level: Level,
+    /// When it had that audio.
+    pub(crate) since: Instant,
+    /// When the segment ended, for a finished one.
+    pub(crate) ended: Option<Instant>,
     pub(crate) rx: Later<Heard>,
     /// What came back on `rx`, if it was looked at before `poll`.
     pub(crate) got: Option<Heard>,
@@ -213,16 +217,19 @@ impl WakeDetector {
                         self.live_said = Some(text);
                     }
                     if step.done || seg.len() >= max_len {
+                        if self.heard {
+                            took(Step::PauseEnds, Duration::from_secs_f32(self.pause.silence as f32 / MIC_RATE as f32));
+                        }
                         self.live = None;
                         let seg = self.seg.take().unwrap_or_default();
                         self.onset.reset();
                         self.check = Check::Done;
                         self.finishing |= self.heard;
                         match self.ahead.take() {
-                            Some(job) => self.jobs.push_back(Job { len: seg.len(), level: self.gate.said(), ..job }),
+                            Some(job) => self.jobs.push_back(Job { len: seg.len(), level: self.gate.said(), ended: Some(Instant::now()), ..job }),
                             None => {
                                 let job = self.transcribe(stt, seg, true, phrase);
-                                self.jobs.extend(job);
+                                self.jobs.extend(job.map(|job| Job { ended: Some(Instant::now()), ..job }));
                             }
                         }
                     } else if self.heard
@@ -291,6 +298,7 @@ impl WakeDetector {
         let known = self.known.clone();
         let (head, head_lead) = self.heard_head;
         let len = audio.len();
+        let since = Instant::now();
         let spawned = Later::spawn("fsc-wake-stt", move || {
                 stt.wait_for_speech();
                 // Other talk going on (a TV, a call) is hardly ever the
@@ -301,6 +309,9 @@ impl WakeDetector {
                     Some(text) if !wake::nearly(&text, &phrase) => text,
                     _ => stt.hear(Listen::Wake, &audio, &stop).unwrap_or_default(),
                 };
+                if !done {
+                    took(Step::WakeCheck, since.elapsed());
+                }
                 let language = stt.language();
                 let found = wake::match_wake_after(&text, &phrase, lead, &language);
                 let said_more = found.as_ref().is_some_and(|r| !r.trim().is_empty());
@@ -342,6 +353,10 @@ impl WakeDetector {
                 // Whose voice that was, if it may wake FSC: only then worth asking.
                 let maybe = found.is_some() || confirmed || (done && heard_early && main.is_some());
                 let voice = known.filter(|_| maybe).and_then(|k| k.like(&audio));
+                // The phrase and what's asked with it.
+                if done && maybe {
+                    took(hear_step(len), since.elapsed());
+                }
                 Heard { text, main, differs, confirmed, voice }
             });
         match spawned {
@@ -352,6 +367,8 @@ impl WakeDetector {
                 heard: self.heard,
                 len,
                 level: self.gate.said(),
+                since,
+                ended: None,
                 rx,
                 got: None,
                 _wanted: wanted,
@@ -388,6 +405,9 @@ impl WakeDetector {
                     self.dropped = job.heard;
                     self.other_voice = true;
                     continue;
+                }
+                if let Some(t) = job.ended.filter(|_| would) {
+                    took(Step::HearWait, t.elapsed());
                 }
                 if let Some(v) = voice.filter(|_| would) {
                     eprintln!("fsc: the wake phrase was in the user's voice ({v:.2} like theirs)");
@@ -447,6 +467,9 @@ impl WakeDetector {
                 // with more to go by, and the popup stays shut meanwhile.
                 self.spotted = (job.lead == wake::Lead::Fillers || confirmed) && other.is_none();
                 self.spot_heard = heard.clone();
+                if self.spotted {
+                    took(Step::WakeHeard, job.since.elapsed());
+                }
             } else if wake::could_start(&heard, phrase) {
                 // Maybe mid-phrase ("hey, uh... fishsticks and"): look again later.
                 self.check = Check::Due(seg.len() + RECHECK);

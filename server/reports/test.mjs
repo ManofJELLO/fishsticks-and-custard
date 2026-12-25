@@ -5,7 +5,8 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import worker from "./index.js";
-import { network, PER_ADDRESS, PER_DAY, tidy, today } from "./service.js";
+import { summary } from "./read.mjs";
+import { network, PER_ADDRESS, PER_DAY, PROBLEMS, STEPS, tidy, today } from "./service.js";
 
 function fresh() {
   const db = new DatabaseSync(":memory:");
@@ -37,10 +38,16 @@ test("keeps what FSC sends, and only that", async () => {
   assert.ok(!JSON.stringify(["reports", "counts", "salts"].map((t) => rows(db, t))).includes("192.0.2.1"));
 });
 
+test("knows the names FSC has, and no others", () => {
+  const { steps, problems } = JSON.parse(example);
+  assert.deepEqual(STEPS, steps.map((s) => s.what));
+  assert.deepEqual(PROBLEMS, problems.map((p) => p.what));
+});
+
 test("refuses what isn't a report", async () => {
   const { db, env } = fresh();
   const but = (change) => JSON.stringify({ ...JSON.parse(example), ...change });
-  for (const bad of ["", "no", "[]", "null", "{}", but({ extra: 1 }), but({ system: 5 }), but({ system: "x".repeat(121) }), but({ system: "a\nb" }), but({ format: 2 }), but({ threads: -1 }), but({ waits: [{ what: "x" }] }), but({ start: { secret: "x" } }), '{"__proto__":{},"format":1,"version":"1.0.0","system":"x"}']) {
+  for (const bad of ["", "no", "[]", "null", "{}", but({ extra: 1 }), but({ system: 5 }), but({ system: "x".repeat(121) }), but({ system: "a\nb" }), but({ format: 2 }), but({ threads: -1 }), but({ steps: [{ what: "start: ready" }] }), but({ problems: [{ what: "secret", times: 1 }] }), but({ steps: [{ ...JSON.parse(example).steps[0], what: "secret" }] }), '{"__proto__":{},"format":1,"version":"1.0.0","system":"x"}']) {
     assert.equal((await post(env, bad)).status, 400, bad);
   }
   assert.equal((await post(env, "x".repeat(9000))).status, 413);
@@ -88,4 +95,14 @@ test("deletes yesterday's counts, and reports after a year", async () => {
   await tidy(env, "2026-12-25");
   const days = (t) => rows(db, t).map((r) => r.day);
   assert.deepEqual([days("counts"), days("salts"), days("reports")], [["2026-12-25"], ["2026-12-25"], ["2025-12-25", "2026-12-25"]]);
+});
+
+test("the summary goes by type of PC and version, slowest first", () => {
+  const one = JSON.parse(example);
+  const old = { format: 1, version: "0.30.0", system: "Arch Linux (x86_64)", processor: "x", hearing_on: "GPU", gpu: "Some GPU" };
+  const [linux, windows] = summary([one, one, old]);
+  assert.deepEqual([linux.name, linux.steps], ["Linux, Some GPU, FSC 0.30.0", []]);
+  assert.equal(windows.name, "Windows, CPU (2 cores), FSC 0.30.0");
+  assert.deepEqual(windows.steps[0], { what: "start: ready", middle: 34000, slow: 41000, reports: 2 });
+  assert.equal(windows.problems[0].times, 4);
 });

@@ -841,9 +841,11 @@ mic) for listening: choose it in the tray's **Microphone** menu.
 - **Performance reports:** sent only when you choose **Send performance report…** in the
   tray menu and click **SEND**. The popup first shows all of what goes: FSC's version,
   your system, processor, memory and graphics card, the speech models in use, what kind of
-  microphone and speaker you have (such as USB, never their names), and how long things
-  took. Nothing you said is in it, nor anything that says who you are or ties two reports
-  together, so one can't be picked out and deleted later; all are deleted after 12 months.
+  microphone and speaker you have (such as USB, never their names), how long each step took
+  over the last week (starting, hearing the wake phrase and you, answering, speaking), and
+  how often something went wrong. Those are only numbers beside a fixed list of names, kept
+  in `timings.json` on your computer until you send them. Nothing you said is in it, nor
+  anything that says who you are or ties two reports together, so one can't be picked out and deleted later; all are deleted after 12 months.
   They go to a small service of ours at Cloudflare
   ([its code](server/reports/service.js)). To limit how many come in, it keeps a scrambled
   form of your internet address, which it deletes the next day (Cloudflare's own backups

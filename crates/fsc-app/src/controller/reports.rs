@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use fsc_core::ipc::Reply;
 use fsc_core::perf::{self, Here, Outcome, Report, Sent};
+use fsc_core::timings;
 use fsc_core::ui_text::tr;
 
 use super::{Controller, Effect};
@@ -82,13 +83,12 @@ impl Controller {
         let (tx, mic) = (self.events.clone(), self.st.mic.clone());
         // Off this thread: it asks the sound system what the devices are.
         std::thread::spawn(move || {
-            let log = crate::log::path().and_then(|p| std::fs::read(p).ok()).unwrap_or_default();
             // A sound system that doesn't answer isn't waited for.
             let (say, said) = std::sync::mpsc::channel();
             std::thread::spawn(move || say.send(fsc_audio::device_kinds(&mic)));
             let (microphone, speaker) = said.recv_timeout(SOUND_WAIT).unwrap_or(("unknown", "unknown"));
             let here = Here { version: env!("CARGO_PKG_VERSION"), microphone, speaker };
-            let json = Report::new(&here, &String::from_utf8_lossy(&log)).json();
+            let json = Report::new(&here, timings::seen().as_ref()).json();
             let _ = tx.send_blocking(AppEvent::Report(ReportEvent::Gathered(json)));
         });
         Reply::state("the popup shows the report, and asks whether to send it")

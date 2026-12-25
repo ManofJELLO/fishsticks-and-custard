@@ -33,6 +33,7 @@ impl LiveRun {
                 since += more.len();
                 let mut live = lock();
                 if let Err(e) = live.hear(&mut stream, &more) {
+                    went_wrong(Problem::LiveText);
                     eprintln!("fsc: live text stopped: {e:#}");
                     return;
                 }
@@ -47,7 +48,8 @@ impl LiveRun {
                         }
                         Ok(_) => {}
                         Err(e) => {
-                            eprintln!("fsc: live text stopped: {e:#}");
+                            went_wrong(Problem::LiveText);
+                    eprintln!("fsc: live text stopped: {e:#}");
                             return;
                         }
                     }
@@ -129,12 +131,14 @@ impl LiveModel {
                 self.loading = None;
                 return match got {
                     Ok(m) => {
+                        timings::took(Step::LiveText, took);
                         eprintln!("fsc: live text in {code}, loaded in {:.2}s", took.as_secs_f32());
                         let m = Arc::new(std::sync::Mutex::new(m));
                         self.loaded = Some((code, m.clone()));
                         Some(m)
                     }
                     Err(why) => {
+                        went_wrong(Problem::LiveText);
                         eprintln!("fsc: no live text in {code}: {why}");
                         self.failed = Some(code);
                         None

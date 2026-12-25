@@ -6,6 +6,8 @@
 
 use std::time::{Duration, Instant};
 
+use fsc_core::timings::{Step, took};
+
 /// How many tools the line names.
 const NAMED: usize = 8;
 
@@ -116,6 +118,18 @@ impl Wait {
     /// The turn is over and its first words, if spoken, were heard.
     pub fn known(&self) -> bool {
         self.over && self.saying.is_none()
+    }
+
+    /// Keep the times of an answer, for the performance report.
+    pub fn time(&self) {
+        let Some(spent) = self.began else { return };
+        took(Step::AnswerAll, spent.iter().sum());
+        for (on, step) in [(On::Agent, Step::AnswerAi), (On::Tools, Step::AnswerTools), (On::User, Step::AnswerPermission), (On::Fsc, Step::AnswerFsc)] {
+            // Only where there were tools, or permission was asked.
+            if !spent[on as usize].is_zero() {
+                took(step, spent[on as usize]);
+            }
+        }
     }
 
     /// For the log. Anything that isn't a number comes after a semicolon:

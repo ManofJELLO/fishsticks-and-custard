@@ -15,6 +15,8 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use fsc_core::timings::{Problem, Step, took, went_wrong};
+
 pub const MIC_RATE: u32 = 16_000;
 
 /// The mic named in `voice.input_device` isn't there (unplugged, switched
@@ -436,7 +438,9 @@ impl Mic {
     pub fn open(device_name: &str) -> Result<Self> {
         let buf: Arc<Mutex<Vec<f32>>> = Arc::default();
         let trouble = Arc::new(AtomicU8::new(Trouble::None as u8));
+        let t = Instant::now();
         let stream = mic_stream(device_name, &buf, &trouble)?;
+        took(Step::MicOpens, t.elapsed());
         Ok(Self {
             device: device_name.to_string(),
             stream: Some(stream),
@@ -820,6 +824,7 @@ fn build_output(
                 }
                 return;
             }
+            went_wrong(Problem::SpeakerFailed);
             eprintln!("fsc: output error: {e}");
             dead.store(true, Ordering::Relaxed);
         }

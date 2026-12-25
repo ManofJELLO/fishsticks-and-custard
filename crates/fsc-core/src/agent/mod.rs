@@ -634,6 +634,7 @@ impl<B: Backend, F: Fn(AgentEvent)> Session<B, F> {
                 self.apply(events);
             }
             Err(e) => {
+                crate::timings::went_wrong(crate::timings::Problem::AiStart);
                 eprintln!("fsc: could not start {}: {e}", self.backend.program());
                 self.start_error = Some(e);
                 self.start_failed = Some(std::time::Instant::now());

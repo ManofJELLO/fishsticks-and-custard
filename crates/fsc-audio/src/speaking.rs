@@ -158,10 +158,15 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                         s.player.enqueue(&pcm);
                         s.idle_since = None;
                         if let Some(t) = s.dry_since.take() {
+                            took(Step::SpeechGap, t.elapsed());
                             s.dry = (s.dry.0 + 1, s.dry.1 + t.elapsed());
                         }
                         if !s.active {
                             s.active = true;
+                            if let Some(t) = s.asked {
+                                took(Step::FirstSound, t.elapsed());
+                            }
+                            took(Step::SoundDelay, s.player.latency());
                             eprintln!(
                                 "fsc: speaking after {:.2}s (mic held: {}, output latency {} ms)",
                                 s.asked.map_or(0.0, |t| t.elapsed().as_secs_f32()),
@@ -176,6 +181,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                         s.making = false;
                         s.dry_since = None;
                         if let Err(e) = end {
+                            went_wrong(Problem::Speaking);
                             (self.emit)(AudioEvent::Error(format!("speech: {e:#}")));
                         }
                         // Nothing playing and nothing left: report done so the UI moves on.

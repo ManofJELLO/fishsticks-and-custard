@@ -19,6 +19,7 @@ use fsc_core::config::{self as config, Anchor, AgentKind, Config, OnlyMyVoice, P
 use fsc_core::ipc::{Command, Reply};
 use fsc_core::lang::{self, Language, Spoken};
 use fsc_core::permission::{self, Answer, PermissionAsk};
+use fsc_core::timings::{self, Problem, Step};
 use fsc_core::ui_text::{fill, tr, upper};
 
 mod asides;
@@ -3045,6 +3046,7 @@ impl Controller {
         if quiet && self.session_idle() {
             self.rotate_session();
         }
+        timings::keep();
         // A new day: reports can be sent again.
         self.push_tray();
     }
@@ -3098,6 +3100,7 @@ impl Controller {
             return;
         }
         self.st.spot = Spot::None;
+        timings::went_wrong(Problem::FalseWake);
         self.st.viz.set_spectrum(None);
         // Not while it's in use: something typed, a reply, a question.
         let st = &self.st;
@@ -3472,6 +3475,7 @@ impl Controller {
     /// Log where the wait for the answer went, once that's all known.
     fn log_wait(&mut self) {
         if let Some(w) = self.st.wait.take_if(|w| w.known()) {
+            w.time();
             eprintln!("fsc: {}", w.line(self.st.agent.name()));
         }
     }
@@ -3777,6 +3781,12 @@ impl Controller {
     pub fn on_screen(&mut self) {
         if let Some(a) = self.showing.take() {
             let by = if a.by.is_empty() { String::new() } else { format!(" ({})", a.by) };
+            let step = match a.by {
+                "wake phrase" => Step::PopupWake,
+                "key" => Step::PopupKey,
+                _ => Step::PopupOther,
+            };
+            timings::took(step, a.at.elapsed());
             eprintln!("fsc: popup on screen after {:.3}s{by}", a.at.elapsed().as_secs_f32());
         }
     }

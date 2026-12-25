@@ -104,6 +104,72 @@ pub fn memory_gb() -> Option<u32> {
     bytes.map(|b| (b as f64 / (1u64 << 30) as f64).round() as u32)
 }
 
+/// How many cores the processor has (not threads), if it can be told.
+pub fn cores() -> Option<u32> {
+    #[cfg(target_os = "linux")]
+    {
+        let cpus = std::fs::read_dir("/sys/devices/system/cpu").ok()?;
+        // Threads of one core name the same siblings.
+        let cores: std::collections::HashSet<String> =
+            cpus.flatten().filter_map(|c| std::fs::read_to_string(c.path().join("topology/thread_siblings_list")).ok()).collect();
+        (!cores.is_empty()).then_some(cores.len() as u32)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let out = std::process::Command::new("/usr/sbin/sysctl").args(["-n", "hw.physicalcpu"]).output().ok()?;
+        String::from_utf8(out.stdout).ok()?.trim().parse().ok()
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::SystemInformation::{GetLogicalProcessorInformation, RelationProcessorCore, SYSTEM_LOGICAL_PROCESSOR_INFORMATION};
+        let each = std::mem::size_of::<SYSTEM_LOGICAL_PROCESSOR_INFORMATION>();
+        let mut bytes = 0u32;
+        // SAFETY: asked first how much room it needs, then given that much;
+        // it says how much of it it filled.
+        unsafe {
+            GetLogicalProcessorInformation(std::ptr::null_mut(), &mut bytes);
+            let mut all: Vec<SYSTEM_LOGICAL_PROCESSOR_INFORMATION> = vec![std::mem::zeroed(); (bytes as usize).div_ceil(each)];
+            if all.is_empty() || GetLogicalProcessorInformation(all.as_mut_ptr(), &mut bytes) == 0 {
+                return None;
+            }
+            Some(all.iter().take(bytes as usize / each).filter(|p| p.Relationship == RelationProcessorCore).count() as u32)
+        }
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    None
+}
+
+/// How much memory this program is using, in MB.
+pub fn own_memory_mb() -> Option<u32> {
+    #[cfg(target_os = "linux")]
+    let kb: u64 = {
+        let status = std::fs::read_to_string("/proc/self/status").ok()?;
+        status.lines().find_map(|l| l.strip_prefix("VmRSS:"))?.trim().strip_suffix("kB")?.trim().parse().ok()?
+    };
+    #[cfg(target_os = "macos")]
+    let kb: u64 = {
+        let out = std::process::Command::new("/bin/ps").args(["-o", "rss=", "-p", &std::process::id().to_string()]).output().ok()?;
+        String::from_utf8(out.stdout).ok()?.trim().parse().ok()?
+    };
+    #[cfg(windows)]
+    let kb: u64 = {
+        use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+        use windows_sys::Win32::System::Threading::GetCurrentProcess;
+        // SAFETY: a plain struct of numbers, whose size is given with it.
+        unsafe {
+            let mut m: PROCESS_MEMORY_COUNTERS = std::mem::zeroed();
+            let size = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+            if K32GetProcessMemoryInfo(GetCurrentProcess(), &mut m, size) == 0 {
+                return None;
+            }
+            m.WorkingSetSize as u64 / 1024
+        }
+    };
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    let kb: u64 = return None;
+    Some((kb / 1024) as u32)
+}
+
 /// Windows' build number ("26100"), which tells 10 from 11.
 pub fn windows_build() -> Option<String> {
     #[cfg(windows)]

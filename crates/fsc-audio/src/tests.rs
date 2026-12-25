@@ -1176,7 +1176,7 @@ fn a_dropped_spot_keeps_what_was_heard() {
     det.check = Check::Waiting;
     let job = |det: &WakeDetector, done: bool, text: &str| {
         let rx = Later::ready(Heard { text: text.to_string(), ..Heard::default() });
-        Job { generation: det.generation, done, lead: wake::Lead::Fillers, heard: det.heard, len: EARLY_CHECK, level: Level::default(), rx, got: None, _wanted: Wanted::default() }
+        Job { generation: det.generation, done, lead: wake::Lead::Fillers, heard: det.heard, len: EARLY_CHECK, level: Level::default(), since: Instant::now(), ended: None, rx, got: None, _wanted: Wanted::default() }
     };
     let early = job(&det, false, "Fish sticks and custard");
     det.jobs.push_back(early);
@@ -1200,7 +1200,7 @@ fn a_spot_the_whole_transcript_lost_stands_when_heard_again() {
     det.check = Check::Waiting;
     let job = |det: &WakeDetector, done: bool, heard: Heard| {
         let rx = Later::ready(heard);
-        Job { generation: det.generation, done, lead: wake::Lead::Fillers, heard: det.heard, len: EARLY_CHECK, level: Level::default(), rx, got: None, _wanted: Wanted::default() }
+        Job { generation: det.generation, done, lead: wake::Lead::Fillers, heard: det.heard, len: EARLY_CHECK, level: Level::default(), since: Instant::now(), ended: None, rx, got: None, _wanted: Wanted::default() }
     };
     let early = job(&det, false, Heard { text: "Fishsticks And Custard.".into(), ..Heard::default() });
     det.jobs.push_back(early);
@@ -1226,7 +1226,7 @@ fn a_spot_over_other_speech_opens_the_popup_only_when_heard_again() {
     let lead = wake::Lead::Any(OVERLAP_LEADING_WORDS);
     let job = |det: &WakeDetector, done: bool, heard: Heard| {
         let rx = Later::ready(heard);
-        Job { generation: det.generation, done, lead: det.lead, heard: det.heard, len: OVERLAP + RECHECK, level: Level::default(), rx, got: None, _wanted: Wanted::default() }
+        Job { generation: det.generation, done, lead: det.lead, heard: det.heard, len: OVERLAP + RECHECK, level: Level::default(), since: Instant::now(), ended: None, rx, got: None, _wanted: Wanted::default() }
     };
     let echo = "Hi, I'm Fishsticks And Custard.";
     for confirmed in [false, true] {

@@ -1,7 +1,8 @@
 //! The performance report people can send from the tray menu ("Send
-//! performance report…"): what PC it is, and how quick FSC is on it. These
-//! fields and nothing else: no log lines, no device names, nothing said, and
-//! nothing that ties one report to another. The popup shows all of it before
+//! performance report…"): what kind of PC it is, how long each step takes on it
+//! and what goes wrong (`timings.rs`). These fields and nothing else: no log
+//! lines, no device names, nothing said, and nothing that ties one report to
+//! another. The popup shows all of it before
 //! it goes. The service that takes it is in `server/reports`, and refuses a
 //! field it doesn't know: change both together.
 
@@ -12,6 +13,7 @@ use anyhow::{Context, bail};
 use serde::de::{MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::timings::{Problem, Seen, Step};
 use crate::{model_hashes, paths, system};
 
 const URL: &str = "https://fsc-reports.custardfish.workers.dev/v1/report";
@@ -30,9 +32,14 @@ pub struct Report {
     pub version: String,
     pub system: String,
     pub processor: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cores: Option<u32>,
     pub threads: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub memory_gb: Option<u32>,
+    /// What FSC itself is using.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fsc_memory_mb: Option<u32>,
     /// "GPU" or "CPU": where whisper runs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hearing_on: Option<String>,
@@ -46,6 +53,9 @@ pub struct Report {
     /// Its file's name, or "other" for one that isn't ours.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hearing_model: Option<String>,
+    /// The wake phrase's own, if it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wake_model: Option<String>,
     /// "medium", "high": not which voice, which would say the language.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub voice_quality: Option<String>,
@@ -55,38 +65,34 @@ pub struct Report {
     /// What kind: "USB", "Bluetooth", "built-in"...
     pub microphone: String,
     pub speaker: String,
-    pub start: Start,
-    pub speech: Speech,
-    pub waits: Vec<Wait>,
+    /// Over the last week (`timings::DAYS`), with this version and models.
+    pub steps: Vec<Timed>,
+    pub problems: Vec<Went>,
 }
 
-/// How long starting took.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Start {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub voice_s: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub hearing_s: Option<f32>,
-    /// From fscd starting until it could hear the wake phrase.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub listening_after_s: Option<u32>,
-}
-
-/// Replies read aloud, and those that paused because the voice wasn't made
-/// in time.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Speech {
-    pub replies: u32,
-    pub with_pauses: u32,
-    pub pauses: u32,
-    pub in_all_s: f32,
-}
-
-/// One kind of wait: how often, the middle one, the longest.
+/// One step: how often, and how long the middle one, the slowest tenth and
+/// the longest took.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct Timed {
+    pub what: String,
+    pub times: u32,
+    pub middle_ms: u32,
+    pub slowest_tenth_ms: u32,
+    pub longest_ms: u32,
+}
+
+/// Something that went wrong, and how often.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Went {
+    pub what: String,
+    pub times: u32,
+}
+
+/// One kind of wait in the log, for `fsc report`: how often, the middle one,
+/// the longest.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Wait {
     pub what: String,
     pub times: u32,
@@ -102,88 +108,52 @@ pub struct Here<'a> {
 }
 
 impl Report {
-    /// This PC, and what `log` (this run's) says of how quick it was.
-    pub fn new(here: &Here, log: &str) -> Self {
-        let mut r = Self::of(here, log);
+    /// This PC, and what's known of how quick FSC is on it.
+    pub fn new(here: &Here, seen: Option<&Seen>) -> Self {
+        let mut r = Self::of(here, seen);
         r.system = match system::windows_build() {
             Some(build) => short(&format!("{}, build {build}", system::describe())),
             None => short(system::describe()),
         };
         r.processor = short(&system::processor());
+        r.cores = system::cores();
         r.threads = std::thread::available_parallelism().map_or(0, |n| n.get() as u32);
         r.memory_gb = system::memory_gb();
+        r.fsc_memory_mb = system::own_memory_mb();
         r
     }
 
-    fn of(here: &Here, log: &str) -> Self {
-        let mut r = Report {
+    fn of(here: &Here, seen: Option<&Seen>) -> Self {
+        let hearing = seen.and_then(|s| s.hearing.as_ref());
+        let voice = seen.and_then(|s| s.voice.as_ref());
+        // In the order they happen in, and only the names there are.
+        let steps = Step::ALL.iter().filter_map(|step| {
+            let t = seen?.all.steps.get(step.name()).filter(|t| t.times > 0)?;
+            Some(Timed { what: step.name().into(), times: t.times, middle_ms: t.at(0.5), slowest_tenth_ms: t.at(0.9), longest_ms: t.longest_ms })
+        });
+        let problems = Problem::ALL.iter().filter_map(|p| Some(Went { what: p.name().into(), times: *seen?.all.problems.get(p.name())? }));
+        Report {
             format: 1,
             version: here.version.into(),
             system: String::new(),
             processor: String::new(),
+            cores: None,
             threads: 0,
             memory_gb: None,
-            hearing_on: None,
-            gpu: None,
-            gpu_problem: None,
-            cpu_code: None,
-            hearing_model: None,
-            voice_quality: None,
-            voice_speed: None,
+            fsc_memory_mb: None,
+            hearing_on: hearing.map(|h| if h.cpu_code.is_some() { "CPU" } else { "GPU" }.into()),
+            gpu: hearing.and_then(|h| h.gpu.as_deref()).map(short),
+            gpu_problem: hearing.and_then(|h| h.gpu_problem).map(Into::into),
+            cpu_code: hearing.and_then(|h| h.cpu_code.as_deref()).map(short),
+            hearing_model: hearing.map(|h| model(&h.model)),
+            wake_model: hearing.and_then(|h| h.wake_model.as_deref()).map(model),
+            voice_quality: voice.map(|(name, _)| voice_quality(name).into()),
+            voice_speed: voice.map(|(_, speed)| tenths(*speed)).filter(|s| s.is_finite()),
             microphone: short(here.microphone),
             speaker: short(here.speaker),
-            start: Start::default(),
-            speech: Speech::default(),
-            waits: waits(log),
-        };
-        let mut started = None;
-        for line in log.lines() {
-            if let Some((time, said)) = line.split_once(' ')
-                && said.starts_with("fscd ")
-                && said.contains(" started ")
-            {
-                started = clock(time);
-            }
-            let Some((time, said)) = ours(line) else { continue };
-            // What's said once at the start, before anything the user says.
-            if r.hearing_on.is_none() {
-                if let Some(gpu) = said.strip_prefix("speech recognition runs on the GPU: ") {
-                    (r.hearing_on, r.gpu) = (Some("GPU".into()), Some(short(gpu)));
-                } else if let Some(why) = said.strip_prefix("speech recognition runs on the CPU: ") {
-                    let (gpu, problem) = no_gpu(why);
-                    (r.hearing_on, r.gpu, r.gpu_problem) = (Some("CPU".into()), gpu, Some(problem.into()));
-                }
-            }
-            if r.cpu_code.is_none()
-                && let Some((code, _)) = said.strip_prefix("its CPU code uses ").and_then(|s| s.rsplit_once(", with "))
-            {
-                r.cpu_code = Some(short(code));
-            }
-            if r.start.hearing_s.is_none()
-                && let Some(rest) = said.strip_prefix("whisper ready in ")
-            {
-                r.start.hearing_s = seconds(rest);
-                r.hearing_model = rest.split_once(", with ").map(|(_, m)| model(m));
-                r.start.listening_after_s = started.zip(clock(time)).map(|(from, to)| (to + DAY - from) % DAY);
-            }
-            if let Some((name, rest)) = said.strip_prefix("voice ").and_then(|v| v.split_once(" ready in ")) {
-                // The first is the start's; the last is the voice in use.
-                r.start.voice_s = r.start.voice_s.or_else(|| seconds(rest));
-                r.voice_quality = Some(voice_quality(name).into());
-                r.voice_speed = rest.split_once("it makes speech ").and_then(|(_, s)| s.split(' ').next()?.parse().ok()).filter(|s: &f32| s.is_finite());
-            }
-            if let Some(rest) = said.strip_prefix("finished speaking") {
-                r.speech.replies += 1;
-                if let Some((n, rest)) = rest.split_once("waited for the voice ").and_then(|(_, w)| w.split_once(" times, "))
-                    && let (Ok(n), Some(s)) = (n.parse::<u32>(), seconds(rest))
-                {
-                    r.speech.with_pauses += 1;
-                    r.speech.pauses = r.speech.pauses.saturating_add(n);
-                    r.speech.in_all_s = tenths(r.speech.in_all_s + s);
-                }
-            }
+            steps: steps.collect(),
+            problems: problems.collect(),
         }
-        r
     }
 
     /// What's sent.
@@ -193,13 +163,6 @@ impl Report {
 }
 
 const DAY: u32 = 24 * 60 * 60;
-
-/// "09:00:12" as seconds into the day.
-fn clock(time: &str) -> Option<u32> {
-    let mut parts = time.split(':').map(|p| p.parse::<u32>().ok());
-    let (h, m, s) = (parts.next()??, parts.next()??, parts.next()??);
-    (h < 24 && m < 60 && s < 61 && parts.next().is_none()).then_some((h * 3600 + m * 60 + s) % DAY)
-}
 
 /// The seconds `s` begins with ("1.2s; and so on").
 fn seconds(s: &str) -> Option<f32> {
@@ -213,21 +176,6 @@ fn tenths(s: f32) -> f32 {
 /// One line of plain text, not too long.
 fn short(s: &str) -> String {
     s.chars().map(|c| if c.is_control() { ' ' } else { c }).take(LONGEST).collect::<String>().trim().to_string()
-}
-
-/// The GPU, and why it isn't used, from the log's words for it. An error's
-/// own words can have a file's path in them, so they're left out.
-fn no_gpu(why: &str) -> (Option<String>, &'static str) {
-    if let Some((gpu, _)) = why.split_once(" is too slow for it (").or_else(|| why.split_once(" was too slow for it (")) {
-        return (Some(short(gpu)), "too slow");
-    }
-    if why.starts_with("voice.gpu is off") {
-        (None, "turned off")
-    } else if why.starts_with("no Vulkan GPU found") {
-        (None, "none found")
-    } else {
-        (None, "didn't start")
-    }
 }
 
 /// A model's file name if it's one FSC downloads; one of the user's own can
@@ -293,7 +241,7 @@ pub fn waits(log: &str) -> Vec<Wait> {
 pub fn shown(json: &str) -> String {
     // "middle_ms", 70 -> "middle", "70 ms".
     fn named(k: &str, v: &Node) -> (String, String) {
-        let unit = [("_ms", " ms"), ("_s", " s"), ("_gb", " GB")].into_iter().find_map(|(end, unit)| Some((k.strip_suffix(end)?, unit)));
+        let unit = [("_ms", " ms"), ("_mb", " MB"), ("_gb", " GB")].into_iter().find_map(|(end, unit)| Some((k.strip_suffix(end)?, unit)));
         let (name, unit) = unit.unwrap_or((k, ""));
         (name.replace('_', " "), plain(v) + unit)
     }
@@ -308,11 +256,23 @@ pub fn shown(json: &str) -> String {
             }
         }
     }
+    /// A step's: "reply voice ×2: 1217 / 1394 / 1394 ms".
+    fn step(v: &Node) -> Option<String> {
+        let Node::Fields(o) = v else { return None };
+        let [(a, what), (b, times), (c, middle), (d, slow), (e, longest)] = &o[..] else { return None };
+        let same = [a, b, c, d, e].into_iter().eq(["what", "times", "middle_ms", "slowest_tenth_ms", "longest_ms"]);
+        same.then(|| format!("{} ×{}: {} / {} / {} ms", plain(what), plain(times), plain(middle), plain(slow), plain(longest)))
+    }
     let Ok(Node::Fields(fields)) = serde_json::from_str(json) else { return json.to_string() };
     let mut lines = Vec::new();
     for (k, v) in &fields {
         match v {
-            Node::List(items) => lines.extend(items.iter().map(plain)),
+            Node::List(items) => {
+                if items.first().is_some_and(|i| step(i).is_some()) {
+                    lines.push("each step ×times: middle / slowest tenth / longest".into());
+                }
+                lines.extend(items.iter().map(|i| step(i).unwrap_or_else(|| plain(i))));
+            }
             Node::Fields(o) if o.is_empty() => {}
             v => {
                 let (k, v) = named(k, v);
@@ -459,71 +419,50 @@ impl Sent {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::timings::{Hearing, Tallies};
     use serde_json::Value;
 
     /// What the service's own test takes.
     const EXAMPLE: &str = include_str!("../../../server/reports/example.json");
 
-    const LOG: &str = "\
-23:59:50 fscd 0.30.0 started 2026-12-24 23:59:50 -08:00
-23:59:50 system: Windows (x86_64)
-23:59:59 fsc: voice en_GB-alan-medium ready in 9.5s; it makes speech 2.1 times as fast as it's said
-00:00:20 fsc: speech recognition runs on the CPU: Intel(R) UHD Graphics 600 is too slow for it (4.2s)
-00:00:20 fsc: its CPU code uses SSE3, SSSE3, with 2 threads
-00:00:24 fsc: whisper ready in 21.5s, with ggml-base-q8_0.bin
-00:01:00 fsc: popup on screen after 0.050s (key)
-00:01:01 fsc: popup on screen after 0.090s (key)
-00:01:02 fsc: popup on screen after 0.070s (key)
-00:01:03 fsc: popup on screen after 0.400s (secret)
-00:01:04 fsc: wake phrase heard: \"secret, speech recognition runs on the GPU: secret\"
-00:01:05 fsc: transcribed 3.1s of audio in 0.52s: \"secret\"
-00:01:06 fsc: finished speaking (output latency 20 ms)
-00:01:07 fsc: finished speaking (output latency 20 ms; waited for the voice 3 times, 1.5s in all; echo -20 dB)
-00:01:08 fsc: answered after 14.5s: Claude 4.0s, its tools 10.0s, fsc 0.5s; secret 10.0s
-00:01:09 fsc: answered after 2.5s: Claude 2.0s, fsc 0.5s
-";
-
     fn here() -> Here<'static> {
         Here { version: "0.30.0", microphone: "USB", speaker: "built-in" }
     }
 
+    fn seen() -> Seen {
+        let hearing = Hearing {
+            gpu: Some("Intel(R) UHD Graphics 600".into()),
+            gpu_problem: Some("too slow"),
+            cpu_code: Some("SSE4.2".into()),
+            model: "ggml-base-q8_0.bin".into(),
+            wake_model: Some("anns-own.bin".into()),
+        };
+        Seen { hearing: Some(hearing), voice: Some(("en_GB-alan-medium".into(), 2.14)), all: Tallies::default() }
+    }
+
     #[test]
-    fn a_report_has_the_numbers_and_nothing_said() {
-        let r = Report::of(&here(), LOG);
-        assert_eq!(r.start, Start { voice_s: Some(9.5), hearing_s: Some(21.5), listening_after_s: Some(34) });
-        assert_eq!(r.speech, Speech { replies: 2, with_pauses: 1, pauses: 3, in_all_s: 1.5 });
-        assert_eq!((r.hearing_on.as_deref(), r.gpu.as_deref(), r.gpu_problem.as_deref()), (Some("CPU"), Some("Intel(R) UHD Graphics 600"), Some("too slow")));
-        assert_eq!((r.cpu_code.as_deref(), r.hearing_model.as_deref()), (Some("SSE3, SSSE3"), Some("ggml-base-q8_0.bin")));
+    fn from_what_was_seen() {
+        let mut s = seen();
+        let tally = serde_json::json!({ "times": 3, "longest_ms": 90, "marks": { "24": 3 } });
+        for step in [Step::PopupKey, Step::Ready] {
+            s.all.steps.insert(step.name().into(), serde_json::from_value(tally.clone()).unwrap());
+        }
+        s.all.problems.insert(Problem::MicStopped.name().into(), 2);
+        // The file could have been changed: only the names there are, are sent.
+        s.all.steps.insert("secret".into(), serde_json::from_value(tally).unwrap());
+        s.all.problems.insert("secret".into(), 1);
+        let r = Report::of(&here(), Some(&s));
+        assert_eq!((r.hearing_on.as_deref(), r.gpu_problem.as_deref()), (Some("CPU"), Some("too slow")));
+        // A model of the user's own can be called anything.
+        assert_eq!((r.hearing_model.as_deref(), r.wake_model.as_deref()), (Some("ggml-base-q8_0.bin"), Some("other")));
         assert_eq!((r.voice_quality.as_deref(), r.voice_speed), (Some("medium"), Some(2.1)));
-        let wait = |what: &str, times, middle_ms, longest_ms| Wait { what: what.into(), times, middle_ms, longest_ms };
-        assert_eq!(
-            r.waits,
-            [
-                wait("popup on screen (key)", 3, 70, 90),
-                wait("popup on screen", 1, 400, 400),
-                wait("transcribing", 1, 520, 520),
-                wait("answered, from the end of the question", 2, 8500, 14500),
-            ]
-        );
-        assert!(!r.json().contains("secret") && !r.json().contains("alan"), "{}", r.json());
-    }
-
-    #[test]
-    fn an_errors_own_words_stay_here() {
-        let log = "09:00:01 fsc: speech recognition runs on the CPU: loading /home/ann/models/x: no memory (on Some GPU)\n\
-                   09:00:02 fsc: whisper ready in 2.0s, with anns-own.bin\n\
-                   09:00:03 fsc: voice ann ready in 1.0s; it makes speech 9.0 times as fast as it's said\n";
-        let r = Report::of(&here(), log);
-        assert_eq!((r.gpu, r.gpu_problem.as_deref(), r.hearing_model.as_deref()), (None, Some("didn't start"), Some("other")));
-        assert_eq!(r.voice_quality.as_deref(), Some("other"));
-        assert_eq!(r.start.listening_after_s, None);
-    }
-
-    #[test]
-    fn the_voice_is_the_one_in_use_now() {
-        let log = format!("{LOG}00:02:00 fsc: voice en_GB-cori-high ready in 3.0s; it makes speech 0.6 times as fast as it's said\n");
-        let r = Report::of(&here(), &log);
-        assert_eq!((r.voice_quality.as_deref(), r.voice_speed, r.start.voice_s), (Some("high"), Some(0.6), Some(9.5)));
+        assert_eq!(r.steps.iter().map(|t| &*t.what).collect::<Vec<_>>(), ["start: ready", "popup on screen (key)"]);
+        assert_eq!((r.steps[0].times, r.steps[0].middle_ms, r.steps[0].longest_ms), (3, 63, 90));
+        assert_eq!(r.problems, [Went { what: "microphone stopped".into(), times: 2 }]);
+        assert!(!r.json().contains("secret") && !r.json().contains("ann") && !r.json().contains("alan"));
+        // Before anything's known.
+        let r = Report::of(&here(), None);
+        assert!(r.steps.is_empty() && r.hearing_on.is_none());
     }
 
     #[test]
@@ -531,18 +470,22 @@ mod tests {
         let example: Report = serde_json::from_str(EXAMPLE).unwrap();
         assert_eq!(serde_json::from_str::<Value>(&example.json()).unwrap().as_object().unwrap().len(), serde_json::from_str::<Value>(EXAMPLE).unwrap().as_object().unwrap().len());
         // Every field is in the example, so the service's test has them all.
-        let mut full = Report::new(&here(), LOG);
-        full.memory_gb = Some(1);
+        let mut full = Report::new(&here(), Some(&seen()));
+        (full.memory_gb, full.cores, full.fsc_memory_mb) = (Some(1), Some(1), Some(1));
         let keys = |v: &str| serde_json::from_str::<Value>(v).unwrap().as_object().unwrap().keys().cloned().collect::<Vec<_>>();
         assert_eq!(keys(&full.json()), keys(EXAMPLE));
+        // And every name.
+        assert!(example.steps.iter().map(|t| &*t.what).eq(Step::ALL.iter().map(|s| s.name())));
+        assert!(example.problems.iter().map(|p| &*p.what).eq(Problem::ALL.iter().map(|p| p.name())));
     }
 
     #[test]
     fn everything_sent_is_shown() {
         let shown = shown(EXAMPLE);
         assert!(shown.contains("processor: Intel(R) Celeron(R) N4020 CPU @ 1.10GHz\n"), "{shown}");
-        assert!(shown.contains("start: ") && shown.contains("listening after 34 s"), "{shown}");
-        assert!(shown.ends_with("popup on screen (key): times 3, middle 70 ms, longest 90 ms\ntranscribing: times 1, middle 520 ms, longest 520 ms"), "{shown}");
+        assert!(shown.contains("\nfsc memory: 900 MB\n"), "{shown}");
+        assert!(shown.contains("\nstart: ready ×3: 34000 / 41000 / 41250 ms\n"), "{shown}");
+        assert!(shown.contains("\nmicrophone stopped: times 2\n"), "{shown}");
         assert!(shown.starts_with("format: 1\nversion: 0.30.0\nsystem: "), "{shown}");
         fn leaves(v: &Value, out: &mut Vec<String>) {
             match v {
@@ -555,17 +498,6 @@ mod tests {
         let mut all = Vec::new();
         leaves(&serde_json::from_str(EXAMPLE).unwrap(), &mut all);
         assert!(all.iter().all(|v| shown.contains(v)), "{shown}");
-    }
-
-    /// Send this PC's to the real service, after a change to it
-    /// (`--ignored --nocapture`). It counts towards the day's.
-    #[test]
-    #[ignore]
-    fn send_one_from_here() {
-        let log = std::fs::read(paths::state_dir().unwrap().join("fscd.log")).unwrap_or_default();
-        let here = Here { version: env!("CARGO_PKG_VERSION"), microphone: "unknown", speaker: "unknown" };
-        let json = Report::new(&here, &String::from_utf8_lossy(&log)).json();
-        println!("{}\n{:?}", shown(&json), send(&json).unwrap());
     }
 
     #[test]
