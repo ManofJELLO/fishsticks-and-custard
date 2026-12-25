@@ -106,12 +106,14 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         let Some(l) = self.learning.as_mut() else { return };
         let fresh = l.mic.drain();
         if l.mic.failed() {
+            went_wrong(Problem::MicStopped);
             self.end_learning(Err("the microphone stopped".into()));
             return;
         }
         if l.live.is_none() {
             if !fresh.iter().any(|x| x.abs() > 1e-5) {
                 if l.started.elapsed() > MIC_START_TIMEOUT {
+                    went_wrong(Problem::MicSilent);
                     self.end_learning(Err("the microphone sent no audio (muted?)".into()));
                 }
                 return;

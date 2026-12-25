@@ -60,7 +60,7 @@ export const PROBLEMS = [
   "microphone didn't open",
   "microphone stopped",
   "microphone silent",
-  "speaker stopped",
+  "speaker failed",
   "speech detector didn't load",
   "end-of-turn model didn't load",
   "wake phrase model didn't load",
@@ -69,7 +69,7 @@ export const PROBLEMS = [
   "live text failed",
   "reply voice didn't load",
   "speaking failed",
-  "popup opened, but no wake phrase",
+  "wake phrase: false alarm",
   "AI didn't start",
 ];
 const one = (of) => (v) => of.includes(v);

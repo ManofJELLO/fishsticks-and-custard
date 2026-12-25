@@ -20,6 +20,8 @@ pub(crate) struct Speaking {
     pub(crate) idle_since: Option<Instant>,
     /// For the log: when there was first something to say.
     pub(crate) asked: Option<Instant>,
+    /// It waited for the user to finish speaking since: no measure of the voice.
+    pub(crate) waited: bool,
     /// For the log: the speaker ran out while the voice was still making
     /// more: since when, how often, and for how long in all.
     pub(crate) dry_since: Option<Instant>,
@@ -42,6 +44,7 @@ impl Speaking {
             active: false,
             idle_since: None,
             asked: None,
+            waited: false,
             dry_since: None,
             dry: (0, Duration::ZERO),
             echo: Default::default(),
@@ -83,9 +86,16 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             Ok(player) => {
                 player.set_keep_alive(self.conversation);
                 player.set_gain(self.cfg.volume);
-                self.speaking = Some(Speaking::new(player))
+                self.speaking = Some(Speaking::new(player));
+                self.speaker_failing = false;
             }
-            Err(e) => (self.emit)(AudioEvent::Error(format!("audio output: {e:#}"))),
+            Err(e) => {
+                // Tried for every sentence: counted once until it opens.
+                if !std::mem::replace(&mut self.speaker_failing, true) {
+                    went_wrong(Problem::SpeakerFailed);
+                }
+                (self.emit)(AudioEvent::Error(format!("audio output: {e:#}")));
+            }
         }
     }
 
@@ -94,7 +104,9 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             self.open_player();
             if let Some(s) = self.speaking.as_mut() {
                 s.idle_since = None;
-                s.asked.get_or_insert_with(Instant::now);
+                if s.asked.is_none() {
+                    (s.asked, s.waited) = (Some(Instant::now()), false);
+                }
                 s.queue.push_back(text);
                 return;
             }
@@ -135,6 +147,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     pub(crate) fn step_speak(&mut self) {
         let wait = self.wait_for_user();
         let Some(s) = self.speaking.as_mut() else { return };
+        s.waited |= wait;
         s.player.revive_if_dead();
         if s.player.gone_for().is_some_and(|t| t > SPEAKER_GONE_MAX) {
             let waiting = !s.active && s.more();
@@ -163,7 +176,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                         }
                         if !s.active {
                             s.active = true;
-                            if let Some(t) = s.asked {
+                            if let Some(t) = s.asked.filter(|_| !s.waited) {
                                 took(Step::FirstSound, t.elapsed());
                             }
                             took(Step::SoundDelay, s.player.latency());

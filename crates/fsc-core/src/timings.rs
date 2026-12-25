@@ -88,7 +88,7 @@ named! {
         MicFailed = "microphone didn't open",
         MicStopped = "microphone stopped",
         MicSilent = "microphone silent",
-        SpeakerFailed = "speaker stopped",
+        SpeakerFailed = "speaker failed",
         SpeechDetector = "speech detector didn't load",
         EndOfTurn = "end-of-turn model didn't load",
         WakeModel = "wake phrase model didn't load",
@@ -97,13 +97,13 @@ named! {
         LiveText = "live text failed",
         Voice = "reply voice didn't load",
         Speaking = "speaking failed",
-        /// The popup came up for what wasn't the wake phrase.
-        FalseWake = "popup opened, but no wake phrase",
+        /// Taken for the wake phrase at first, and wasn't.
+        FalseWake = "wake phrase: false alarm",
         AiStart = "AI didn't start",
     }
 }
 
-/// How whisper runs here.
+/// How whisper runs here. No `model`: it didn't load.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Hearing {
     /// The GPU's name, if there's one (used or not).
@@ -195,8 +195,10 @@ struct Day {
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct File {
-    /// The version last started.
+    /// The version last started, all the way to being ready.
     version: String,
+    /// The voice last used.
+    voice: String,
     days: Vec<Day>,
 }
 
@@ -211,6 +213,8 @@ struct Keeper {
     voice: Option<(String, f32)>,
     /// Not in `file` yet.
     fresh: Tallies,
+    /// Something in it that shouldn't be lost if fscd crashes or is killed.
+    soon: bool,
     written: Instant,
 }
 
@@ -223,11 +227,10 @@ pub struct Seen {
 
 impl Keeper {
     fn new(path: Option<PathBuf>, version: &str) -> Self {
-        let mut file: File = path.as_deref().and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let file: File = path.as_deref().and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let first = file.version != version;
-        file.version = version.into();
         let now = Instant::now();
-        Self { began: now, path, file, first, version: version.into(), hearing: None, voice: None, fresh: Tallies::default(), written: now }
+        Self { began: now, path, file, first, version: version.into(), hearing: None, voice: None, fresh: Tallies::default(), soon: false, written: now }
     }
 
     /// The version, and what hears: what the times go with.
@@ -252,6 +255,29 @@ impl Keeper {
         }
     }
 
+    /// Another voice's times aren't mixed in: the old one's go.
+    fn speaks_with(&mut self, name: &str, speed: f32) {
+        if self.file.voice != name {
+            self.file.voice = name.into();
+            for all in self.file.days.iter_mut().map(|d| &mut d.all).chain([&mut self.fresh]) {
+                all.steps.retain(|step, _| ![Step::StartVoice, Step::FirstSound, Step::SpeechGap].iter().any(|s| s.name() == step));
+            }
+        }
+        self.voice = Some((name.into(), speed));
+    }
+
+    /// All loaded: this version has been started.
+    fn ready(&mut self) {
+        let step = if self.first { Step::ReadyFirst } else { Step::Ready };
+        self.took(step, self.began.elapsed());
+        self.file.version = self.version.clone();
+        self.soon = true;
+    }
+
+    fn took(&mut self, step: Step, d: Duration) {
+        self.fresh.steps.entry(step.name().into()).or_default().add(d.as_millis().try_into().unwrap_or(u32::MAX));
+    }
+
     fn seen(&mut self, today: u64) -> Seen {
         self.gather(today);
         let setup = self.setup();
@@ -264,7 +290,7 @@ impl Keeper {
     }
 
     fn write(&mut self, today: u64) {
-        self.written = Instant::now();
+        (self.written, self.soon) = (Instant::now(), false);
         self.gather(today);
         let Some(path) = &self.path else { return };
         if let Err(e) = write(path, &self.file) {
@@ -277,7 +303,7 @@ fn write(path: &Path, file: &File) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    std::fs::write(path, serde_json::to_string(file)?)
+    crate::paths::replace_file(path, &serde_json::to_string(file)?)
 }
 
 /// Days since 1970, UTC.
@@ -299,26 +325,29 @@ pub fn begin(version: &str) {
 /// `step` took this long.
 pub fn took(step: Step, d: Duration) {
     if let Some(k) = keeper().as_mut() {
-        k.fresh.steps.entry(step.name().into()).or_default().add(d.as_millis().try_into().unwrap_or(u32::MAX));
+        k.took(step, d);
     }
 }
 
 /// Everything's loaded.
 pub fn ready() {
-    let Some((first, since)) = keeper().as_ref().map(|k| (k.first, k.began.elapsed())) else { return };
-    took(if first { Step::ReadyFirst } else { Step::Ready }, since);
+    if let Some(k) = keeper().as_mut() {
+        k.ready();
+    }
 }
 
 /// The wake phrase is listened for, for the first time.
 pub fn listening() {
-    let Some(since) = keeper().as_ref().map(|k| k.began.elapsed()) else { return };
-    took(Step::Listening, since);
+    if let Some(k) = keeper().as_mut() {
+        k.took(Step::Listening, k.began.elapsed());
+    }
 }
 
 pub fn went_wrong(p: Problem) {
     if let Some(k) = keeper().as_mut() {
         let n = k.fresh.problems.entry(p.name().into()).or_default();
         *n = n.saturating_add(1);
+        k.soon = true;
     }
 }
 
@@ -331,7 +360,7 @@ pub fn hearing(h: Hearing) {
 /// The voice in use, and how many times as fast as it's said it makes speech.
 pub fn voice(name: &str, speed: f32) {
     if let Some(k) = keeper().as_mut() {
-        k.voice = Some((name.into(), speed));
+        k.speaks_with(name, speed);
     }
 }
 
@@ -340,9 +369,10 @@ pub fn seen() -> Option<Seen> {
     keeper().as_mut().map(|k| k.seen(today()))
 }
 
-/// Write them down, if it's been a while.
+/// Write them down, if it's been a while or there's something that matters.
+/// Asked every minute.
 pub fn keep() {
-    if let Some(k) = keeper().as_mut().filter(|k| k.written.elapsed() >= WRITE_EVERY && !k.fresh.is_empty()) {
+    if let Some(k) = keeper().as_mut().filter(|k| k.soon || (k.written.elapsed() >= WRITE_EVERY && !k.fresh.is_empty())) {
         k.write(today());
     }
 }
@@ -390,11 +420,18 @@ mod tests {
         let loaded = |k: &mut Keeper| k.hearing = Some(Hearing { model: "one".into(), ..Hearing::default() });
         let mut k = Keeper::new(Some(path.clone()), "1.0.0");
         assert!(k.first);
-        add(&mut k, Step::Ready, 100);
+        k.speaks_with("a voice", 2.0);
+        for step in [Step::Ready, Step::FirstSound] {
+            add(&mut k, step, 100);
+        }
         // Still loading.
-        assert_eq!(k.seen(10).all.steps.len(), 1);
+        assert_eq!(k.seen(10).all.steps.len(), 2);
         assert!(k.file.days.is_empty());
         loaded(&mut k);
+        // Not started to the end yet, as without its models.
+        assert!(Keeper::new(Some(path.clone()), "1.0.0").first);
+        k.ready();
+        assert!(k.soon);
         k.write(10);
         // Started again: it's all still there, and no longer the first time.
         let mut k = Keeper::new(Some(path.clone()), "1.0.0");
@@ -402,7 +439,11 @@ mod tests {
         loaded(&mut k);
         add(&mut k, Step::Ready, 300);
         k.fresh.problems.insert(Problem::MicStopped.name().into(), 2);
+        k.speaks_with("a voice", 2.0);
+        assert!(k.seen(12).all.steps.contains_key(Step::FirstSound.name()));
+        k.speaks_with("another", 1.0);
         let all = k.seen(12).all;
+        assert!(!all.steps.contains_key(Step::FirstSound.name()));
         assert_eq!((all.steps[Step::Ready.name()].times, all.steps[Step::Ready.name()].longest_ms), (2, 300));
         assert_eq!(all.problems[Problem::MicStopped.name()], 2);
         // The first day's is a week old.

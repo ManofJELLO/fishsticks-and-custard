@@ -217,7 +217,7 @@ impl WakeDetector {
                         self.live_said = Some(text);
                     }
                     if step.done || seg.len() >= max_len {
-                        if self.heard {
+                        if self.heard && step.done {
                             took(Step::PauseEnds, Duration::from_secs_f32(self.pause.silence as f32 / MIC_RATE as f32));
                         }
                         self.live = None;
@@ -301,15 +301,26 @@ impl WakeDetector {
         let since = Instant::now();
         let spawned = Later::spawn("fsc-wake-stt", move || {
                 stt.wait_for_speech();
+                let failed = std::cell::Cell::new(false);
+                let hear = |what, audio: &[f32]| {
+                    stt.hear(what, audio, &stop).unwrap_or_else(|_| {
+                        // (Or it wasn't wanted any more.)
+                        if !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                            went_wrong(Problem::Hearing);
+                        }
+                        failed.set(true);
+                        String::new()
+                    })
+                };
                 // Other talk going on (a TV, a call) is hardly ever the
                 // phrase, and takes all of a slow PC: a quick look first.
                 let going_on = matches!(lead, wake::Lead::Any(_)) && !heard_early;
                 let glance = going_on.then(|| stt.glance(&audio, &stop)).flatten().and_then(Result::ok);
                 let text = match glance {
                     Some(text) if !wake::nearly(&text, &phrase) => text,
-                    _ => stt.hear(Listen::Wake, &audio, &stop).unwrap_or_default(),
+                    _ => hear(Listen::Wake, &audio),
                 };
-                if !done {
+                if !done && !failed.get() {
                     took(Step::WakeCheck, since.elapsed());
                 }
                 let language = stt.language();
@@ -325,7 +336,7 @@ impl WakeDetector {
                 // no echo of it, by the main model (the small wake model
                 // can't spell the phrase unprompted: "Fistics and custom").
                 let heard_unprompted = |audio: &[f32], lead| {
-                    let text = stt.hear(Listen::Unprompted, audio, &stop).unwrap_or_default();
+                    let text = hear(Listen::Unprompted, audio);
                     let hit = wake::match_wake_after(&text, &phrase, lead, &language);
                     if std::env::var_os("FSC_TRACE_WAKE").is_some() {
                         eprintln!("TRACE unprompted lead={lead:?} {text:?} -> {hit:?}");
@@ -349,12 +360,12 @@ impl WakeDetector {
                 // off the audio thread).
                 let command = done
                     && ((differs && (heard_early || said_more)) || (stt.separate_wake() && (said_more || confirmed)));
-                let main = command.then(|| stt.hear(Listen::Said, &audio, &stop).unwrap_or_default());
+                let main = command.then(|| hear(Listen::Said, &audio));
                 // Whose voice that was, if it may wake FSC: only then worth asking.
                 let maybe = found.is_some() || confirmed || (done && heard_early && main.is_some());
                 let voice = known.filter(|_| maybe).and_then(|k| k.like(&audio));
                 // The phrase and what's asked with it.
-                if done && maybe {
+                if done && maybe && !failed.get() {
                     took(hear_step(len), since.elapsed());
                 }
                 Heard { text, main, differs, confirmed, voice }

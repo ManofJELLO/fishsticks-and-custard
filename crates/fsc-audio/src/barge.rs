@@ -398,6 +398,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         let fresh = h.mic.drain();
         if h.mic.failed() {
             // A follow-up opens a fresh mic; otherwise wake watching does.
+            went_wrong(Problem::MicStopped);
             eprintln!("fsc: held mic stopped; dropping it");
             self.held = None;
             return;

@@ -124,7 +124,7 @@ impl Report {
     }
 
     fn of(here: &Here, seen: Option<&Seen>) -> Self {
-        let hearing = seen.and_then(|s| s.hearing.as_ref());
+        let hearing = seen.and_then(|s| s.hearing.as_ref()).filter(|h| !h.model.is_empty());
         let voice = seen.and_then(|s| s.voice.as_ref());
         // In the order they happen in, and only the names there are.
         let steps = Step::ALL.iter().filter_map(|step| {
@@ -460,6 +460,10 @@ mod tests {
         assert_eq!((r.steps[0].times, r.steps[0].middle_ms, r.steps[0].longest_ms), (3, 63, 90));
         assert_eq!(r.problems, [Went { what: "microphone stopped".into(), times: 2 }]);
         assert!(!r.json().contains("secret") && !r.json().contains("ann") && !r.json().contains("alan"));
+        // Where whisper runs, when it didn't load.
+        s.hearing = Some(Hearing::default());
+        let r = Report::of(&here(), Some(&s));
+        assert!(r.hearing_on.is_none() && r.hearing_model.is_none());
         // Before anything's known.
         let r = Report::of(&here(), None);
         assert!(r.steps.is_empty() && r.hearing_on.is_none());

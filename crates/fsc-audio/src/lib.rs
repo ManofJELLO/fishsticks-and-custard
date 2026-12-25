@@ -426,6 +426,10 @@ struct Engine<F> {
     watch_failed_at: Option<Instant>,
     /// The named mic was reported missing (so it's said once, not on every retry).
     mic_missing: bool,
+    /// It's there, but didn't open when last tried.
+    mic_failing: bool,
+    /// The speaker didn't open when last tried.
+    speaker_failing: bool,
     conversation: bool,
     /// How loud the user is.
     user: near::Voice,
@@ -530,6 +534,8 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             watching: None,
             watch_failed_at: None,
             mic_missing: false,
+            mic_failing: false,
+            speaker_failing: false,
             conversation: false,
             user: near::Voice::default(),
             speaker: None,
@@ -1000,6 +1006,8 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         let rate = MIC_RATE as usize;
         let silence = l.pcm.len().saturating_sub(l.last_speech);
         let mut transcribe = false;
+        // It's the pause that ends a question.
+        let mut paused = false;
         let done = match l.speech_start {
             // The length cap counts from when speech started, not from when
             // listening started (a follow-up may wait a long time first).
@@ -1017,6 +1025,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 let pcm = &l.pcm;
                 let step = l.ender.step(silence, pause * rate / 1000, || pcm[start.max(pcm.len().saturating_sub(turn::HEARS))..].to_vec(), words);
                 transcribe = step.transcribe;
+                paused = step.done && !l.dictate;
                 step.done || l.pcm.len() - start > most * rate
             }
             // A follow-up waits for the other side of the "call" to speak,
@@ -1032,9 +1041,6 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 limit.is_some_and(|d| l.live.is_some_and(|t| t.elapsed() > d))
             }
         };
-        if done && l.speech_start.is_some() {
-            took(Step::PauseEnds, Duration::from_secs_f32(silence as f32 / MIC_RATE as f32));
-        }
         if done && l.follow_up && l.speech_start.is_some() && let Some(below) = l.gate.distant() {
             eprintln!("fsc: ignored what a voice {below:.0} dB quieter than the user's said");
             l.start_over(Gate::new(self.cfg.ignore_quieter_by, self.user));
@@ -1063,6 +1069,9 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 Some(like) => eprintln!("fsc: that was the user's voice ({like:.2} like theirs)"),
                 None => {}
             }
+        }
+        if paused {
+            took(Step::PauseEnds, Duration::from_secs_f32(silence as f32 / MIC_RATE as f32));
         }
         if !done
             && let (Some(start), Some(stt)) = (l.speech_start, self.stt.as_ref())
@@ -1222,6 +1231,12 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     /// Say when the named mic goes missing or comes back (once each).
     fn mic_result(&mut self, r: std::result::Result<(), &anyhow::Error>) {
         let missing = r.err().and_then(|e| e.downcast_ref::<io::MicMissing>());
+        // Tried again and again: counted once until it opens.
+        let failing = r.is_err() && missing.is_none();
+        if failing && !self.mic_failing {
+            went_wrong(Problem::MicFailed);
+        }
+        self.mic_failing = failing;
         match (missing, self.mic_missing) {
             (Some(m), false) => {
                 eprintln!("fsc: {m}; waiting for it");
@@ -1366,7 +1381,6 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 Err(e) => {
                     // Said once; a missing mic is retried every WATCH_RETRY.
                     if e.downcast_ref::<io::MicMissing>().is_none() {
-                        went_wrong(Problem::MicFailed);
                         eprintln!("fsc: wake word mic unavailable: {e:#}");
                     }
                     self.watch_failed_at = Some(Instant::now());
@@ -1477,6 +1491,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                     (self.emit)(AudioEvent::WakeDropped);
                 }
             } else if std::mem::take(&mut self.spotted) {
+                went_wrong(Problem::FalseWake);
                 eprintln!("fsc: not the wake phrase after all: heard {early:?} at first, then {:?}", first_words(&full, 10));
                 self.resume();
                 (self.emit)(AudioEvent::WakeDropped);

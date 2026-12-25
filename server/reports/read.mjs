@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 /// "Windows, CPU (2 cores)", "Linux, AMD Radeon RX 9060 XT".
 export function type(r) {
   const os = /^(Windows|macOS)/.exec(r.system)?.[0] ?? "Linux";
+  if (!r.hearing_on) return `${os}, speech recognition not loaded`;
   const runs = r.hearing_on === "GPU" ? (r.gpu ?? "GPU") : `CPU (${r.cores ?? r.threads ?? "?"} cores)`;
   return `${os}, ${runs}`;
 }
@@ -45,8 +46,10 @@ function print(groups) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const args = ["-y", "wrangler", "d1", "execute", "fsc-reports", "--remote", "--json", "--command", "SELECT report FROM reports"];
+  const shell = process.platform === "win32"; // npx is a script there, and its shell takes the words apart
+  const sql = "SELECT report FROM reports";
+  const args = ["-y", "wrangler", "d1", "execute", "fsc-reports", "--remote", "--json", "--command", shell ? `"${sql}"` : sql];
   const here = fileURLToPath(new URL(".", import.meta.url));
-  const out = process.argv[2] ? readFileSync(process.argv[2], "utf8") : execFileSync("npx", args, { cwd: here, encoding: "utf8", shell: process.platform === "win32" });
+  const out = process.argv[2] ? readFileSync(process.argv[2], "utf8") : execFileSync("npx", args, { cwd: here, encoding: "utf8", shell, maxBuffer: 2 ** 30 });
   print(summary(JSON.parse(out)[0].results.map((r) => JSON.parse(r.report))));
 }

@@ -55,7 +55,7 @@
     {"what": "microphone didn't open", "times": 2},
     {"what": "microphone stopped", "times": 2},
     {"what": "microphone silent", "times": 2},
-    {"what": "speaker stopped", "times": 2},
+    {"what": "speaker failed", "times": 2},
     {"what": "speech detector didn't load", "times": 2},
     {"what": "end-of-turn model didn't load", "times": 2},
     {"what": "wake phrase model didn't load", "times": 2},
@@ -64,7 +64,7 @@
     {"what": "live text failed", "times": 2},
     {"what": "reply voice didn't load", "times": 2},
     {"what": "speaking failed", "times": 2},
-    {"what": "popup opened, but no wake phrase", "times": 2},
+    {"what": "wake phrase: false alarm", "times": 2},
     {"what": "AI didn't start", "times": 2}
   ]
 }

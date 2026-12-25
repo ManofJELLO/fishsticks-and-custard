@@ -19,7 +19,7 @@ use fsc_core::config::{self as config, Anchor, AgentKind, Config, OnlyMyVoice, P
 use fsc_core::ipc::{Command, Reply};
 use fsc_core::lang::{self, Language, Spoken};
 use fsc_core::permission::{self, Answer, PermissionAsk};
-use fsc_core::timings::{self, Problem, Step};
+use fsc_core::timings::{self, Step};
 use fsc_core::ui_text::{fill, tr, upper};
 
 mod asides;
@@ -3100,7 +3100,6 @@ impl Controller {
             return;
         }
         self.st.spot = Spot::None;
-        timings::went_wrong(Problem::FalseWake);
         self.st.viz.set_spectrum(None);
         // Not while it's in use: something typed, a reply, a question.
         let st = &self.st;
