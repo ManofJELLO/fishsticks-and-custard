@@ -576,7 +576,7 @@ impl Change {
             ),
             // Run again: it's there already.
             Change::AddLine { path, line, .. }
-                if std::fs::read_to_string(path).is_ok_and(|t| t.lines().any(|l| l.trim() == line.trim())) =>
+                if std::fs::read_to_string(path).is_ok_and(|t| t.lines().any(|l| same_line(l, line))) =>
             {
                 return None;
             }
@@ -714,7 +714,7 @@ fn apply(changes: &[Change]) -> Result<()> {
                     },
                     Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
                 };
-                if text.lines().any(|l| l.trim() == line.trim()) {
+                if text.lines().any(|l| same_line(l, line)) {
                     continue;
                 }
                 let sep = if text.is_empty() || text.ends_with('\n') { "" } else { "\n" };
@@ -773,13 +773,24 @@ fn is_our_copy(text: &str, original: &str, path: &Path, seed: &Path) -> bool {
     text.lines().any(|l| l.trim() == marker) && without_line(text, &marker) == original
 }
 
+/// Whether a config has `line` in `l`. Hyprland's says after `--` what it's
+/// for, by the name FSC had when it was added, and only the file counts:
+/// it was Fishsticks & Custard up to 0.31.
+fn same_line(l: &str, line: &str) -> bool {
+    let bare = |s: &str| match s.trim().split_once(" -- ") {
+        Some((code, _)) if code.starts_with("dofile(") => code.trim().to_string(),
+        _ => s.trim().to_string(),
+    };
+    bare(l) == bare(line)
+}
+
 /// `text` without the lines equal to `line`, and without the blank line
 /// `AddLine` put before it.
 fn without_line(text: &str, line: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
     let mut out: Vec<&str> = Vec::with_capacity(lines.len());
     for l in lines {
-        if l.trim() == line.trim() {
+        if same_line(l, line) {
             if out.last().is_some_and(|prev| prev.trim().is_empty()) {
                 out.pop();
             }
@@ -891,7 +902,7 @@ fn only_whats_there(mut plan: Plan) -> Plan {
     plan.changes.retain(|c| match c {
         Change::Remove { path } => path.exists(),
         Change::RemoveLine { path, line } => {
-            std::fs::read_to_string(path).is_ok_and(|t| t.lines().any(|l| l.trim() == line.trim()))
+            std::fs::read_to_string(path).is_ok_and(|t| t.lines().any(|l| same_line(l, line)))
         }
         // Our copy, once our line is out of it.
         Change::RemoveCopy { path, original } => match (std::fs::read_to_string(path), std::fs::read_to_string(original)) {

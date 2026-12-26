@@ -174,6 +174,21 @@ fn hyprland_binds_and_takes_them_back() {
 }
 
 #[test]
+fn hyprland_knows_its_line_by_the_old_name() {
+    let s = Scratch::new("hypr-old-name");
+    let own = "hl.bind(\"SUPER + Q\", hl.dsp.exec_cmd(\"kitty\"))\n";
+    let file = s.env.config.join("hypr/fsc-keys.lua");
+    // As added up to 0.31.
+    let line = format!("dofile(\"{}\") -- Fishsticks & Custard keys (fsc setup-keys)", file.display());
+    s.write(".config/hypr/hyprland.lua", &format!("{own}\n{line}\n"));
+    s.write(".config/hypr/fsc-keys.lua", "");
+    apply_files(&binding(Desktop::Hyprland, &s.env, &keys()).unwrap().changes);
+    assert_eq!(s.read(".config/hypr/hyprland.lua").matches("dofile(").count(), 1);
+    apply_files(&removal(Desktop::Hyprland, &s.env).unwrap().changes);
+    assert_eq!(s.read(".config/hypr/hyprland.lua"), own);
+}
+
+#[test]
 fn hyprland_clashes_and_existing_fsc_binds_stop_it() {
     let s = Scratch::new("hypr-clash");
     s.write(

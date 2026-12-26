@@ -139,7 +139,9 @@ pub fn match_wake(text: &str, phrase: &str) -> Option<String> {
 /// `match_wake` with `lead` deciding what may come before the phrase.
 /// `language`: whose fillers may come before the phrase, besides English's.
 pub fn match_wake_after(text: &str, phrase: &str, lead: Lead, language: &str) -> Option<String> {
-    phrases(phrase).find_map(|p| match_after(text, p, lead, language))
+    // The one said first: "Fishsticks and custard, what's a custard fish?"
+    // is a question about the other.
+    phrases(phrase).filter_map(|p| match_after(text, p, lead, language)).min_by_key(|(start, _)| *start).map(|(_, rest)| rest)
 }
 
 /// Whether `text` ends partway into the phrase ("hey, uh... fishsticks
@@ -205,7 +207,8 @@ pub fn mentions(text: &str, phrase: &str) -> bool {
     match_wake_after(text, phrase, Lead::Any(usize::MAX), "en").is_some()
 }
 
-fn match_after(text: &str, phrase: &str, lead: Lead, language: &str) -> Option<String> {
+/// Which word of `text` the phrase starts at, and what follows it.
+fn match_after(text: &str, phrase: &str, lead: Lead, language: &str) -> Option<(usize, String)> {
     let target: String = sound(&normalize(phrase).split_whitespace().collect::<String>());
     // Chinese a character at a time, as if spaced.
     let text = &fsc_core::lang::spaced(text);
@@ -243,7 +246,7 @@ fn match_after(text: &str, phrase: &str, lead: Lead, language: &str) -> Option<S
             break;
         }
         if let Some(n) = by_word.as_ref().and_then(|b| b.find(&words[start..])) {
-            return Some(after(&words, &original, start + n));
+            return Some((start, after(&words, &original, start + n)));
         }
         // The phrase must start here: without this, a short word before it
         // ("dad", "well") fits in the edit budget and slips through.
@@ -285,10 +288,10 @@ fn match_after(text: &str, phrase: &str, lead: Lead, language: &str) -> Option<S
         if let Some((d, rest)) = run_into_next(&words[start..], &original, &target, target_words)
             && best.is_none_or(|(bd, _)| d < bd)
         {
-            return Some(rest);
+            return Some((start, rest));
         }
         if let Some((_, end)) = best {
-            return Some(after(&words, &original, end));
+            return Some((start, after(&words, &original, end)));
         }
     }
     None
@@ -307,7 +310,9 @@ fn after(words: &[(String, usize)], original: &[&str], end: usize) -> String {
     rest.trim_start_matches(|c: char| !fsc_core::lang::is_word_char(c)).trim().to_string()
 }
 
-/// "Custard fish": a phrase of middling length that ends in a short word.
+/// FSC's own "custard fish": middling long, ending in a short word. (Not for
+/// phrases of the user's own, whose last word may be a name whisper spells
+/// its own way.)
 /// Whisper gets that one right and guesses at the rest ("Husted Fish",
 /// "Casted Fish"), while other talk starts with the rest
 /// ("Custard is my favourite", "Custard with pie"). Counted over the whole
@@ -327,13 +332,14 @@ const OTHER_WORDS: [&str; 3] = ["mustard", "crusted", "custom"];
 impl ByWord {
     fn of(phrase: &str) -> Option<Self> {
         let norm = normalize(phrase);
+        if norm.split_whitespace().ne(WAKE_PHRASE.split_whitespace()) {
+            return None;
+        }
         let (first, last) = norm.trim().rsplit_once(' ')?;
         let words = first.split_whitespace().count();
         let first = sound(&first.split_whitespace().collect::<String>());
         let last = sound(last);
-        let latin = |s: &str| s.chars().all(|c| c.is_ascii_alphabetic());
-        let fits = (6..=12).contains(&first.len()) && (3..=4).contains(&last.len());
-        (fits && latin(&first) && latin(&last)).then_some(Self { first, words, last })
+        Some(Self { first, words, last })
     }
 
     /// How many of `words` are the phrase, if they start with it.
@@ -345,9 +351,14 @@ impl ByWord {
         for (n, (w, _)) in words.iter().enumerate().take(self.words + 2) {
             let w = sound(w);
             if n > 0 && w == self.last {
-                // In more words than it has ("just a fish") it must be closer.
-                let may = if n <= self.words { self.first.len() * 3 / 7 } else { self.first.len() / 7 };
-                return (levenshtein(&joined, &self.first) <= may).then_some(n + 1);
+                let off = levenshtein(&joined, &self.first);
+                if n <= self.words {
+                    return (off <= self.first.len() * 3 / 7).then_some(n + 1);
+                }
+                // In more words than it has ("cus tard fish") it must be
+                // closer, and need them all: "a custard fish" is one.
+                let without = joined.strip_prefix(&sound(&words[0].0)).map_or(usize::MAX, |rest| levenshtein(rest, &self.first));
+                return (off <= self.first.len() / 7 && off < without).then_some(n + 1);
             }
             joined.push_str(&w);
         }
@@ -476,7 +487,7 @@ mod tests {
     fn custard_fish_word_by_word() {
         let new = "custard fish";
         // As whisper wrote it when it was said (2026-12-25).
-        for said in ["Custard Fish", "Custard fish", "Husted Fish", "Casted Fish", "Custarfish", "Custford Fish", "Hey, custard fish", "Okay, Custard Fish", "Um, custard fish"] {
+        for said in ["Custard Fish", "Custard fish", "Husted Fish", "Casted Fish", "Custarfish", "Cus tard fish", "Custford Fish", "Hey, custard fish", "Okay, Custard Fish", "Um, custard fish"] {
             assert_eq!(match_wake(&format!("{said}, what time is it?"), new).as_deref(), Some("what time is it?"), "{said}");
         }
         assert_eq!(match_wake("Custard fish.", new).as_deref(), Some(""));
@@ -484,7 +495,7 @@ mod tests {
         for other in [
             "Custard is my favourite.", "Custard with pie.", "Custard first, then the cake.", "Custard dish, please.", "Custard finish.",
             "Custard.", "Fish.", "Just a fish.", "Must have been fish.", "Cod fish for dinner.", "Catfish for dinner.", "Fish and custard.",
-            "Mustard fish tonight?", "Crusted fish for dinner.", "Custom fish tanks are expensive.", "We had custard fish for tea.",
+            "Mustard fish tonight?", "Crusted fish for dinner.", "Custom fish tanks are expensive.", "We had custard fish for tea.", "A custard fish is a cake.",
             "Hey, custard is ready.", "Customers first.", "Fish custard pie.",
         ] {
             assert_eq!(match_wake(other, new), None, "{other}");
@@ -508,7 +519,15 @@ mod tests {
             }
             assert_eq!(named(set), "Custard Fish or Fishsticks And Custard");
         }
-        // A phrase of the user's own is the only one.
+        // The one said first is the one it was woken with.
+        let asked = "Fishsticks and custard, why are you called Custard Fish now?";
+        for lead in [Lead::Fillers, Lead::Any(usize::MAX)] {
+            assert_eq!(match_wake_after(asked, "custard fish", lead, "en").as_deref(), Some("why are you called Custard Fish now?"));
+        }
+        assert_eq!(match_wake_after("Custard fish, what's fishsticks and custard?", P, Lead::Any(usize::MAX), "en").as_deref(), Some("what's fishsticks and custard?"));
+        // A phrase of the user's own is the only one, and may be a little off.
+        assert_eq!(match_wake("Computer Ana, what time is it?", "computer anna").as_deref(), Some("what time is it?"));
+        assert_eq!(match_wake("Custom gear max, hello.", "custom gear max").as_deref(), Some("hello."));
         for said in ["Custard fish, hello.", "Fishsticks and custard, hello."] {
             assert_eq!(match_wake(said, "hey computer"), None, "{said}");
         }

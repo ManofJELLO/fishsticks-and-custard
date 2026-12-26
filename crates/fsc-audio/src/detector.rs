@@ -548,7 +548,10 @@ pub(crate) const RECHECK: usize = MIC_RATE as usize * 2;
 /// phrase to have started just before the cut.
 pub(crate) const OVERLAP: usize = MIC_RATE as usize * 2;
 
-/// Words of other speech that can come before the phrase in that overlap:
-/// some to spare (2 s is about 6), so a phrase begun just where the next
-/// look starts is caught by this one.
-pub(crate) const OVERLAP_LEADING_WORDS: usize = 8;
+/// Words of other speech that can come before the phrase in a look at such
+/// speech. That's 4 s of it (`OVERLAP` and `RECHECK`), or 6 when the phrase
+/// may just have begun, and all but the last of it can be quick talk. With
+/// fewer allowed, the phrase was heard there but not counted, and the next
+/// look began after it: "and the weather was lovely, custard fish, what time
+/// is it?" (2026-12-25).
+pub(crate) const OVERLAP_LEADING_WORDS: usize = 20;
