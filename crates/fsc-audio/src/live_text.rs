@@ -81,14 +81,21 @@ pub(crate) fn after_phrase(text: &str, phrase: &str, language: &str) -> String {
         return rest;
     }
     let plain = |w: &str| w.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
-    let phrase: Vec<String> = phrase.split_whitespace().map(plain).filter(|w| !w.is_empty()).collect();
+    let listed = |p: &str| p.split_whitespace().map(plain).filter(|w| !w.is_empty()).collect::<Vec<String>>();
+    let others: Vec<Vec<String>> = wake::phrases(phrase).skip(1).map(listed).collect();
+    let phrase = listed(phrase);
     let words: Vec<&str> = text.split_whitespace().collect();
     let Some(last) = phrase.last() else { return text.to_string() };
     // Chinese has no spaces to count words by: all of it, rather than none.
     if language == "zh" {
         return text.to_string();
     }
-    let near = words.iter().take(phrase.len() + 2).rposition(|w| plain(w) == *last);
+    let ends = |p: &[String], last: &String| words.iter().take(p.len() + 2).rposition(|w| plain(w) == *last);
+    let near = ends(&phrase, last).or_else(|| {
+        // FSC's other phrase ("Basics and custard" with "custard fish" set).
+        // Its last word first of all is the start of this one.
+        others.iter().filter_map(|p| ends(p, p.last()?)).find(|&i| i > 0)
+    });
     let skip = near.map_or(phrase.len(), |i| i + 1);
     words.get(skip..).map(|w| w.join(" ")).unwrap_or_default()
 }

@@ -251,6 +251,12 @@ pub struct VoiceConfig {
     pub slow_cpu_model: String,
 }
 
+/// What wakes it, unless `voice.wake_phrase` says otherwise.
+pub const WAKE_PHRASE: &str = "custard fish";
+/// The same up to 0.31, when it was named after it. Still wakes it
+/// (`fsc_audio::wake`).
+pub const OLD_WAKE_PHRASE: &str = "fishsticks and custard";
+
 impl Default for VoiceConfig {
     fn default() -> Self {
         Self {
@@ -277,7 +283,7 @@ impl Default for VoiceConfig {
             conversation: true,
             hang_up_after_secs: 60,
             wake_word: true,
-            wake_phrase: "fishsticks and custard".into(),
+            wake_phrase: WAKE_PHRASE.into(),
             wake_model: "small-q8_0".into(),
             cpu_model: "small-q8_0".into(),
             slow_cpu_model: "base-q8_0".into(),

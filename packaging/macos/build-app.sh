@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build FishsticksAndCustard.app from a release build, and zip it.
+# Build CustardFish.app from a release build, and zip it.
 #
 #   packaging/macos/build-app.sh <version> <out dir>
 #
@@ -11,7 +11,7 @@ version="$1"
 out="$2"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 target="${CARGO_TARGET_DIR:-$root/target}/release"
-app="$out/FishsticksAndCustard.app"
+app="$out/CustardFish.app"
 
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
@@ -60,7 +60,7 @@ codesign --verify --deep --strict "$app"
 "$app/Contents/MacOS/fscd" --dump-icons "$out/icons-check" >/dev/null
 rm -rf "$out/icons-check"
 
-zip="$out/FishsticksAndCustard-$version.zip"
+zip="$out/CustardFish-$version.zip"
 rm -f "$zip"
 ditto -c -k --keepParent "$app" "$zip"
 shasum -a 256 "$zip" | tee "$zip.sha256"

@@ -12,7 +12,7 @@ set -euo pipefail
 suffix=$1
 out=$2
 root=$(cd "$(dirname "$0")/../.." && pwd)
-pkg=fishsticks-and-custard
+pkg=custard-fish
 ver=$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -1)
 debver="$ver-1+$suffix"
 arch=$(dpkg --print-architecture)
@@ -62,13 +62,15 @@ Maintainer: ManofJELLO <4743336+ManofJELLO@users.noreply.github.com>
 Installed-Size: $(du -sk --exclude=DEBIAN "$stage" | cut -f1)
 Depends: $shlibs,
  $runtime
+Breaks: fishsticks-and-custard (<< $ver-1)
+Replaces: fishsticks-and-custard (<< $ver-1)
 Recommends: mesa-vulkan-drivers, libnotify-bin, wl-clipboard, wtype, xdg-utils
 Suggests: grim, slurp, fonts-noto-cjk, fonts-noto-core
 Section: utils
 Priority: optional
-Homepage: https://github.com/ManofJELLO/fishsticks-and-custard
+Homepage: https://github.com/ManofJELLO/custard-fish
 Description: Voice desktop assistant for Wayland desktops
- Fishsticks & Custard puts an AI agent (Claude Code, Codex, Antigravity or
+ Custard Fish puts an AI agent (Claude Code, Codex, Antigravity or
  OpenCode) behind a wake word, a push-to-talk key and a tray icon. Speech
  recognition and the voice run on this computer.
  .
@@ -82,7 +84,9 @@ set -e
 if [ "$1" = configure ]; then
     if [ -z "$2" ]; then
         cat <<'MSG'
-Fishsticks & Custard installed. To finish setting up (as your user):
+Custard Fish installed. If you had it as Fishsticks & Custard, everything is as
+you left it: only restart it (fsc quit; fscd &). Both wake phrases work.
+Else, to finish setting up (as your user):
   1. Install and sign in to an agent: the Claude Code CLI (`claude`) by default,
      or Codex, Antigravity or OpenCode (see "Choosing an agent" in the README).
   2. Download the speech models (~1 GB):  fsc fetch-models
@@ -90,11 +94,11 @@ Fishsticks & Custard installed. To finish setting up (as your user):
   3. Bind the keys and start it at login (each asks first):
                                             fsc setup-keys
                                             fsc autostart on
-  4. Optional settings: /usr/share/fishsticks-and-custard/config.example.toml
+  4. Optional settings: /usr/share/custard-fish/config.example.toml
      -> ~/.config/fsc/config.toml
 MSG
     else
-        echo "Fishsticks & Custard updated. Restart it to use the new version: fsc quit; fscd &"
+        echo "Custard Fish updated. Restart it to use the new version: fsc quit; fscd &"
         echo "New models may be needed after some updates: fsc fetch-models"
     fi
 fi
@@ -106,6 +110,26 @@ mkdir -p "$out"
 # "+" in them, and the apt index must name the file as it is served.
 deb="$out/${pkg}_${ver}-1_${suffix}_${arch}.deb"
 dpkg-deb --build --root-owner-group "$stage" "$deb"
+
+# An empty package by the name it had up to 0.31, that brings in this one: so
+# apt upgrade moves those who have that.
+old=fishsticks-and-custard
+mkdir -p "$work/$old/DEBIAN" "$work/$old/usr/share/doc/$old"
+cp "$root/LICENSE" "$work/$old/usr/share/doc/$old/copyright"
+cat > "$work/$old/DEBIAN/control" <<EOF
+Package: $old
+Version: $debver
+Architecture: all
+Maintainer: ManofJELLO <4743336+ManofJELLO@users.noreply.github.com>
+Depends: $pkg (>= $ver-1)
+Section: oldlibs
+Priority: optional
+Homepage: https://github.com/ManofJELLO/custard-fish
+Description: Custard Fish by its old name (transitional package)
+ Fishsticks & Custard is called Custard Fish now. This package only installs
+ custard-fish, and can be removed.
+EOF
+dpkg-deb --build --root-owner-group "$work/$old" "$out/${old}_${ver}-1_${suffix}_all.deb"
 rm -r "$work"
 dpkg-deb --info "$deb"
 dpkg-deb --contents "$deb"

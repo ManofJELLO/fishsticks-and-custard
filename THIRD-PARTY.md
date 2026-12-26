@@ -1,6 +1,6 @@
-# What Fishsticks & Custard is built on
+# What Custard Fish is built on
 
-Fishsticks & Custard is under the GNU Affero General Public License, version 3 only
+Custard Fish is under the GNU Affero General Public License, version 3 only
 (see [LICENSE](LICENSE)). It's built on the work below, each under its own licence.
 
 ## In the program

@@ -10,7 +10,7 @@ import dev.fsc.app
 Window {
     id: win
 
-    title: "Fishsticks & Custard: marker"
+    title: "Custard Fish: marker"
     color: "transparent"
     flags: Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus | Qt.WindowTransparentForInput
     visible: Backend.marker !== ""

@@ -8,7 +8,7 @@ import dev.fsc.app
 Window {
     id: win
 
-    title: "Fishsticks & Custard: marker"
+    title: "Custard Fish: marker"
     color: "transparent"
     flags: Qt.ToolTip | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
            | Qt.WindowTransparentForInput

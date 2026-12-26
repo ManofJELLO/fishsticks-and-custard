@@ -126,13 +126,12 @@ pub(crate) fn pin_took(ms: u32) {
     TOOK.store(ms, Ordering::Relaxed);
 }
 
-/// The language the wake phrase is said in: English for the usual one,
+/// The language the wake phrase is said in: English for FSC's own,
 /// else the language spoken (a phrase of your own is in your language).
 /// Whisper set to one language leaves out speech in another, so the phrase
 /// is listened for in its own.
 pub fn wake_language(phrase: &str, language: &str) -> String {
-    let usual = fsc_core::config::VoiceConfig::default().wake_phrase;
-    if phrase.split_whitespace().collect::<Vec<_>>().join(" ").eq_ignore_ascii_case(&usual) {
+    if crate::wake::is_ours(phrase) {
         "en".into()
     } else {
         language.into()
@@ -153,7 +152,7 @@ pub(crate) fn prompt_for(language: &str, phrase: &str) -> String {
         // them 80% (Piper's voices). They're taken out of what's sent.
         format!(
             "Um, talking to my desktop assistant, {}, on {}. Uh, hmm, er,",
-            crate::wake::spelling(phrase),
+            crate::wake::named(phrase),
             fsc_core::system::spoken_names()
         )
     } else {
@@ -867,6 +866,7 @@ mod tests {
     #[test]
     fn wake_languages() {
         assert_eq!(super::wake_language("Fishsticks  and custard", "de"), "en");
+        assert_eq!(super::wake_language("Custard fish", "de"), "en");
         assert_eq!(super::wake_language("hallo computer", "de"), "de");
         assert_eq!(super::wake_language("hey computer", "en"), "en");
     }

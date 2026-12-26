@@ -4,9 +4,9 @@
 # each on its own GitHub release ("debian13", "ubuntu26.04"):
 #
 #   Types: deb
-#   URIs: https://github.com/ManofJELLO/fishsticks-and-custard/releases/download/
+#   URIs: https://github.com/ManofJELLO/custard-fish/releases/download/
 #   Suites: debian13/
-#   Signed-By: /etc/apt/keyrings/fishsticks-and-custard.asc
+#   Signed-By: /etc/apt/keyrings/custard-fish.asc
 #
 # These are "flat" repositories (a suite ending in "/"): release assets can't
 # sit in folders, so each one's Packages, Release and .deb are side by side.
@@ -209,17 +209,19 @@ jobs:
             # "debian13/" less its slash, or it warns "Conflicting distribution".
             apt-ftparchive packages "$suite" > "$suite/Packages"
             gzip -9kn "$suite/Packages"
+            # Origin and Label by the name it had up to 0.31: when they change,
+            # apt update stops with an error until the user accepts it.
             apt-ftparchive \
               -o APT::FTPArchive::Release::Origin="Fishsticks & Custard" \
               -o APT::FTPArchive::Release::Label="Fishsticks & Custard" \
-              -o APT::FTPArchive::Release::Description="Fishsticks & Custard for $suite" \
+              -o APT::FTPArchive::Release::Description="Custard Fish for $suite" \
               -o APT::FTPArchive::Release::Suite="$suite" \
               -o APT::FTPArchive::Release::Codename="$suite" \
               release "$suite" > "$suite/Release.tmp"
             mv "$suite/Release.tmp" "$suite/Release"
             gpg --batch --yes --local-user "$FPR" --digest-algo SHA512 --clearsign -o "$suite/InRelease" "$suite/Release"
             gpg --batch --yes --local-user "$FPR" --digest-algo SHA512 -abs -o "$suite/Release.gpg" "$suite/Release"
-            cp "$GITHUB_WORKSPACE/packaging/arch/fishsticks-and-custard.asc" "$suite/"
+            cp "$GITHUB_WORKSPACE/packaging/arch/custard-fish.asc" "$suite/"
             ls -l "$suite"
             cat "$suite/Packages"
           done
@@ -233,7 +235,7 @@ jobs:
           # The tag's own release, for downloading a .deb directly.
           gh release view -R "$GITHUB_REPOSITORY" "$REF" >/dev/null 2>&1 || \
             gh release create -R "$GITHUB_REPOSITORY" "$REF" --verify-tag --latest=false --title "$REF" --notes ""
-          gh release upload -R "$GITHUB_REPOSITORY" "$REF" ./*/*.deb --clobber
+          gh release upload -R "$GITHUB_REPOSITORY" "$REF" ./*/custard-fish_*.deb --clobber
 
           for suite in */; do
             suite=${suite%/}
@@ -243,7 +245,7 @@ jobs:
             # New packages first, then the index that names them, and only then
             # drop old packages: the live index never names a missing file.
             gh release upload -R "$GITHUB_REPOSITORY" "$suite" "$suite"/*.deb --clobber
-            gh release upload -R "$GITHUB_REPOSITORY" "$suite" "$suite/Packages" "$suite/Packages.gz" "$suite/fishsticks-and-custard.asc" --clobber
+            gh release upload -R "$GITHUB_REPOSITORY" "$suite" "$suite/Packages" "$suite/Packages.gz" "$suite/custard-fish.asc" --clobber
             gh release upload -R "$GITHUB_REPOSITORY" "$suite" "$suite/Release" "$suite/Release.gpg" "$suite/InRelease" --clobber
             for a in $(gh release view -R "$GITHUB_REPOSITORY" "$suite" --json assets --jq '.assets[].name'); do
               case "$a" in

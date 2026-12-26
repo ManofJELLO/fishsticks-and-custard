@@ -30,22 +30,29 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates curl
-          curl -fsSLo /etc/apt/keyrings/fishsticks-and-custard.asc \
-            https://github.com/ManofJELLO/fishsticks-and-custard/releases/download/${{ matrix.suite }}/fishsticks-and-custard.asc
-          tee /etc/apt/sources.list.d/fishsticks-and-custard.sources > /dev/null <<EOF
+          curl -fsSLo /etc/apt/keyrings/custard-fish.asc \
+            https://github.com/ManofJELLO/custard-fish/releases/download/${{ matrix.suite }}/custard-fish.asc
+          tee /etc/apt/sources.list.d/custard-fish.sources > /dev/null <<EOF
           Types: deb
-          URIs: https://github.com/ManofJELLO/fishsticks-and-custard/releases/download/
+          URIs: https://github.com/ManofJELLO/custard-fish/releases/download/
           Suites: ${{ matrix.suite }}/
-          Signed-By: /etc/apt/keyrings/fishsticks-and-custard.asc
+          Signed-By: /etc/apt/keyrings/custard-fish.asc
           EOF
-          cat /etc/apt/sources.list.d/fishsticks-and-custard.sources
+          cat /etc/apt/sources.list.d/custard-fish.sources
 
       - name: Install it (step 2)
         run: |
           apt-get update 2>&1 | tee update.log
           if grep -qiE "^(W|E):" update.log; then echo "::error::apt update complained"; exit 1; fi
+          apt-get install -y custard-fish
+          apt-cache policy custard-fish
+          fsc --version
+
+      # Those who had it before the new name have this one, which brings it in.
+      - name: The package by its old name
+        run: |
+          apt-get purge -y custard-fish
           apt-get install -y fishsticks-and-custard
-          apt-cache policy fishsticks-and-custard
           fsc --version
 
       # After a release: it's that one, not the one before it still being served.

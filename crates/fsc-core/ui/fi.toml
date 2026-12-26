@@ -2,6 +2,7 @@
 # Keep each {name} as it is; its place in the sentence may move.
 
 # Tray menu
+"Wake phrase" = "Herätyssana"
 "Type…" = "Kirjoita…"
 "Talk" = "Puhu"
 "Mute wake word" = "Mykistä herätyssana"
@@ -222,7 +223,7 @@
 
 # Desktop notifications
 "Couldn't update to {version}: {e}" = "Päivitys versioon {version} epäonnistui: {e}"
-"Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours (not Program Files) and try again." = "Päivitys ei onnistu: kansioon {folder} ei voi kirjoittaa. Siirrä FishsticksAndCustard-kansio johonkin omaan paikkaasi (ei Program Files) ja yritä uudelleen."
+"Can't update: {folder} can't be written to. Move the CustardFish folder somewhere of yours (not Program Files) and try again." = "Päivitys ei onnistu: kansioon {folder} ei voi kirjoittaa. Siirrä CustardFish-kansio johonkin omaan paikkaasi (ei Program Files) ja yritä uudelleen."
 "Dictation copied ({why}): paste it with {keys}." = "Sanelu kopioitu ({why}): liitä se näppäimillä {keys}."
 "Dictation: {e}" = "Sanelu: {e}"
 "Can't read the selection aloud: {why}." = "Valintaa ei voi lukea ääneen: {why}."

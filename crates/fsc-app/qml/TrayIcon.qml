@@ -17,7 +17,7 @@ P.SystemTrayIcon {
     visible: Backend.trayIcon !== ""
     icon.source: Backend.trayIcon
     icon.mask: Backend.trayMask
-    tooltip: Backend.trayTip.length > 0 ? "Fishsticks & Custard · " + Backend.trayTip : "Fishsticks & Custard"
+    tooltip: Backend.trayTip.length > 0 ? "Custard Fish · " + Backend.trayTip : "Custard Fish"
 
     menu: P.Menu {
         id: menu
@@ -122,7 +122,7 @@ P.SystemTrayIcon {
         }
     }
 
-    // An action or a checkbox entry.
+    // An action, a checkbox entry, or a header (greyed out: it does nothing).
     function set(e, it) {
         e.text = label(it.label)
         e.act = it.act

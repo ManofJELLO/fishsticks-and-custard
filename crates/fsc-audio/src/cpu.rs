@@ -21,7 +21,7 @@ fn folder() -> Option<PathBuf> {
     }
     let exe = std::env::current_exe().ok()?;
     let bin = exe.parent()?;
-    Some(if cfg!(windows) { bin.to_path_buf() } else { bin.parent()?.join("lib/fishsticks-and-custard") })
+    Some(if cfg!(windows) { bin.to_path_buf() } else { bin.parent()?.join("lib/custard-fish") })
 }
 
 /// The library made for this processor (packaging/cpu-code/CMakeLists.txt).

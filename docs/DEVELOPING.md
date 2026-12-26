@@ -1,4 +1,4 @@
-# Developing Fishsticks & Custard
+# Developing Custard Fish
 
 Notes for working on the code. Using the assistant is covered in the [README](../README.md).
 
@@ -333,6 +333,21 @@ Then run `packaging/release/finish.py`. It points
 [scoop-bucket](https://github.com/ManofJELLO/scoop-bucket) at the new version as soon as
 each one's zip is up, waits for the workflows, and says if one failed. The templates for
 both are in `packaging/homebrew/` and `packaging/scoop/`.
+
+## The name
+
+It was Fishsticks & Custard up to 0.31. What's seen says Custard Fish; what other programs
+know it by keeps the old name, because changing that would break what people have:
+
+- the app and bundle ID `dev.fsc.FishsticksAndCustard` (window rules, launchers, macOS
+  permissions), the tray's ID, and on Windows the installer's `AppId` and its folder
+- the apt repositories' Origin and Label (`apt update` stops when they change)
+- files with the old mark in `memory.rs` and `conversations.rs`, which are still read
+
+And for updates from those versions, a release also has the Windows zip, the pacman database
+and an empty `.deb` under the old name, the Scoop bucket has both manifests, the tap a
+`cask_renames.json`, and the flake aliases. GitHub sends the old address on to this one for
+as long as nobody makes a repository of the old name.
 
 ## Screenshots
 

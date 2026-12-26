@@ -2,6 +2,7 @@
 # Keep each {name} as it is; its place in the sentence may move.
 
 # Tray menu
+"Wake phrase" = "Wekwoord"
 "Type…" = "Typen…"
 "Talk" = "Praten"
 "Mute wake word" = "Wekwoord dempen"
@@ -222,7 +223,7 @@
 
 # Desktop notifications
 "Couldn't update to {version}: {e}" = "Bijwerken naar {version} mislukt: {e}"
-"Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours (not Program Files) and try again." = "Kan niet bijwerken: in {folder} kan niet worden geschreven. Verplaats de map FishsticksAndCustard naar een eigen plek (niet Program Files) en probeer het opnieuw."
+"Can't update: {folder} can't be written to. Move the CustardFish folder somewhere of yours (not Program Files) and try again." = "Kan niet bijwerken: in {folder} kan niet worden geschreven. Verplaats de map CustardFish naar een eigen plek (niet Program Files) en probeer het opnieuw."
 "Dictation copied ({why}): paste it with {keys}." = "Dictaat gekopieerd ({why}): plak het met {keys}."
 "Dictation: {e}" = "Dictaat: {e}"
 "Can't read the selection aloud: {why}." = "Kan de selectie niet voorlezen: {why}."

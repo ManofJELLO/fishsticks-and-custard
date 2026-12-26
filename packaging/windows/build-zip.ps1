@@ -16,7 +16,7 @@ $ErrorActionPreference = "Stop"
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "$root\target" }
 $release = "$target\release"
-$app = "$Out\FishsticksAndCustard"
+$app = "$Out\CustardFish"
 
 if (Test-Path $app) { Remove-Item -Recurse -Force $app }
 New-Item -ItemType Directory -Force $app | Out-Null
@@ -139,8 +139,21 @@ if (-not (Select-String -Quiet "its CPU code uses .*AVX2" "$env:LOCALAPPDATA\fsc
     throw "whisper isn't using the CPU code for this processor"
 }
 
-$zip = "$Out\FishsticksAndCustard-$Version-windows-x64.zip"
+$zip = "$Out\CustardFish-$Version-windows-x64.zip"
 Remove-Item -ErrorAction SilentlyContinue $zip
 Compress-Archive -Path $app -DestinationPath $zip
 $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
 "$hash  $(Split-Path -Leaf $zip)" | Tee-Object -FilePath "$zip.sha256"
+
+# The same by the name it had up to 0.31, zip and folder: that's what those
+# versions look for when they update themselves.
+$oldApp = "$Out\old-name\FishsticksAndCustard"
+if (Test-Path $oldApp) { Remove-Item -Recurse -Force $oldApp }
+New-Item -ItemType Directory -Force (Split-Path $oldApp) | Out-Null
+Copy-Item -Recurse $app $oldApp
+$oldZip = "$Out\FishsticksAndCustard-$Version-windows-x64.zip"
+Remove-Item -ErrorAction SilentlyContinue $oldZip
+Compress-Archive -Path $oldApp -DestinationPath $oldZip
+Remove-Item -Recurse -Force (Split-Path $oldApp)
+$hash = (Get-FileHash -Algorithm SHA256 $oldZip).Hash.ToLower()
+"$hash  $(Split-Path -Leaf $oldZip)" | Tee-Object -FilePath "$oldZip.sha256"

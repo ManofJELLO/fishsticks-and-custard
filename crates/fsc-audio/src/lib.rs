@@ -140,7 +140,7 @@ pub enum AudioEvent {
     /// What `WakeSpotted` was for wasn't the wake phrase after all.
     WakeDropped,
     /// The wake phrase was heard. `command` is anything said right after it
-    /// in the same breath ("fishsticks and custard, what time is it?").
+    /// in the same breath ("custard fish, what time is it?").
     Wake { command: Option<String> },
     /// In a conversation, the user talked over our speech: it's stopped,
     /// and what they're saying is already being listened to as the next
@@ -1598,7 +1598,7 @@ pub fn self_test(cfg: &VoiceConfig) -> anyhow::Result<()> {
         println!("whisper  on the CPU: using the smaller {f}");
     }
 
-    let sentence = "Fishsticks and custard. What is the weather like in London today?";
+    let sentence = "Custard fish. What is the weather like in London today?";
     let t = Instant::now();
     let pcm = tts.synth(sentence).context("synthesis")?;
     let secs = pcm.len() as f32 / tts.sample_rate() as f32;
@@ -1637,10 +1637,10 @@ pub fn self_test(cfg: &VoiceConfig) -> anyhow::Result<()> {
 
     // Wake phrase: a hit with a command, a bare hit, and two decoys.
     for line in [
-        "Fishsticks and custard, what time is it?",
-        "Fishsticks and custard.",
+        "Custard fish, what time is it?",
+        "Custard fish.",
         "I had fish and chips for dinner.",
-        "The fish sticks were good with custard.",
+        "The custard was good, but the fish wasn't.",
     ] {
         let pcm = tts.synth(line)?;
         let mut rs = io::Resampler::new(tts.sample_rate(), MIC_RATE);

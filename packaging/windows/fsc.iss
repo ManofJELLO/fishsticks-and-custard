@@ -17,14 +17,16 @@
 [Setup]
 ; fscd keeps the version in this AppId's registry key right after it updates
 ; itself (note_version in fsc-core's update.rs): don't change one alone.
+; It and the folder keep the name FSC had up to 0.31, so Setup finds and
+; updates what's installed.
 AppId=FishsticksAndCustard
-AppName=Fishsticks & Custard
+AppName=Custard Fish
 AppVersion={#Version}
-AppVerName=Fishsticks & Custard {#Version}
-UninstallDisplayName=Fishsticks & Custard
+AppVerName=Custard Fish {#Version}
+UninstallDisplayName=Custard Fish
 AppPublisher=ManofJELLO
-AppPublisherURL=https://github.com/ManofJELLO/fishsticks-and-custard
-AppSupportURL=https://github.com/ManofJELLO/fishsticks-and-custard/issues
+AppPublisherURL=https://github.com/ManofJELLO/custard-fish
+AppSupportURL=https://github.com/ManofJELLO/custard-fish/issues
 VersionInfoVersion={#FileVersion}
 PrivilegesRequired=lowest
 MinVersion=10.0
@@ -46,15 +48,15 @@ WizardImageFile=fsc-side.png
 WizardImageFileDynamicDark=fsc-side-dark.png
 WizardSmallImageFileDynamicDark=fsc.png
 UninstallDisplayIcon={app}\fsc.ico
-OutputBaseFilename=FishsticksAndCustard-{#Version}-windows-setup
+OutputBaseFilename=CustardFish-{#Version}-windows-setup
 Compression=lzma2/max
 SolidCompression=yes
 
 [Messages]
-WizardSelectTasks=Fishsticks & Custard
+WizardSelectTasks=Custard Fish
 SelectTasksDesc=A voice assistant in the tray, for you on this computer.
 SelectTasksLabel2=Choose what Setup should do, then click Install.
-FinishedLabel=Fishsticks & Custard is installed.%n%nIts icon, a small fish, sits in the tray at the end of the taskbar; Windows may tuck it under the ^ arrow. Press Alt+A to type, or hold Alt+Shift+A to talk.
+FinishedLabel=Custard Fish is installed.%n%nIts icon, a small fish, sits in the tray at the end of the taskbar; Windows may tuck it under the ^ arrow. Press Alt+A to type, or hold Alt+Shift+A to talk.
 
 [Tasks]
 Name: startup; Description: "Start it when I sign in (the wake phrase only works while it's running)"
@@ -64,9 +66,13 @@ Name: claudepath; Description: "Make the claude command work in terminals (it's 
 Name: fscpath; Description: "Make the fsc command work in terminals"
 
 [InstallDelete]
+; From when it was called Fishsticks & Custard, up to 0.31.
+Type: files; Name: "{userprograms}\Fishsticks & Custard.lnk"
+Type: files; Name: "{userstartup}\Fishsticks & Custard.lnk"
+Type: files; Name: "{userdesktop}\Fishsticks & Custard.lnk"
 ; Setup run again with these unticked.
-Type: files; Name: "{userstartup}\Fishsticks & Custard.lnk"; Tasks: not startup
-Type: files; Name: "{userdesktop}\Fishsticks & Custard.lnk"; Tasks: not desktopicon
+Type: files; Name: "{userstartup}\Custard Fish.lnk"; Tasks: not startup
+Type: files; Name: "{userdesktop}\Custard Fish.lnk"; Tasks: not desktopicon
 
 [Files]
 ; First, so they unpack quickly: these ask a running fscd to quit, before
@@ -81,12 +87,12 @@ Source: "fsc.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "bin\fsc.cmd"; DestDir: "{app}\bin"; Flags: ignoreversion
 
 [Icons]
-Name: "{userprograms}\Fishsticks & Custard"; Filename: "{app}\fscd.exe"; WorkingDir: "{app}"; IconFilename: "{app}\fsc.ico"
-Name: "{userdesktop}\Fishsticks & Custard"; Filename: "{app}\fscd.exe"; WorkingDir: "{app}"; IconFilename: "{app}\fsc.ico"; Tasks: desktopicon
-Name: "{userstartup}\Fishsticks & Custard"; Filename: "{app}\fscd.exe"; Parameters: "--autostart"; WorkingDir: "{app}"; IconFilename: "{app}\fsc.ico"; Tasks: startup
+Name: "{userprograms}\Custard Fish"; Filename: "{app}\fscd.exe"; WorkingDir: "{app}"; IconFilename: "{app}\fsc.ico"
+Name: "{userdesktop}\Custard Fish"; Filename: "{app}\fscd.exe"; WorkingDir: "{app}"; IconFilename: "{app}\fsc.ico"; Tasks: desktopicon
+Name: "{userstartup}\Custard Fish"; Filename: "{app}\fscd.exe"; Parameters: "--autostart"; WorkingDir: "{app}"; IconFilename: "{app}\fsc.ico"; Tasks: startup
 
 [Run]
-Filename: "{app}\fscd.exe"; WorkingDir: "{app}"; Description: "Start Fishsticks && Custard"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\fscd.exe"; WorkingDir: "{app}"; Description: "Start Custard Fish"; Flags: postinstall nowait skipifsilent
 
 [Code]
 const
@@ -294,7 +300,7 @@ begin
     if not HasAgent(Agent) then begin
       SuppressibleMsgBox('The agent was not installed. The rest of Setup goes on.' + #13#10#13#10 +
         'To try again, run this Setup again. The README says how to install each one yourself:' + #13#10 +
-        'https://github.com/ManofJELLO/fishsticks-and-custard#choosing-an-agent', mbError, MB_OK, IDOK);
+        'https://github.com/ManofJELLO/custard-fish#choosing-an-agent', mbError, MB_OK, IDOK);
       exit;
     end;
     if not There and (Agent = Claude) then AddToPath(ClaudeDir);
@@ -398,7 +404,7 @@ var
   Agent: Integer;
   Note: String;
 begin
-  AgentPage := CreateInputOptionPage(wpWelcome, 'Fishsticks & Custard', 'A voice assistant in the tray, for you on this computer.',
+  AgentPage := CreateInputOptionPage(wpWelcome, 'Custard Fish', 'A voice assistant in the tray, for you on this computer.',
     'Which AI should answer you? If it isn''t installed, Setup installs it. You can add others by running Setup again, ' +
     'and switch from the tray''s Agent menu.', True, False);
   for Agent := Claude to OpenCode do begin
@@ -510,7 +516,7 @@ begin
   try
     Shell := CreateOleObject('WScript.Shell');
     repeat
-      if CompareText(Rec.Name, 'Fishsticks & Custard.lnk') <> 0 then begin
+      if CompareText(Rec.Name, 'Custard Fish.lnk') <> 0 then begin
         Target := Shell.CreateShortcut(Dir + Rec.Name).TargetPath;
         if CompareText(ExtractFileName(Target), 'fscd.exe') = 0 then begin
           Log('Replacing the startup shortcut ' + Rec.Name + ' to ' + Target);

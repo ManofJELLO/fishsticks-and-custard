@@ -2,15 +2,15 @@
     "##": "The Scoop manifest, as it goes in ManofJELLO/scoop-bucket (bucket/). For a release, set version and hash (from the zip's .sha256 on the release) and copy it there; Scoop's checkver -u does the same.",
     "version": "@VERSION@",
     "description": "Voice assistant in the tray for Claude, Codex, Antigravity or OpenCode",
-    "homepage": "https://github.com/ManofJELLO/fishsticks-and-custard",
+    "homepage": "https://github.com/ManofJELLO/custard-fish",
     "license": "AGPL-3.0-only",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/ManofJELLO/fishsticks-and-custard/releases/download/v@VERSION@/FishsticksAndCustard-@VERSION@-windows-x64.zip",
+            "url": "https://github.com/ManofJELLO/custard-fish/releases/download/v@VERSION@/CustardFish-@VERSION@-windows-x64.zip",
             "hash": "@SHA256@"
         }
     },
-    "extract_dir": "FishsticksAndCustard",
+    "extract_dir": "CustardFish",
     "bin": [
         "fsc.exe",
         "fscd.exe"
@@ -18,18 +18,18 @@
     "shortcuts": [
         [
             "fscd.exe",
-            "Fishsticks & Custard"
+            "Custard Fish"
         ]
     ],
     "notes": [
         "Download the speech models (about 1 GB) with: fsc fetch-models",
-        "Then open Fishsticks & Custard from the Start menu. Quit it from the tray before `scoop update`."
+        "Then open Custard Fish from the Start menu. Quit it from the tray before `scoop update`."
     ],
     "checkver": "github",
     "autoupdate": {
         "architecture": {
             "64bit": {
-                "url": "https://github.com/ManofJELLO/fishsticks-and-custard/releases/download/v$version/FishsticksAndCustard-$version-windows-x64.zip",
+                "url": "https://github.com/ManofJELLO/custard-fish/releases/download/v$version/CustardFish-$version-windows-x64.zip",
                 "hash": {
                     "url": "$url.sha256"
                 }

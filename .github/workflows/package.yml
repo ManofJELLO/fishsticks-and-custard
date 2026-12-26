@@ -1,8 +1,8 @@
 # Build the Arch package for a version tag, sign it, and publish it to a
 # pacman repository hosted on the "repo" GitHub release:
 #
-#   [fishsticks-and-custard]
-#   Server = https://github.com/ManofJELLO/fishsticks-and-custard/releases/download/repo
+#   [custard-fish]
+#   Server = https://github.com/ManofJELLO/custard-fish/releases/download/repo
 #
 # Release flow: bump `version` in Cargo.toml and `pkgver` in packaging/arch/PKGBUILD,
 # commit, then `git tag vX.Y.Z && git push --tags`.
@@ -28,7 +28,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  REPO_NAME: fishsticks-and-custard
+  REPO_NAME: custard-fish
+  # Its name up to 0.31, still in people's pacman.conf: the same repository.
+  OLD_REPO_NAME: fishsticks-and-custard
   RELEASE_TAG: repo
 
 jobs:
@@ -129,10 +131,12 @@ jobs:
           chown -R builder out
           cd out
           # One package, latest version only: a fresh database each release.
-          sudo -u builder repo-add --sign --key "$FPR" "$REPO_NAME.db.tar.gz" ./*.pkg.tar.zst
-          # Release assets can't be symlinks: replace repo-add's links with copies.
-          for f in "$REPO_NAME.db" "$REPO_NAME.files" "$REPO_NAME.db.sig" "$REPO_NAME.files.sig"; do
-            [ -L "$f" ] && cp --remove-destination "$(readlink "$f")" "$f"
+          for name in "$REPO_NAME" "$OLD_REPO_NAME"; do
+            sudo -u builder repo-add --sign --key "$FPR" "$name.db.tar.gz" ./*.pkg.tar.zst
+            # Release assets can't be symlinks: replace repo-add's links with copies.
+            for f in "$name.db" "$name.files" "$name.db.sig" "$name.files.sig"; do
+              [ -L "$f" ] && cp --remove-destination "$(readlink "$f")" "$f"
+            done
           done
           ls -l
 

@@ -3,6 +3,7 @@
 # The status line's dot font has no Devanagari, so it stays English.
 
 # Tray menu
+"Wake phrase" = "जगाने का शब्द"
 "Type…" = "लिखें…"
 "Talk" = "बोलें"
 "Mute wake word" = "जगाने का शब्द बंद करें"
@@ -223,7 +224,7 @@
 
 # Desktop notifications
 "Couldn't update to {version}: {e}" = "{version} पर अपडेट नहीं हो सका: {e}"
-"Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours (not Program Files) and try again." = "अपडेट नहीं हो सकता: {folder} में लिखा नहीं जा सकता। FishsticksAndCustard फ़ोल्डर को अपनी किसी जगह पर ले जाएँ (Program Files में नहीं) और फिर कोशिश करें।"
+"Can't update: {folder} can't be written to. Move the CustardFish folder somewhere of yours (not Program Files) and try again." = "अपडेट नहीं हो सकता: {folder} में लिखा नहीं जा सकता। CustardFish फ़ोल्डर को अपनी किसी जगह पर ले जाएँ (Program Files में नहीं) और फिर कोशिश करें।"
 "Dictation copied ({why}): paste it with {keys}." = "डिक्टेशन कॉपी हुआ ({why}): {keys} से पेस्ट करें।"
 "Dictation: {e}" = "डिक्टेशन: {e}"
 "Can't read the selection aloud: {why}." = "चुना हुआ हिस्सा पढ़कर नहीं सुनाया जा सकता: {why}।"

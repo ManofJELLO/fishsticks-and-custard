@@ -1,6 +1,6 @@
 [package]
 name = "fsc-app"
-description = "Fishsticks & Custard: tray icon, popup UI and assistant daemon"
+description = "Custard Fish: tray icon, popup UI and assistant daemon"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

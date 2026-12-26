@@ -120,7 +120,7 @@ fn languages_round_trip() {
         stt.set_language("de");
         let mut cfg = base.clone();
         cfg.language = "de".into();
-        let mut audio = say(&mut alan, "Fishsticks and custard,");
+        let mut audio = say(&mut alan, "Custard fish,");
         audio.extend(say(&mut thorsten, "wie spät ist es?"));
         audio.extend(vec![0.0f32; MIC_RATE as usize * 2]);
         let mut vad = Vad::load(env, &models::vad_path()).unwrap();
@@ -439,7 +439,7 @@ fn only_my_voice_wakes_it() {
         }
         (None, spotted)
     };
-    let phrase = "Fishsticks and custard, what time is it?";
+    let phrase = "Custard fish, what time is it?";
     for (who, tts) in [("kristin", &mut kristin), ("alan", &mut alan)] {
         let mut a = say(tts, phrase);
         eprintln!("{who}: {:.2} like the user's", known.like(&a).unwrap());
@@ -527,7 +527,7 @@ fn wake_detector_end_to_end() {
     };
 
     // A plain wake-up with a command.
-    let mut a = say(&mut tts, "Fishsticks and custard, what time is it?");
+    let mut a = say(&mut tts, "Custard fish, what time is it?");
     a.extend(&silence);
     let hit = run(&mut vad, &a).expect("plain wake");
     eprintln!("plain: {hit:?}");
@@ -537,7 +537,7 @@ fn wake_detector_end_to_end() {
     let mut b = say(
         &mut tts,
         "and then we walked all the way down to the harbour to look at the boats, and the weather was lovely, \
-         Fishsticks and custard, what time is it?",
+         Custard fish, what time is it?",
     );
     b.extend(&silence);
     let hit = run(&mut vad, &b).expect("wake after continuous speech");
@@ -550,7 +550,7 @@ fn wake_detector_end_to_end() {
         let mut d = say(
             &mut tts,
             "and then we walked all the way down to the harbour to look at the boats, and the weather was lovely, \
-             Fishsticks and custard, what time is it? and after that we went back home and had tea with the neighbours \
+             Custard fish, what time is it? and after that we went back home and had tea with the neighbours \
              and talked about the garden for a while.",
         );
         d.extend(&silence);
@@ -561,7 +561,7 @@ fn wake_detector_end_to_end() {
 
     // A slow start: the early check lands partway into the phrase (#6).
     let mut h = say(&mut tts, "Hey, um... so... hmm, okay.");
-    h.extend(say(&mut tts, "Fishsticks and custard, what time is it?"));
+    h.extend(say(&mut tts, "Custard fish, what time is it?"));
     h.extend(&silence);
     let hit = run(&mut vad, &h).expect("wake after a hesitation");
     eprintln!("hesitation: {hit:?}");
@@ -728,7 +728,7 @@ fn probe_trailing_fillers() {
         };
         for q in questions {
             for tail in [", um,", ", uh,", ", er,", ", hmm,", "?"] {
-                let speech = say(&format!("Fishsticks and custard, {q}{tail}"));
+                let speech = say(&format!("Custard fish, {q}{tail}"));
                 let at = |s: f32| [speech.clone(), quiet(s)].concat();
                 let (p1, p2) = (model.done(&at(0.25)).unwrap(), model.done(&at(1.0)).unwrap());
                 let is_done = tail == "?";
@@ -831,7 +831,7 @@ fn turn_ends_when_they_sound_done() {
             out
         };
         eprintln!("{voice}");
-        for q in ["Fishsticks and custard, what time is it?", "Fishsticks and custard, how long should I boil an egg?"] {
+        for q in ["Custard fish, what time is it?", "Custard fish, how long should I boil an egg?"] {
             let mut a = say(&mut tts, q);
             let spoken = a.len();
             a.extend(quiet(3.0));
@@ -843,7 +843,7 @@ fn turn_ends_when_they_sound_done() {
             was.push(t0);
         }
         // A pause after a word that needs more: not the end.
-        let mut a = say(&mut tts, "Fishsticks and custard, set a timer for");
+        let mut a = say(&mut tts, "Custard fish, set a timer for");
         a.extend(quiet(1.2));
         a.extend(say(&mut tts, "ten minutes."));
         let spoken = a.len();
@@ -852,7 +852,7 @@ fn turn_ends_when_they_sound_done() {
         eprintln!("  timer for... ten minutes: {with:?} {t1:.2}s");
         assert!(with.to_lowercase().contains("ten") || with.contains("10"), "cut off: {with:?}");
         // Thinking longer than the usual pause.
-        let mut a = say(&mut tts, "Fishsticks and custard, what's the weather going to be like, um,");
+        let mut a = say(&mut tts, "Custard fish, what's the weather going to be like, um,");
         a.extend(quiet(2.0));
         a.extend(say(&mut tts, "in Paris tomorrow?"));
         let spoken = a.len();
@@ -898,6 +898,12 @@ fn live_text_leaves_out_the_phrase() {
     assert_eq!(after_phrase("Basics and custard tell me three.", phrase, "en"), "tell me three.");
     assert_eq!(after_phrase("Fish sticks and custard, tell me", phrase, "en"), "tell me");
     assert_eq!(after_phrase("Fish sticks in custody tell me", phrase, "en"), "custody tell me");
+    let phrase = "custard fish";
+    assert_eq!(after_phrase("Custard fish, what time is it?", phrase, "en"), "what time is it?");
+    assert_eq!(after_phrase("Pasted fish tell me three.", phrase, "en"), "tell me three.");
+    assert_eq!(after_phrase("Custard phish tell me", phrase, "en"), "tell me");
+    // The old phrase works with it too.
+    assert_eq!(after_phrase("Basics and custard tell me three.", phrase, "en"), "tell me three.");
     assert_eq!(after_phrase("Basics and", phrase, "en"), "");
     assert_eq!(after_phrase("费士提克斯今天天气怎么样", phrase, "zh"), "费士提克斯今天天气怎么样");
 }
@@ -936,16 +942,19 @@ fn the_phrase_is_heard_without_the_prompt() {
     let stt = load_stt(&cfg);
     let hit = |heard: &str| wake::match_wake_after(heard, &cfg.wake_phrase, wake::Lead::Fillers, "en").is_some();
     let (mut takes, mut spotted, mut unprompted) = (0, 0, 0);
-    for text in [
-        "Fishsticks and custard. For gaming, is there any disadvantage to using Windows 10?",
-        "Fishsticks and custard, what's the weather like tomorrow?",
-        "Hey fishsticks and custard, open my email.",
-        "Okay, fishsticks and custard. Set a timer for ten minutes.",
-        "Fishsticks and custard, how far away is the moon?",
-        "Um, fishsticks and custard, play some music.",
-        "Fishsticks and custard. Remind me to call my mother at six.",
-        "Hey, fishsticks and custard. What does this error mean?",
-    ] {
+    // FSC's phrase, and the one it had up to 0.31.
+    let said = [
+        "{phrase}. For gaming, is there any disadvantage to using Windows 10?",
+        "{phrase}, what's the weather like tomorrow?",
+        "Hey {phrase}, open my email.",
+        "Okay, {phrase}. Set a timer for ten minutes.",
+        "{phrase}, how far away is the moon?",
+        "Um, {phrase}, play some music.",
+        "{phrase}. Remind me to call my mother at six.",
+        "Hey, {phrase}. What does this error mean?",
+    ];
+    for (phrase, text) in ["custard fish", "fishsticks and custard"].into_iter().flat_map(|p| said.map(|t| (p, t))) {
+        let text = &text.replace("{phrase}", phrase);
         for _ in 0..TAKES {
             takes += 1;
             // From before the speech, as the detector keeps it: cut right
@@ -988,14 +997,17 @@ fn wake_phrase_rate() {
     let voice = usual.voice();
     let mut tts = Tts::load(env, &models::piper_path(&voice), &models::piper_config_path(&voice), 1.0).unwrap();
     let mut clips = Vec::new();
-    for text in [
-        "Fishsticks and custard.",
-        "Fishsticks and custard, what time is it?",
-        "Fishsticks and custard, what's the weather like tomorrow?",
-        "Hey fishsticks and custard, open my email.",
-        "Okay, fishsticks and custard. Set a timer for ten minutes.",
-        "Um, fishsticks and custard, play some music.",
-    ] {
+    // FSC's phrase, and the one it had up to 0.31.
+    let said = [
+        "{phrase}.",
+        "{phrase}, what time is it?",
+        "{phrase}, what's the weather like tomorrow?",
+        "Hey {phrase}, open my email.",
+        "Okay, {phrase}. Set a timer for ten minutes.",
+        "Um, {phrase}, play some music.",
+    ];
+    for (phrase, text) in ["custard fish", "fishsticks and custard"].into_iter().flat_map(|p| said.map(|t| (p, t))) {
+        let text = &text.replace("{phrase}", phrase);
         for _ in 0..TAKES {
             let pcm = tts.synth(text).unwrap();
             let mut rs = io::Resampler::new(tts.sample_rate(), MIC_RATE);
@@ -1059,12 +1071,15 @@ fn a_short_pause_hears_the_phrase_as_well() {
     stt.set_short_window(Some(stt::LEAST_WINDOW));
     let whole = cfg.end_silence_ms as usize * MIC_RATE as usize / 1000;
     let (mut hits, mut takes) = ([0; 2], 0);
-    for text in [
-        "Fishsticks and custard.",
-        "Fishsticks and custard, what time is it?",
-        "Hey fishsticks and custard, open my email.",
-        "Okay, fishsticks and custard. Set a timer for ten minutes.",
-    ] {
+    // FSC's phrase, and the one it had up to 0.31.
+    let said = [
+        "{phrase}.",
+        "{phrase}, what time is it?",
+        "Hey {phrase}, open my email.",
+        "Okay, {phrase}. Set a timer for ten minutes.",
+    ];
+    for (phrase, text) in ["custard fish", "fishsticks and custard"].into_iter().flat_map(|p| said.map(|t| (p, t))) {
+        let text = &text.replace("{phrase}", phrase);
         for _ in 0..8 {
             let mut audio = vec![0.0; PREROLL];
             io::Resampler::new(tts.sample_rate(), MIC_RATE).push(&tts.synth(text).unwrap(), &mut audio);
@@ -1146,7 +1161,7 @@ fn false_wake_probe() {
     clips.push(("music chord".into(), chord));
 
     let current = super::stt::prompt_for("en", &cfg.wake_phrase);
-    let prompts = [("current", current.clone()), ("none", String::new()), ("phrase only", "Fishsticks and custard.".to_string())];
+    let prompts = [("current", current.clone()), ("none", String::new()), ("phrase only", "Custard fish.".to_string())];
     for (label, prompt) in &prompts {
         let mut hits = Vec::new();
         for (name, pcm) in &clips {

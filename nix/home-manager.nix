@@ -1,4 +1,4 @@
-# Home Manager module: installs Fishsticks & Custard and can start fscd with
+# Home Manager module: installs Custard Fish and can start fscd with
 # your desktop session. It leaves ~/.config/fsc/config.toml alone, because
 # the app writes to it (an ALWAYS answer or a menu choice is saved there).
 self:
@@ -10,16 +10,19 @@ self:
 }:
 
 let
-  cfg = config.programs.fishsticks-and-custard;
+  cfg = config.programs.custard-fish;
 in
 {
-  options.programs.fishsticks-and-custard = {
-    enable = lib.mkEnableOption "Fishsticks & Custard, the voice desktop assistant";
+  # Its name up to 0.31.
+  imports = [ (lib.mkRenamedOptionModule [ "programs" "fishsticks-and-custard" ] [ "programs" "custard-fish" ]) ];
+
+  options.programs.custard-fish = {
+    enable = lib.mkEnableOption "Custard Fish, the voice desktop assistant";
 
     package = lib.mkOption {
       type = lib.types.package;
       default = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
-      defaultText = lib.literalExpression "fishsticks-and-custard.packages.\${system}.default";
+      defaultText = lib.literalExpression "custard-fish.packages.\${system}.default";
       description = "The package to use.";
     };
 
@@ -42,7 +45,7 @@ in
 
     systemd.user.services.fscd = lib.mkIf cfg.autostart {
       Unit = {
-        Description = "Fishsticks & Custard voice assistant";
+        Description = "Custard Fish voice assistant";
         PartOf = [ "graphical-session.target" ];
         After = [ "graphical-session.target" ];
         # fscd needs the Wayland session; without it, it would only fail.

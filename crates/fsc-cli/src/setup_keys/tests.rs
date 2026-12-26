@@ -225,7 +225,7 @@ fn niri_binds_through_an_include() {
     assert!(plan.notes.iter().any(|n| n.contains("tapping")));
     apply_files(&plan.changes);
     let ours = s.read(".config/niri/fsc.kdl");
-    assert!(ours.contains("Alt+A hotkey-overlay-title=\"Fishsticks & Custard: type\" { spawn \"fsc\" \"type\"; }"));
+    assert!(ours.contains("Alt+A hotkey-overlay-title=\"Custard Fish: type\" { spawn \"fsc\" \"type\"; }"));
     assert!(ours.contains("match app-id=r#\"^dev\\.fsc\\.FishsticksAndCustard$\"#"));
     assert!(s.read(".config/niri/config.kdl").ends_with("\ninclude \"fsc.kdl\"\n"));
     apply_files(&removal(Desktop::Niri, &s.env).unwrap().changes);
@@ -428,7 +428,7 @@ fn autostart_in_compositor_configs() {
     // The keys file sits beside it; each has its own line.
     apply_files(&binding(Desktop::Hyprland, &s.env, &keys()).unwrap().changes);
     let main = s.read(".config/hypr/hyprland.lua");
-    assert!(main.contains("fsc-autostart.lua\") -- Fishsticks & Custard autostart") && main.contains("fsc-keys.lua"));
+    assert!(main.contains("fsc-autostart.lua\") -- Custard Fish autostart") && main.contains("fsc-keys.lua"));
     apply_files(&autostart_off(Desktop::Hyprland, &s.env).unwrap().changes);
     assert!(!s.read(".config/hypr/hyprland.lua").contains("fsc-autostart"));
     apply_files(&removal(Desktop::Hyprland, &s.env).unwrap().changes);

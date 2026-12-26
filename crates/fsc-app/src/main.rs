@@ -1,4 +1,4 @@
-//! fscd: the Fishsticks & Custard assistant. Tray icon, popup UI, control
+//! fscd: the Custard Fish assistant. Tray icon, popup UI, control
 //! socket and the agent session, all in one process.
 //!
 //! Threads: Qt runs on the main thread; tokio (socket, portal, tray, agent)
@@ -342,7 +342,7 @@ fn run() -> Result<()> {
     let mut app = QGuiApplication::new();
     if let Some(mut app) = app.as_mut() {
         app.as_mut().set_application_name(&QString::from("fscd"));
-        app.as_mut().set_application_display_name(&QString::from("Fishsticks & Custard"));
+        app.as_mut().set_application_display_name(&QString::from("Custard Fish"));
         // The Wayland app id, which Hyprland's window rules match as the class.
         QGuiApplication::set_desktop_file_name(&QString::from(APP_ID));
     }

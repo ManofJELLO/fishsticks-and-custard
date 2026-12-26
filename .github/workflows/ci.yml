@@ -158,8 +158,8 @@ jobs:
 
       - uses: actions/upload-artifact@v7.0.2
         with:
-          name: FishsticksAndCustard-macos
-          path: ${{ runner.temp }}/app/FishsticksAndCustard-*.zip*
+          name: CustardFish-macos
+          path: ${{ runner.temp }}/app/CustardFish-*.zip*
           retention-days: 14
 
   windows:
@@ -259,10 +259,10 @@ jobs:
 
       - uses: actions/upload-artifact@v7.0.2
         with:
-          name: FishsticksAndCustard-windows
+          name: CustardFish-windows
           path: |
-            ${{ runner.temp }}/app/FishsticksAndCustard-*.zip*
-            ${{ runner.temp }}/app/FishsticksAndCustard-*-setup.exe*
+            ${{ runner.temp }}/app/CustardFish-*.zip*
+            ${{ runner.temp }}/app/CustardFish-*-setup.exe*
           retention-days: 14
 
       # A test program that can't start (STATUS_DLL_NOT_FOUND): name its DLLs.

@@ -1,4 +1,4 @@
--- Fishsticks & Custard: paste into ~/.config/hypr/hyprland.lua
+-- Custard Fish: paste into ~/.config/hypr/hyprland.lua
 --
 -- Or let `fsc setup-keys` do it: it writes the keys from [keys] in fsc's
 -- settings (Alt+A, Alt+Shift+A) and the window rule into

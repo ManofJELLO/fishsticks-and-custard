@@ -16,14 +16,14 @@ pub fn notify(text: &str) {
     tokio::spawn(async move {
         let mut cmd = tokio::process::Command::new("notify-send");
         fsc_core::own_env::restore(cmd.as_std_mut());
-        let _ = cmd.args(["--app-name=Fishsticks & Custard", "Fishsticks & Custard", &body]).status().await;
+        let _ = cmd.args(["--app-name=Custard Fish", "Custard Fish", &body]).status().await;
     });
     // macOS: through AppleScript, the text passed as an argument so nothing
     // in it is read as script. (Shown as from Script Editor until the app is
     // signed and can post its own.)
     #[cfg(target_os = "macos")]
     tokio::spawn(async move {
-        let script = ["on run argv", "display notification (item 1 of argv) with title \"Fishsticks & Custard\"", "end run"];
+        let script = ["on run argv", "display notification (item 1 of argv) with title \"Custard Fish\"", "end run"];
         let mut cmd = tokio::process::Command::new("/usr/bin/osascript");
         for line in script {
             cmd.args(["-e", line]);

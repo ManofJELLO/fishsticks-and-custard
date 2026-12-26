@@ -1,4 +1,4 @@
-# Fishsticks & Custard for Nix. Built by flake.nix; see its comments for use.
+# Custard Fish for Nix. Built by flake.nix; see its comments for use.
 {
   lib,
   stdenv,
@@ -48,7 +48,7 @@ let
         hash = "380c1b63eedf5671e7b39e4aa0f6c377ecc351c3a7b01ae708a707e73fb54709";
       };
     }
-    .${ortTarget} or (throw "fishsticks-and-custard: no ONNX Runtime build for ${ortTarget}");
+    .${ortTarget} or (throw "custard-fish: no ONNX Runtime build for ${ortTarget}");
   ortCache = stdenv.mkDerivation {
     pname = "ort-prebuilt";
     version = "1.31.0";
@@ -96,7 +96,7 @@ let
   espeak = espeak-ng.override { mbrolaSupport = false; };
 in
 rustPlatform.buildRustPackage {
-  pname = "fishsticks-and-custard";
+  pname = "custard-fish";
   inherit version;
 
   src = lib.fileset.toSource {
@@ -224,18 +224,18 @@ rustPlatform.buildRustPackage {
 
   postInstall = ''
     for lib in cpu-code/*.so; do
-      [ ! -e "$lib" ] || install -Dm755 "$lib" -t $out/lib/fishsticks-and-custard/
+      [ ! -e "$lib" ] || install -Dm755 "$lib" -t $out/lib/custard-fish/
     done
-    install -Dm644 packaging/config.example.toml -t $out/share/fishsticks-and-custard/
-    install -Dm644 packaging/hyprland/fsc.lua -t $out/share/fishsticks-and-custard/hyprland/
+    install -Dm644 packaging/config.example.toml -t $out/share/custard-fish/
+    install -Dm644 packaging/hyprland/fsc.lua -t $out/share/custard-fish/hyprland/
     install -Dm644 packaging/desktop/dev.fsc.FishsticksAndCustard.desktop -t $out/share/applications/
     install -Dm644 packaging/desktop/dev.fsc.FishsticksAndCustard.svg -t $out/share/icons/hicolor/scalable/apps/
-    install -Dm644 README.md THIRD-PARTY.md -t $out/share/doc/fishsticks-and-custard/
+    install -Dm644 README.md THIRD-PARTY.md -t $out/share/doc/custard-fish/
   '';
 
   meta = {
     description = "Voice desktop assistant for Wayland desktops on Claude, Codex, Antigravity or OpenCode";
-    homepage = "https://github.com/ManofJELLO/fishsticks-and-custard";
+    homepage = "https://github.com/ManofJELLO/custard-fish";
     license = lib.licenses.agpl3Only;
     mainProgram = "fsc";
     platforms = [

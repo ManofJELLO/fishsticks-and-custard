@@ -1,9 +1,9 @@
-<p align="center"><img src="packaging/icons/custard-fish/custard-fish-color.svg" alt="The Fishsticks &amp; Custard icon: a fish-shaped cake torn in two, with custard inside" width="128"></p>
+<p align="center"><img src="packaging/icons/custard-fish/custard-fish-color.svg" alt="The Custard Fish icon: a fish-shaped cake torn in two, with custard inside" width="128"></p>
 
-# Fishsticks & Custard
+# Custard Fish
 
 A voice assistant for your Mac, your Windows PC or your Linux desktop (GNOME, KDE Plasma,
-COSMIC, Hyprland, Sway or niri). Say *"fishsticks and custard"*, press a key or click its
+COSMIC, Hyprland, Sway or niri). Say *"custard fish"*, press a key or click its
 icon in the menu bar or tray, then ask it something. It answers in a small popup and, if
 you spoke, reads the reply aloud.
 
@@ -80,7 +80,7 @@ you spoke, reads the reply aloud.
 1. **Install it with Homebrew:**
 
    ```sh
-   brew install --cask manofjello/tap/fishsticks-and-custard
+   brew install --cask manofjello/tap/custard-fish
    ```
 
 2. **Install an agent and sign in.** For Claude, install the
@@ -91,13 +91,13 @@ you spoke, reads the reply aloud.
 
    ```sh
    fsc fetch-models
-   /Applications/FishsticksAndCustard.app/Contents/MacOS/fscd --self-test
+   /Applications/CustardFish.app/Contents/MacOS/fscd --self-test
    ```
 
    The self-test makes a sentence with the voice and transcribes it back. You won't
    hear it: it checks the models, not your speakers.
 
-4. **Start it.** Open **Fishsticks & Custard** from Applications or Spotlight. A small
+4. **Start it.** Open **Custard Fish** from Applications or Spotlight. A small
    fish appears in the menu bar. The first time you talk to it, macOS asks whether it may use
    the microphone: allow it.
 
@@ -108,8 +108,8 @@ microphone access again.
 
 ### Windows
 
-1. **Download and run** `FishsticksAndCustard-<version>-windows-setup.exe` from the
-   [latest release](https://github.com/ManofJELLO/fishsticks-and-custard/releases). It
+1. **Download and run** `CustardFish-<version>-windows-setup.exe` from the
+   [latest release](https://github.com/ManofJELLO/custard-fish/releases). It
    isn't signed, so Windows may say it protected your PC: choose **More info**, then
    **Run anyway**.
 
@@ -134,14 +134,14 @@ microphone access again.
    **Alt+Shift+S** reads the text you selected aloud (see
    [Dictation and reading aloud](#dictation-and-reading-aloud)).
 
-**Without the installer:** unzip `FishsticksAndCustard-<version>-windows-x64.zip` from the
+**Without the installer:** unzip `CustardFish-<version>-windows-x64.zip` from the
 same page to a folder you'll keep, such as one in your user folder (not Program Files: it
 updates itself, so it needs to write there). Or use [Scoop](https://scoop.sh), which puts
-`fsc` on your PATH and **Fishsticks & Custard** in the Start menu:
+`fsc` on your PATH and **Custard Fish** in the Start menu:
 
 ```powershell
 scoop bucket add manofjello https://github.com/ManofJELLO/scoop-bucket
-scoop install manofjello/fishsticks-and-custard
+scoop install manofjello/custard-fish
 ```
 
 Then install an agent and sign in (for Claude, run `claude` once), download the speech
@@ -169,7 +169,7 @@ updates**.
 1. **Trust the package signing key:**
 
    ```sh
-   curl -sL https://raw.githubusercontent.com/ManofJELLO/fishsticks-and-custard/main/packaging/arch/fishsticks-and-custard.asc \
+   curl -sL https://raw.githubusercontent.com/ManofJELLO/custard-fish/main/packaging/arch/custard-fish.asc \
      | sudo pacman-key --add -
    sudo pacman-key --lsign-key 3286286EB33C3D8E9B47D6EF0A83688698B6FA30
    ```
@@ -177,14 +177,14 @@ updates**.
 2. **Add the repository** to the end of `/etc/pacman.conf`:
 
    ```ini
-   [fishsticks-and-custard]
-   Server = https://github.com/ManofJELLO/fishsticks-and-custard/releases/download/repo
+   [custard-fish]
+   Server = https://github.com/ManofJELLO/custard-fish/releases/download/repo
    ```
 
 3. **Install it:**
 
    ```sh
-   sudo pacman -Syu fishsticks-and-custard
+   sudo pacman -Syu custard-fish
    ```
 
 4. **Install an agent and sign in.** For Claude, install the
@@ -215,9 +215,9 @@ updates**.
    the [settings](#settings) and run `fsc setup-keys` again. On Hyprland, Sway, niri and
    COSMIC it also makes the popup float. To undo them: `fsc setup-keys --remove` and
    `fsc autostart off`. On Hyprland you can paste
-   `/usr/share/fishsticks-and-custard/hyprland/fsc.lua` into your config instead.
+   `/usr/share/custard-fish/hyprland/fsc.lua` into your config instead.
 
-7. **Start it.** Run `fscd`, or open **Fishsticks & Custard** from your app launcher. A
+7. **Start it.** Run `fscd`, or open **Custard Fish** from your app launcher. A
    small fish appears in your tray.
 
 ### Debian and Ubuntu
@@ -229,13 +229,13 @@ too old for the popup.)
    of `debian13`, both times:
 
    ```sh
-   sudo curl -fsSLo /etc/apt/keyrings/fishsticks-and-custard.asc \
-     https://github.com/ManofJELLO/fishsticks-and-custard/releases/download/debian13/fishsticks-and-custard.asc
-   sudo tee /etc/apt/sources.list.d/fishsticks-and-custard.sources > /dev/null <<'EOF'
+   sudo curl -fsSLo /etc/apt/keyrings/custard-fish.asc \
+     https://github.com/ManofJELLO/custard-fish/releases/download/debian13/custard-fish.asc
+   sudo tee /etc/apt/sources.list.d/custard-fish.sources > /dev/null <<'EOF'
    Types: deb
-   URIs: https://github.com/ManofJELLO/fishsticks-and-custard/releases/download/
+   URIs: https://github.com/ManofJELLO/custard-fish/releases/download/
    Suites: debian13/
-   Signed-By: /etc/apt/keyrings/fishsticks-and-custard.asc
+   Signed-By: /etc/apt/keyrings/custard-fish.asc
    EOF
    ```
 
@@ -246,12 +246,12 @@ too old for the popup.)
 
    ```sh
    sudo apt update
-   sudo apt install fishsticks-and-custard
+   sudo apt install custard-fish
    ```
 
    To install a single version without the repository, download its `.deb` for your
-   system from the [releases](https://github.com/ManofJELLO/fishsticks-and-custard/releases)
-   and run `sudo apt install ./fishsticks-and-custard_*.deb`. It won't update itself
+   system from the [releases](https://github.com/ManofJELLO/custard-fish/releases)
+   and run `sudo apt install ./custard-fish_*.deb`. It won't update itself
    then.
 
 3. **From here it's the same as Arch, steps 4 to 7:** install an agent and sign in,
@@ -267,22 +267,22 @@ The repository is a flake, for x86_64 and aarch64 Linux.
 1. **Install it in your profile:**
 
    ```sh
-   nix profile add github:ManofJELLO/fishsticks-and-custard
+   nix profile add github:ManofJELLO/custard-fish
    ```
 
    This needs flakes enabled (`experimental-features = nix-command flakes` in
    `nix.conf`). Older Nix versions (such as Debian's and Ubuntu's own packages) call it
    `nix profile install`. To pin it in your own flake instead, add it as an input and
    use `packages.${system}.default`, or the overlay (`overlays.default`, which adds
-   `pkgs.fishsticks-and-custard`).
+   `pkgs.custard-fish`).
 
    **With Home Manager,** import the module and turn it on:
 
    ```nix
-   imports = [ fishsticks-and-custard.homeManagerModules.default ];
-   programs.fishsticks-and-custard.enable = true;
+   imports = [ custard-fish.homeManagerModules.default ];
+   programs.custard-fish.enable = true;
    # Start fscd with your desktop session (a systemd user service):
-   programs.fishsticks-and-custard.autostart = true;
+   programs.custard-fish.autostart = true;
    ```
 
    It leaves `~/.config/fsc/config.toml` to the app, which saves your choices there.
@@ -291,15 +291,15 @@ The repository is a flake, for x86_64 and aarch64 Linux.
    Sway and niri started through uwsm, `niri-session` or Home Manager's own modules for
    them.
 
-   **To try it without installing,** `nix run github:ManofJELLO/fishsticks-and-custard#fsc -- fetch-models`
-   and then `nix run github:ManofJELLO/fishsticks-and-custard#fscd`. Leave
+   **To try it without installing,** `nix run github:ManofJELLO/custard-fish#fsc -- fetch-models`
+   and then `nix run github:ManofJELLO/custard-fish#fscd`. Leave
    `fsc setup-keys` and `fsc autostart on` until it's installed: run through `nix run`,
    they would bind a path that Nix deletes when it cleans up.
 
 2. **From here it's the same as Arch, steps 4 to 7:** install an agent and sign in,
    then `fsc fetch-models`, `fscd --self-test`, `fsc setup-keys` and `fscd`. If you
    use the module's `autostart`, skip `fsc autostart on`. The Hyprland file from step 6
-   is in the package's `share/fishsticks-and-custard/hyprland/fsc.lua` (for a profile
+   is in the package's `share/custard-fish/hyprland/fsc.lua` (for a profile
    install, under `~/.nix-profile`).
 
 **On NixOS,** the popup and GPU speech recognition need the graphics drivers, which
@@ -336,8 +336,8 @@ and what you're saying shows in the text field as you say it. It downloads a sma
 Vietnamese so far. What's sent is still heard properly at the end; the live text is only
 for you to watch.
 
-**Use the wake phrase:** say *"Fishsticks and custard"*, then your question. You can say
-both in one breath: *"Fishsticks and custard, how long do I boil an egg?"*
+**Use the wake phrase:** say *"Custard fish"*, then your question. You can say
+both in one breath: *"Custard fish, how long do I boil an egg?"*
 
 **Keep talking:** after a spoken reply it listens again, like a phone call, so you can
 follow up without the wake phrase. While the status says **LISTENING**, or has
@@ -391,7 +391,7 @@ anyone else. A short *"stop"* stops it without asking anything. To turn this off
 
 **Spoken commands:** a few short things are done by the assistant itself, straight away,
 and never sent to the agent. Say them over a reply, as a follow-up in a conversation, or
-after the wake phrase (*"Fishsticks and custard, louder"*):
+after the wake phrase (*"Custard fish, louder"*):
 
 | Say | It |
 |---|---|
@@ -411,8 +411,8 @@ Each works in every language FSC speaks (*"lauter"*, *"plus fort"*, *"大声点"
 English whatever the language. A single word is sometimes misheard: if so, say it again,
 or press **Esc**. To turn these off, set `commands = false` under `[voice]`.
 
-Outside a conversation, say the wake phrase while it's working or talking (*"Fishsticks
-and custard, actually…"*), or press the talk key. It stops talking as soon as it hears the
+Outside a conversation, say the wake phrase while it's working or talking (*"Custard
+fish, actually…"*), or press the talk key. It stops talking as soon as it hears the
 phrase, and carries on if it misheard. On speakers it takes its own voice out of what the
 mic hears, but a speaker much louder than you, right by the mic, can still drown you out:
 turn it down or move it away. **Ctrl+C** in the popup stops a reply.
@@ -622,8 +622,8 @@ these the way that desktop's own settings would:
 - **Popup:** a normal window by default (`surface = "window"` in the settings), or
   `surface = "layer"` for one pinned to an edge or corner of the screen. GNOME has no layer
   shell, so there it's always a window.
-- **No tray icon?** The keys, the wake phrase and the app launcher's **Fishsticks &
-  Custard** entry (it opens the popup when the assistant is running) all work without one.
+- **No tray icon?** The keys, the wake phrase and the app launcher's **Custard
+  Fish** entry (it opens the popup when the assistant is running) all work without one.
 - Both commands stop without changing anything if the keys are already taken or the
   assistant already starts at login, and tell you where.
 
@@ -701,8 +701,12 @@ phrase needs at least 5 letters and at most 5 words. Longer, unusual phrases are
 likely to wake it by accident. Short everyday ones can trigger in normal conversation,
 and whatever is said after a false wake goes to the agent.
 
-It only wakes when the phrase starts what you're saying. *"Okay, fishsticks and custard"*
-works, but *"we had fish sticks and custard"* doesn't.
+It only wakes when the phrase starts what you're saying. *"Okay, custard fish"*
+works, but *"we had custard fish"* doesn't. The top of the tray's right-click menu shows what
+the phrase is.
+
+The app was called Fishsticks & Custard up to version 0.31, and that was its wake phrase. It
+still works: with either of the two set, both wake it.
 
 A small, fast speech model listens for the phrase, so the popup shows **LISTENING** while
 you're still talking. What you ask is then heard by the full model. If it turns out you
@@ -902,7 +906,7 @@ Some settings you might want to change:
 | `[context] screen_tool` | The agent's request to look at your screen: `"ask"` (default) asks each time, `"always"` doesn't, `"off"` takes the tool away. |
 
 The settings file lists them all, with explanations (on Linux it's also at
-`/usr/share/fishsticks-and-custard/config.example.toml`).
+`/usr/share/custard-fish/config.example.toml`).
 
 **Colours and style:** on Linux the popup follows your Qt theme's colours (qt6ct on
 Hyprland, as HyprCustard sets them) and your desktop's light or dark mode. Choose
@@ -991,21 +995,29 @@ list to be asked again, or add one to `deny` to refuse it every time.
   says how far into what you said it knew the phrase; `mic live after`, `transcribed …
   in` and `answered after` cover listening, hearing and the answer. `fsc report` adds
   them up: how often, the middle time and the longest.
-- **Reporting a problem:** [open an issue](https://github.com/ManofJELLO/fishsticks-and-custard/issues/new/choose)
+- **Reporting a problem:** [open an issue](https://github.com/ManofJELLO/custard-fish/issues/new/choose)
   and attach the log. It doesn't hold the conversation, but it does note what it heard
   around the wake phrase, so look it over before you post it.
 
 ## Updating and uninstalling
 
-**macOS:** update with `brew update && brew upgrade --cask fishsticks-and-custard`, then
+**If you have it as Fishsticks & Custard** (its name up to version 0.31): update as you
+always do. Your settings, memory, conversations and keys stay, and so do the `fsc` and
+`fscd` commands. `pacman` asks whether to replace the old package: say yes. On macOS, if you
+had it open at login, add it again in System Settings › General › Login Items. On Windows,
+the Start menu shows the old name until you run the new installer once; updating from the
+tray doesn't change it. The addresses you set up for `pacman`, `apt`, Homebrew, Scoop or Nix
+go on working under the old name.
+
+**macOS:** update with `brew update && brew upgrade --cask custard-fish`, then
 quit it from the menu and open it again. To uninstall, run
-`brew uninstall --cask fishsticks-and-custard`; add `--zap` to remove your settings,
+`brew uninstall --cask custard-fish`; add `--zap` to remove your settings,
 memory, models and log as well.
 
 **Arch Linux:** updates arrive with your normal `sudo pacman -Syu`. Afterwards, restart
 the assistant with `fsc quit`, then `fscd`. To uninstall, first run
 `fsc setup-keys --remove` and `fsc autostart off`, then
-`sudo pacman -Rns fishsticks-and-custard`. Your settings and data stay in
+`sudo pacman -Rns custard-fish`. Your settings and data stay in
 `~/.config/fsc` and `~/.local/share/fsc`. Delete those folders to remove them too.
 
 **Windows:** choose **Update to …** in the tray menu when it appears, or run
@@ -1013,23 +1025,23 @@ the assistant with `fsc quit`, then `fscd`. To uninstall, first run
 starts again; `%LOCALAPPDATA%\fsc\state\update.log` says how that went. (Versions before
 0.16.5 can't do this: quit it from the tray icon, replace the folder with the new zip's,
 and open `fscd.exe` again.) With Scoop, quit it from the tray icon and run
-`scoop update fishsticks-and-custard`. To uninstall, remove it in Settings › Apps ›
+`scoop update custard-fish`. To uninstall, remove it in Settings › Apps ›
 Installed apps, which also offers to remove your settings, memory and models. Without the
-installer, quit it, delete the folder (or `scoop uninstall fishsticks-and-custard`) and its
+installer, quit it, delete the folder (or `scoop uninstall custard-fish`) and its
 shortcut in `shell:startup`, if you made one, then `%APPDATA%\fsc` and `%LOCALAPPDATA%\fsc`
 to remove your settings, memory, models and log as well.
 
 **Debian and Ubuntu:** updates arrive with your normal `sudo apt update && sudo apt upgrade`.
 Afterwards, restart it with `fsc quit`, then `fscd`. To uninstall, first run
 `fsc setup-keys --remove` and `fsc autostart off`, then
-`sudo apt remove fishsticks-and-custard`, and delete
-`/etc/apt/sources.list.d/fishsticks-and-custard.sources` and
-`/etc/apt/keyrings/fishsticks-and-custard.asc` to drop the repository. Your settings and
+`sudo apt remove custard-fish`, and delete
+`/etc/apt/sources.list.d/custard-fish.sources` and
+`/etc/apt/keyrings/custard-fish.asc` to drop the repository. Your settings and
 data stay in `~/.config/fsc` and `~/.local/share/fsc`, as on Arch.
 
-**Nix:** update with `nix profile upgrade fishsticks-and-custard` (or update your flake
+**Nix:** update with `nix profile upgrade custard-fish` (or update your flake
 input), then restart it the same way. To uninstall, run `fsc setup-keys --remove` and
-`fsc autostart off`, then `nix profile remove fishsticks-and-custard` (or turn the
+`fsc autostart off`, then `nix profile remove custard-fish` (or turn the
 module off).
 
 If the update notes ask for new speech models, run `fsc fetch-models`. Version 0.10.0
@@ -1053,7 +1065,7 @@ Ubuntu packages bring it with them).
 
 ## Licence
 
-Fishsticks & Custard is free software under the
+Custard Fish is free software under the
 [GNU Affero General Public License, version 3 only](LICENSE): use it, change it and
 share it, at home or at work. What you share, or offer to others over a network, stays
 under the same licence, with its source. A [commercial licence](COMMERCIAL.md) is

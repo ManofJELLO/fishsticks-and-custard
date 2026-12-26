@@ -21,6 +21,8 @@ use crate::icon::IconState;
 /// modes the current one offers.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MenuState {
+    /// What to say to it (`voice.wake_phrase`).
+    pub wake_phrase: String,
     pub agent: AgentKind,
     /// Which agents are installed, in `AgentKind::ALL` order.
     pub agents: [bool; AgentKind::ALL.len()],
@@ -89,6 +91,7 @@ pub enum UpdateShown {
 impl MenuState {
     pub fn new(cfg: &Config) -> Self {
         Self {
+            wake_phrase: cfg.voice.wake_phrase.clone(),
             agent: cfg.agent.backend,
             agents: AgentKind::ALL.map(|k| cfg.available(k)),
             choices: Choices::default(),
@@ -138,6 +141,8 @@ impl Mics {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Item {
+    /// A line to read, not to choose.
+    Header { label: String },
     Action { label: String, icon: &'static str, enabled: bool, cmd: Command },
     Check { label: String, checked: bool, cmd: Command },
     /// A submenu of options, one of them chosen (if any). Options without
@@ -175,6 +180,9 @@ pub fn tooltip(st: &IconState, mic_missing: bool) -> String {
 pub fn items(muted: bool, m: &MenuState, mics: &Mics) -> Vec<Item> {
     let action = |label: &str, icon, cmd| Item::Action { label: label.into(), icon, enabled: true, cmd };
     let mut items = vec![
+        // First, so a right click says what to say to it.
+        Item::Header { label: titled("Wake phrase", &format!("“{}”", m.wake_phrase.trim())) },
+        Item::Separator,
         action(tr("Type…"), "input-keyboard-symbolic", Command::Type),
         action(tr("Talk"), "audio-input-microphone-symbolic", Command::Listen),
         Item::Separator,
@@ -409,6 +417,7 @@ mod tests {
 
     fn state() -> MenuState {
         MenuState {
+            wake_phrase: "custard fish".into(),
             agent: AgentKind::Claude,
             agents: AgentKind::ALL.map(|k| k == AgentKind::Claude),
             choices: Choices::default(),
@@ -443,6 +452,18 @@ mod tests {
             assert!(!item(greyed).1);
         }
         assert_eq!(item(UpdateShown::Current).0, format!("Up to date ({})", env!("CARGO_PKG_VERSION")));
+    }
+
+    #[test]
+    fn the_wake_phrase_heads_the_menu() {
+        let head = |m: &MenuState, muted| items(muted, m, &Mics::default()).swap_remove(0);
+        let says = |s: &str| Item::Header { label: s.into() };
+        let mut m = state();
+        assert_eq!(head(&m, false), says("Wake phrase: “custard fish”"));
+        // Muted, it's still the phrase; the tick below says it's muted.
+        assert_eq!(head(&m, true), says("Wake phrase: “custard fish”"));
+        m.wake_phrase = "hey computer".into();
+        assert_eq!(head(&m, false), says("Wake phrase: “hey computer”"));
     }
 
     #[test]

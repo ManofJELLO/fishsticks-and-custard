@@ -18,7 +18,7 @@ body:
     id: version
     attributes:
       label: Version
-      description: Output of `pacman -Q fishsticks-and-custard hyprland`
+      description: Output of `pacman -Q custard-fish hyprland`
     validations:
       required: true
   - type: dropdown

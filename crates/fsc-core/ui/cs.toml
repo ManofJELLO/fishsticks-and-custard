@@ -2,6 +2,7 @@
 # Keep each {name} as it is; its place in the sentence may move.
 
 # Tray menu
+"Wake phrase" = "Budicí slovo"
 "Type…" = "Psát…"
 "Talk" = "Mluvit"
 "Mute wake word" = "Ztlumit budicí slovo"
@@ -222,7 +223,7 @@
 
 # Desktop notifications
 "Couldn't update to {version}: {e}" = "Aktualizace na {version} se nezdařila: {e}"
-"Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours (not Program Files) and try again." = "Nelze aktualizovat: do složky {folder} nejde zapisovat. Přesuň složku FishsticksAndCustard někam k sobě (ne do Program Files) a zkus to znovu."
+"Can't update: {folder} can't be written to. Move the CustardFish folder somewhere of yours (not Program Files) and try again." = "Nelze aktualizovat: do složky {folder} nejde zapisovat. Přesuň složku CustardFish někam k sobě (ne do Program Files) a zkus to znovu."
 "Dictation copied ({why}): paste it with {keys}." = "Diktát zkopírován ({why}): vložte ho pomocí {keys}."
 "Dictation: {e}" = "Diktát: {e}"
 "Can't read the selection aloud: {why}." = "Výběr nelze přečíst nahlas: {why}."

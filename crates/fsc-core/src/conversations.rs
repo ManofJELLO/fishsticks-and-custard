@@ -13,7 +13,14 @@ use std::path::{Path, PathBuf};
 use crate::config::Config;
 
 /// Marks a file as one of ours, in its first lines.
-const MARK: &str = "<!-- Fishsticks & Custard conversation";
+const MARK: &str = "<!-- Custard Fish conversation";
+/// The same up to 0.31.
+const OLD_MARK: &str = "<!-- Fishsticks & Custard conversation";
+
+/// What follows the mark in `line`, if it's the line with it.
+fn marked(line: &str) -> Option<&str> {
+    line.strip_prefix(MARK).or_else(|| line.strip_prefix(OLD_MARK))
+}
 const YOU: &str = "**You:**";
 const YOU_SPOKEN: &str = "**You (spoken):**";
 /// Before each further line of a question.
@@ -117,7 +124,7 @@ pub fn list(dir: &Path) -> Vec<Summary> {
         .filter_map(|path| {
             let text = std::fs::read_to_string(&path).ok()?;
             let title = text.lines().next()?.strip_prefix("# ")?.trim().to_string();
-            let meta = text.lines().find_map(|l| l.strip_prefix(MARK))?.trim().trim_end_matches("-->").trim().trim_start_matches('·');
+            let meta = text.lines().find_map(marked)?.trim().trim_end_matches("-->").trim().trim_start_matches('·');
             let mut parts = meta.split(" · ").map(str::trim).filter(|p| !p.is_empty());
             let started = parts.next().unwrap_or_default().to_string();
             let computer = parts.next().unwrap_or_default().to_string();
@@ -167,7 +174,7 @@ fn files(dir: &Path) -> Vec<PathBuf> {
         .filter(|p| {
             p.extension().is_some_and(|e| e == "md")
                 && !p.file_name().and_then(|n| n.to_str()).unwrap_or_default().starts_with('.')
-                && std::fs::read_to_string(p).is_ok_and(|t| t.lines().take(4).any(|l| l.starts_with(MARK)))
+                && std::fs::read_to_string(p).is_ok_and(|t| t.lines().take(4).any(|l| marked(l).is_some()))
         })
         .collect();
     // The name starts with the start time, so this is newest first.
@@ -205,7 +212,7 @@ mod tests {
         assert_eq!(c.file_name(), "2026-12-07 16.30.12 arch-desktop.md");
         save(&dir, &c, 25).unwrap();
         let md = std::fs::read_to_string(dir.join(c.file_name())).unwrap();
-        assert!(md.starts_with("# What time is it?\n\n<!-- Fishsticks & Custard conversation · 2026-12-07 16:30:12 · arch desktop · Claude -->\n"));
+        assert!(md.starts_with("# What time is it?\n\n<!-- Custard Fish conversation · 2026-12-07 16:30:12 · arch desktop · Claude -->\n"));
         assert_eq!(read(&dir.join(c.file_name())).unwrap(), c.exchanges);
         let l = list(&dir);
         assert_eq!(l.len(), 1);

@@ -2,6 +2,7 @@
 # Keep each {name} as it is; its place in the sentence may move.
 
 # Tray menu
+"Wake phrase" = "Слово активации"
 "Type…" = "Написать…"
 "Talk" = "Сказать"
 "Mute wake word" = "Отключить слово активации"
@@ -222,7 +223,7 @@
 
 # Desktop notifications
 "Couldn't update to {version}: {e}" = "Не удалось обновить до {version}: {e}"
-"Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours (not Program Files) and try again." = "Не удаётся обновить: в {folder} нельзя записывать. Перенеси папку FishsticksAndCustard в своё место (не в Program Files) и попробуй снова."
+"Can't update: {folder} can't be written to. Move the CustardFish folder somewhere of yours (not Program Files) and try again." = "Не удаётся обновить: в {folder} нельзя записывать. Перенеси папку CustardFish в своё место (не в Program Files) и попробуй снова."
 "Dictation copied ({why}): paste it with {keys}." = "Диктовка скопирована ({why}): вставьте её через {keys}."
 "Dictation: {e}" = "Диктовка: {e}"
 "Can't read the selection aloud: {why}." = "Не удаётся прочитать выделение вслух: {why}."

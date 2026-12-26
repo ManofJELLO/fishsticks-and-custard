@@ -348,7 +348,7 @@ pub fn send(json: &str) -> anyhow::Result<Outcome> {
     let url = std::env::var("FSC_REPORT_URL").unwrap_or_else(|_| URL.into());
     let resp = ureq::post(&url)
         // It names the program only.
-        .header("User-Agent", "fishsticks-and-custard")
+        .header("User-Agent", "custard-fish")
         .header("Content-Type", "application/json")
         .config()
         .timeout_global(Some(Duration::from_secs(20)))

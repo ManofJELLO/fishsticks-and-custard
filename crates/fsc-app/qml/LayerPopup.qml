@@ -9,7 +9,7 @@ import dev.fsc.app
 Window {
     id: win
 
-    title: "Fishsticks & Custard"
+    title: "Custard Fish"
     color: "transparent"
     visible: false
     // The panel, and room round it for its shadow. The margins are less by

@@ -41,7 +41,7 @@ fn handle(msg: &Value) -> Option<Value> {
             // the same in all of them.
             "protocolVersion": msg["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"),
             "capabilities": { "tools": {} },
-            "serverInfo": { "name": "fsc", "title": "Fishsticks & Custard", "version": env!("CARGO_PKG_VERSION") },
+            "serverInfo": { "name": "fsc", "title": "Custard Fish", "version": env!("CARGO_PKG_VERSION") },
         }),
         "ping" => json!({}),
         "tools/list" => json!({ "tools": [tool()] }),

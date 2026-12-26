@@ -3,6 +3,7 @@
 # The status line's dot font can't stack Vietnamese marks, so it stays English.
 
 # Tray menu
+"Wake phrase" = "Từ đánh thức"
 "Type…" = "Gõ…"
 "Talk" = "Nói"
 "Mute wake word" = "Tắt từ đánh thức"
@@ -223,7 +224,7 @@
 
 # Desktop notifications
 "Couldn't update to {version}: {e}" = "Không cập nhật được lên {version}: {e}"
-"Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours (not Program Files) and try again." = "Không cập nhật được: không ghi được vào {folder}. Hãy chuyển thư mục FishsticksAndCustard đến một chỗ của bạn (không phải Program Files) rồi thử lại."
+"Can't update: {folder} can't be written to. Move the CustardFish folder somewhere of yours (not Program Files) and try again." = "Không cập nhật được: không ghi được vào {folder}. Hãy chuyển thư mục CustardFish đến một chỗ của bạn (không phải Program Files) rồi thử lại."
 "Dictation copied ({why}): paste it with {keys}." = "Đã chép đoạn đọc chính tả ({why}): dán bằng {keys}."
 "Dictation: {e}" = "Đọc chính tả: {e}"
 "Can't read the selection aloud: {why}." = "Không đọc to được phần đã chọn: {why}."

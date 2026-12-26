@@ -65,7 +65,7 @@ fn make() -> Result<(PathBuf, bool)> {
     }
 
     let now = jiff::ZonedDateTime::now();
-    let mut text = format!("Fishsticks & Custard report, {}\n\n{found}\nWhat fscd said meanwhile:\n", now.strftime("%Y-%m-%d %H:%M"));
+    let mut text = format!("Custard Fish report, {}\n\n{found}\nWhat fscd said meanwhile:\n", now.strftime("%Y-%m-%d %H:%M"));
     messages.lines().filter(|l| ["fsc:", "fscd:", "whisper:"].iter().any(|p| l.starts_with(p))).for_each(|l| push_line(&mut text, l));
     let log = std::fs::read(dir.join("fscd.log")).unwrap_or_default();
     let log = String::from_utf8_lossy(&log);
@@ -185,7 +185,7 @@ mod tests {
 fscd 0.18.1 started 2026-12-16 09:00:00 -08:00
 09:00:01 system: Windows (x86_64)
 09:00:02 fsc: voice en_GB-alan-medium ready in 1.2s; it makes speech 9.1 times as fast as it's said
-09:00:09 fsc: wake phrase heard: \"Fishsticks and custard, secret\"
+09:00:09 fsc: wake phrase heard: \"Custard fish, secret\"
 09:00:10 fsc: transcribed 3.1s of audio in 0.52s: \"my secret: a question\"
 09:00:11 fsc: not the wake phrase after all: heard \"secret\" at first, then \"secret\"
 09:00:12 fsc: speaking after 0.31s (mic held: true, output latency 20 ms)

@@ -28,7 +28,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 OWNER = "ManofJELLO"
-REPO = f"{OWNER}/fishsticks-and-custard"
+REPO = f"{OWNER}/custard-fish"
+# What it was called up to 0.31.
+OLD_NAME = "fishsticks-and-custard"
 WORKFLOWS = {"package", "macos-app", "windows-app", "deb"}
 EVERY = 20
 GIVE_UP = 120 * 60
@@ -66,37 +68,48 @@ def checksum(tag, name):
     return made
 
 
-def swap(text, pattern, new):
-    text, n = re.subn(pattern, lambda m: m[1] + new + m[2], text, flags=re.M)
-    if n != 1:
-        sys.exit(f"{pattern!r} found {n} times, not once")
-    return text
+def filled(template, version, sha):
+    """The file in packaging/ for the tap or the bucket, for this version."""
+    text = (ROOT / "packaging" / template).read_text()
+    if text.count("@SHA256@") != 1 or "@VERSION@" not in text:
+        sys.exit(f"{template}: not one @SHA256@ and a @VERSION@ in it")
+    return text.replace("@VERSION@", version).replace("@SHA256@", sha)
 
 
-def cask(text, version, sha):
-    text = swap(text, r'^(  version ").*(")$', version)
-    return swap(text, r'^(  sha256 ").*(")$', sha)
+def casks(version, sha):
+    """What goes in the Homebrew tap: file -> text, None to delete it."""
+    # Without the comment at its top, which is about the template.
+    text = re.sub(r"\A(#.*\n)+", "", filled("homebrew/custard-fish.rb", version, sha))
+    return {
+        "Casks/custard-fish.rb": text,
+        # Up to 0.31. With the second, `brew upgrade` moves people over.
+        f"Casks/{OLD_NAME}.rb": None,
+        "cask_renames.json": json.dumps({OLD_NAME: "custard-fish"}, indent=2) + "\n",
+    }
 
 
-def scoop(text, version, sha):
-    text = swap(text, r'^(    "version": ").*(",)$', version)
-    text = swap(text, r'^(    "license": ").*(",)$', "AGPL-3.0-only")
-    text = swap(text, r'^(            "url": ").*(",)$',
-                f"https://github.com/{REPO}/releases/download/v{version}/FishsticksAndCustard-{version}-windows-x64.zip")
-    return swap(text, r'^(            "hash": ").*(")$', sha)
+def manifests(version, sha):
+    """The same for the Scoop bucket."""
+    manifest = json.loads(filled("scoop/custard-fish.json", version, sha))
+    del manifest["##"]
+    text = json.dumps(manifest, indent=4, ensure_ascii=False) + "\n"
+    # Scoop knows no renames: who installed it by the old name updates that.
+    return {"bucket/custard-fish.json": text, f"bucket/{OLD_NAME}.json": text}
 
 
-def publish(repo, file, edit, version, sha):
+def publish(repo, files, version, sha):
     with tempfile.TemporaryDirectory() as tmp:
         out("git", "clone", "-q", "--depth=1", f"git@github.com:{OWNER}/{repo}.git", tmp)
-        path = Path(tmp) / file
-        new = edit(path.read_text(), version, sha)
-        if new == path.read_text():
+        for file, text in files(version, sha).items():
+            path = Path(tmp) / file
+            if text is None:
+                path.unlink(missing_ok=True)
+            else:
+                path.write_text(text)
+        out("git", "add", "-A", cwd=tmp)
+        if not out("git", "status", "--porcelain", cwd=tmp).strip():
             return say(f"{repo}: already at {version}")
-        path.write_text(new)
-        if path.suffix == ".json":
-            json.loads(new)
-        out("git", "commit", "-qam", f"fishsticks-and-custard {version}", cwd=tmp)
+        out("git", "commit", "-qm", f"custard-fish {version}", cwd=tmp)
         if not out("git", "log", "-1", "--format=%ae", cwd=tmp).strip().endswith("@users.noreply.github.com"):
             sys.exit(f"{repo}: the commit isn't by a GitHub noreply address; not pushed")
         out("git", "push", "-q", cwd=tmp)
@@ -149,8 +162,8 @@ def main():
     version = sys.argv[1] if len(sys.argv) > 1 else re.search(r'^version = "(.*)"', (ROOT / "Cargo.toml").read_text(), re.M)[1]
     tag = f"v{version}"
     todo = [
-        ("macos-app", f"FishsticksAndCustard-{version}.zip", "homebrew-tap", "Casks/fishsticks-and-custard.rb", cask),
-        ("windows-app", f"FishsticksAndCustard-{version}-windows-x64.zip", "scoop-bucket", "bucket/fishsticks-and-custard.json", scoop),
+        ("macos-app", f"CustardFish-{version}.zip", "homebrew-tap", casks),
+        ("windows-app", f"CustardFish-{version}-windows-x64.zip", "scoop-bucket", manifests),
     ]
     told, stopped, refused, end = {}, set(), collections.Counter(), time.monotonic() + GIVE_UP
     while time.monotonic() < end:
@@ -190,9 +203,9 @@ def look(tag, version, todo, told, stopped, refused):
             say(f"{name}: {r['conclusion']} ({r['databaseId']})")
     # Not while its workflow goes on: started again, it makes another zip.
     for item in [i for i in todo if i[0] in told]:
-        _, name, repo, file, edit = item
+        _, name, repo, files = item
         if sha := checksum(tag, name):
-            publish(repo, file, edit, version, sha)
+            publish(repo, files, version, sha)
             todo.remove(item)
     if WORKFLOWS <= told.keys():
         bad = [w for w in WORKFLOWS if told[w][2] != "success"]

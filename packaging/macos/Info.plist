@@ -6,9 +6,9 @@
     <key>CFBundleIdentifier</key>
     <string>dev.fsc.FishsticksAndCustard</string>
     <key>CFBundleName</key>
-    <string>Fishsticks &amp; Custard</string>
+    <string>Custard Fish</string>
     <key>CFBundleDisplayName</key>
-    <string>Fishsticks &amp; Custard</string>
+    <string>Custard Fish</string>
     <key>CFBundleExecutable</key>
     <string>fscd</string>
     <key>CFBundleIconFile</key>
@@ -31,10 +31,10 @@
     <!-- Asked once, the first time it listens. Without this key macOS
          refuses the microphone without asking. -->
     <key>NSMicrophoneUsageDescription</key>
-    <string>Fishsticks &amp; Custard listens for its wake phrase and for what you ask it. Speech is turned into text on this Mac.</string>
+    <string>Custard Fish listens for its wake phrase and for what you ask it. Speech is turned into text on this Mac.</string>
     <!-- For [context] window: which app is in front, asked of System Events.
          Without this key macOS says no without asking. -->
     <key>NSAppleEventsUsageDescription</key>
-    <string>Fishsticks &amp; Custard asks which app you're in, to send its name with your question.</string>
+    <string>Custard Fish asks which app you're in, to send its name with your question.</string>
 </dict>
 </plist>

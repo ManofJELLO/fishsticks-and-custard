@@ -15,7 +15,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 
-$app = (Resolve-Path "$Out\FishsticksAndCustard").Path
+$app = (Resolve-Path "$Out\CustardFish").Path
 $iscc = (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source
 if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
 if (-not (Test-Path $iscc)) { throw "no Inno Setup 6 ($iscc)" }
@@ -24,7 +24,7 @@ if (-not (Test-Path $iscc)) { throw "no Inno Setup 6 ($iscc)" }
 $numbers = $Version -replace '-.*', ''
 & $iscc /Qp "/DVersion=$Version" "/DFileVersion=$numbers" "/DAppDir=$app" "/O$Out" "$PSScriptRoot\fsc.iss"
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
-$setup = "$Out\FishsticksAndCustard-$Version-windows-setup.exe"
+$setup = "$Out\CustardFish-$Version-windows-setup.exe"
 $hash = (Get-FileHash -Algorithm SHA256 $setup).Hash.ToLower()
 "$hash  $(Split-Path -Leaf $setup)" | Tee-Object -FilePath "$setup.sha256"
 
@@ -34,9 +34,9 @@ if ($NoTest -or -not $env:GITHUB_ACTIONS) { return }
 $dir = "$env:LOCALAPPDATA\Programs\FishsticksAndCustard"
 $models = "$env:LOCALAPPDATA\fsc\models"
 $log = "$env:LOCALAPPDATA\fsc\state\fscd.log"
-$startup = "$([Environment]::GetFolderPath('Startup'))\Fishsticks & Custard.lnk"
-$menu = "$([Environment]::GetFolderPath('Programs'))\Fishsticks & Custard.lnk"
-$desktop = "$([Environment]::GetFolderPath('Desktop'))\Fishsticks & Custard.lnk"
+$startup = "$([Environment]::GetFolderPath('Startup'))\Custard Fish.lnk"
+$menu = "$([Environment]::GetFolderPath('Programs'))\Custard Fish.lnk"
+$desktop = "$([Environment]::GetFolderPath('Desktop'))\Custard Fish.lnk"
 $entry = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\FishsticksAndCustard_is1"
 $shell = New-Object -ComObject WScript.Shell
 
@@ -61,6 +61,14 @@ Set-Content -Encoding ascii $config "[voice]`nwhisper_model = `"tiny`"`nwake_mod
 $old = $shell.CreateShortcut("$(Split-Path $startup)\fscd.exe - Shortcut.lnk")
 $old.TargetPath = "$app\fscd.exe"
 $old.Save()
+# And Setup's own, by the name FSC had up to 0.31.
+$oldMenu = "$(Split-Path $menu)\Fishsticks & Custard.lnk"
+$oldStartup = "$(Split-Path $startup)\Fishsticks & Custard.lnk"
+foreach ($link in $oldMenu, $oldStartup) {
+    $old2 = $shell.CreateShortcut($link)
+    $old2.TargetPath = "$dir\fscd.exe"
+    $old2.Save()
+}
 $pathBefore = UserPath
 
 Install '/TASKS="startup,desktopicon,models,fscpath"' "install"
@@ -69,6 +77,7 @@ Check "Start menu shortcut" (Test-Path $menu)
 Check "desktop icon" (Test-Path $desktop)
 Check "starts at sign-in" ($shell.CreateShortcut($startup).Arguments -eq "--autostart")
 Check "the hand-made startup shortcut is gone" (-not (Test-Path $old.FullName))
+Check "the shortcuts by its old name are gone" (-not ((Test-Path $oldMenu) -or (Test-Path $oldStartup)))
 Check "fsc is on the PATH" ((UserPath) -like "*$dir\bin*")
 Check "the rest of the PATH is as it was" ((UserPath).StartsWith($pathBefore))
 Check "the speech model was downloaded" (Test-Path "$models\ggml-tiny.bin")

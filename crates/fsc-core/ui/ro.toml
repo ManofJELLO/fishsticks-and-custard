@@ -2,6 +2,7 @@
 # Keep each {name} as it is; its place in the sentence may move.
 
 # Tray menu
+"Wake phrase" = "Cuvânt de trezire"
 "Type…" = "Scrie…"
 "Talk" = "Vorbește"
 "Mute wake word" = "Dezactivează cuvântul de trezire"
@@ -222,7 +223,7 @@
 
 # Desktop notifications
 "Couldn't update to {version}: {e}" = "Actualizarea la {version} a eșuat: {e}"
-"Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours (not Program Files) and try again." = "Nu se poate actualiza: nu se poate scrie în {folder}. Mută dosarul FishsticksAndCustard într-un loc al tău (nu Program Files) și încearcă din nou."
+"Can't update: {folder} can't be written to. Move the CustardFish folder somewhere of yours (not Program Files) and try again." = "Nu se poate actualiza: nu se poate scrie în {folder}. Mută dosarul CustardFish într-un loc al tău (nu Program Files) și încearcă din nou."
 "Dictation copied ({why}): paste it with {keys}." = "Dictare copiată ({why}): lipește-o cu {keys}."
 "Dictation: {e}" = "Dictare: {e}"
 "Can't read the selection aloud: {why}." = "Nu pot citi selecția cu voce tare: {why}."

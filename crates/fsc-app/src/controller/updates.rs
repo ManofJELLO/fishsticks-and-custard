@@ -92,7 +92,10 @@ impl Controller {
                 u.install_when_found |= install;
                 Reply::state("looking for a newer version")
             }
-            UpdateShown::Scoop(v) => Reply::err(format!("{v} is out; Scoop installed FSC, so run `scoop update {}`", update::SCOOP_APP)),
+            UpdateShown::Scoop(v) => match update::install() {
+                Ok(Install::Scoop(app)) => Reply::err(format!("{v} is out; Scoop installed FSC, so run `scoop update {app}`")),
+                _ => Reply::err(format!("{v} is out; Scoop installed FSC, so run `scoop update`")),
+            },
             UpdateShown::Available(_) if install => self.install_update(),
             _ => {
                 u.install_when_found = install;
@@ -123,20 +126,20 @@ impl Controller {
         let Some(rel) = self.st.updates.release.clone() else { return Reply::err("no newer version has been found") };
         let app = match update::install() {
             Ok(Install::Folder(dir)) => dir,
-            Ok(Install::Scoop) => {
-                return Reply::err(format!("Scoop installed FSC, so run `scoop update {}`", update::SCOOP_APP));
+            Ok(Install::Scoop(app)) => {
+                return Reply::err(format!("Scoop installed FSC, so run `scoop update {app}`"));
             }
             Err(e) => return Reply::err(format!("{e:#}")),
         };
         if !update::writable(&app) {
             let folder = app.display().to_string();
             notify(&fill(
-                "Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours \
+                "Can't update: {folder} can't be written to. Move the CustardFish folder somewhere of yours \
                  (not Program Files) and try again.",
                 &[("folder", &folder)],
             ));
             return Reply::err(format!(
-                "can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours \
+                "can't update: {folder} can't be written to. Move the CustardFish folder somewhere of yours \
                  (not Program Files) and try again."
             ));
         }
@@ -173,7 +176,7 @@ impl Controller {
                 match r {
                     Ok(Some(rel)) if update::newer(CURRENT, &rel.version) => {
                         eprintln!("fsc: {} is out (this is {CURRENT})", rel.version);
-                        let scoop = matches!(update::install(), Ok(Install::Scoop));
+                        let scoop = matches!(update::install(), Ok(Install::Scoop(_)));
                         let u = &mut self.st.updates;
                         u.shown = if scoop { UpdateShown::Scoop(rel.version.clone()) } else { UpdateShown::Available(rel.version.clone()) };
                         u.release = Some(rel);

@@ -35,6 +35,7 @@ fn menu_label(s: &str) -> String {
 fn to_ksni(item: Item) -> MenuItem<FscTray> {
     match item {
         Item::Separator => MenuItem::Separator,
+        Item::Header { label } => StandardItem { label: menu_label(&label), enabled: false, ..Default::default() }.into(),
         Item::Action { label, icon, enabled, cmd } => StandardItem {
             label: menu_label(&label),
             icon_name: icon.into(),
@@ -92,12 +93,14 @@ fn to_ksni(item: Item) -> MenuItem<FscTray> {
 }
 
 impl ksni::Tray for FscTray {
+    /// Not shown: bars keep what's set for an icon (its place, hidden) under
+    /// this, so it stays what it was before the new name.
     fn id(&self) -> String {
         "fishsticks-and-custard".into()
     }
 
     fn title(&self) -> String {
-        "Fishsticks & Custard".into()
+        "Custard Fish".into()
     }
 
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {
@@ -106,7 +109,7 @@ impl ksni::Tray for FscTray {
 
     fn tool_tip(&self) -> ToolTip {
         let description = tray_menu::tooltip(&self.st, self.menu.mic_missing);
-        ToolTip { title: "Fishsticks & Custard".into(), description, ..Default::default() }
+        ToolTip { title: "Custard Fish".into(), description, ..Default::default() }
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {

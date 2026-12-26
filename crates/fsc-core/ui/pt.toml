@@ -2,6 +2,7 @@
 # Keep each {name} as it is; its place in the sentence may move.
 
 # Tray menu
+"Wake phrase" = "Frase de ativação"
 "Type…" = "Escrever…"
 "Talk" = "Falar"
 "Mute wake word" = "Silenciar palavra de ativação"
@@ -222,7 +223,7 @@
 
 # Desktop notifications
 "Couldn't update to {version}: {e}" = "Não deu para atualizar para {version}: {e}"
-"Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours (not Program Files) and try again." = "Não dá para atualizar: não é possível gravar em {folder}. Mova a pasta FishsticksAndCustard para um lugar seu (não Program Files) e tente de novo."
+"Can't update: {folder} can't be written to. Move the CustardFish folder somewhere of yours (not Program Files) and try again." = "Não dá para atualizar: não é possível gravar em {folder}. Mova a pasta CustardFish para um lugar seu (não Program Files) e tente de novo."
 "Dictation copied ({why}): paste it with {keys}." = "Ditado copiado ({why}): cole com {keys}."
 "Dictation: {e}" = "Ditado: {e}"
 "Can't read the selection aloud: {why}." = "Não dá para ler a seleção em voz alta: {why}."

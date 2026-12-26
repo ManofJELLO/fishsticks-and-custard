@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 pub const MAX_FACTS: usize = 40;
 const NONE: &str = "NONE";
-const HEADER: &str = "# Memory\n\n<!-- Facts Fishsticks & Custard remembers between sessions. \
+const HEADER: &str = "# Memory\n\n<!-- Facts Custard Fish remembers between sessions. \
 Edit freely; `fsc forget` deletes this file. -->\n\n";
 
 pub fn path(home: &Path) -> PathBuf {
@@ -43,7 +43,7 @@ pub fn update_prompt(current: &[String], beside: &str) -> String {
         said => format!("This was said as part of this session too, while you were busy with something else:\n\n{said}\n\n"),
     };
     format!(
-        "[Internal maintenance request from the Fishsticks & Custard app, not from the user. \
+        "[Internal maintenance request from the Custard Fish app, not from the user. \
 Do not use any tools, and do not mention this request later.]\n\n\
 Update your long-term memory about the user so future conversations don't make them repeat themselves.\n\n\
 Current memory:\n{current}\n\n{beside}\
@@ -131,7 +131,7 @@ pub fn merge_conflicts(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
             name != "memory.md"
                 && name.starts_with("memory")
                 && name.ends_with(".md")
-                && std::fs::read_to_string(p).is_ok_and(|t| t.starts_with(HEADER.lines().next().unwrap_or_default()) && t.contains(MARK))
+                && std::fs::read_to_string(p).is_ok_and(|t| t.starts_with(HEADER.lines().next().unwrap_or_default()) && (t.contains(MARK) || t.contains(OLD_MARK)))
         })
         .collect();
     if copies.is_empty() {
@@ -151,7 +151,9 @@ pub fn merge_conflicts(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
 }
 
 /// Words in `HEADER` that mark a file as ours.
-const MARK: &str = "Facts Fishsticks & Custard remembers";
+const MARK: &str = "Facts Custard Fish remembers";
+/// The same up to 0.31.
+const OLD_MARK: &str = "Facts Fishsticks & Custard remembers";
 
 fn bullets(s: &str) -> Vec<String> {
     s.lines()
@@ -238,7 +240,9 @@ mod tests {
         save(&dir, &facts(&["- Has a cat", "- Lives in Leeds"])).unwrap();
         let copy = |name: &str, f: &[&str]| std::fs::write(dir.join(name), format!("{HEADER}{}\n", f.join("\n"))).unwrap();
         copy("memory (conflicted copy 2026-12-07).md", &["- Has a cat", "- Plays the cello"]);
-        copy("memory.sync-conflict-20261207-101010-ABCDEFG.md", &["- Drinks tea"]);
+        // By a computer with an older version, from before the new name.
+        let old = format!("{}- Drinks tea\n", HEADER.replace(MARK, OLD_MARK));
+        std::fs::write(dir.join("memory.sync-conflict-20261207-101010-ABCDEFG.md"), old).unwrap();
         // Not ours: kept as it is.
         std::fs::write(dir.join("memory notes.md"), "- my own notes\n").unwrap();
         let merged = merge_conflicts(&dir).unwrap();

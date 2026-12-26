@@ -1,11 +1,11 @@
 {
-  description = "Fishsticks & Custard: a voice desktop assistant for Wayland desktops";
+  description = "Custard Fish: a voice desktop assistant for Wayland desktops";
 
-  # Try it:     nix run github:ManofJELLO/fishsticks-and-custard#fscd
-  # Install:    nix profile add github:ManofJELLO/fishsticks-and-custard
+  # Try it:     nix run github:ManofJELLO/custard-fish#fscd
+  # Install:    nix profile add github:ManofJELLO/custard-fish
   # Or add this flake as an input and use packages.<system>.default, the
-  # overlay (pkgs.fishsticks-and-custard) or homeManagerModules.default
-  # (programs.fishsticks-and-custard.enable = true).
+  # overlay (pkgs.custard-fish) or homeManagerModules.default
+  # (programs.custard-fish.enable = true).
   # Then, as on any system: fsc fetch-models, fscd, fsc setup-keys.
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -21,8 +21,9 @@
     in
     {
       packages = forAll (pkgs: rec {
-        fishsticks-and-custard = pkgs.callPackage ./nix/package.nix { };
-        default = fishsticks-and-custard;
+        custard-fish = pkgs.callPackage ./nix/package.nix { };
+        default = custard-fish;
+        fishsticks-and-custard = custard-fish; # its name up to 0.31
       });
 
       apps = forAll (
@@ -46,7 +47,8 @@
       );
 
       overlays.default = final: _prev: {
-        fishsticks-and-custard = final.callPackage ./nix/package.nix { };
+        custard-fish = final.callPackage ./nix/package.nix { };
+        fishsticks-and-custard = final.custard-fish; # its name up to 0.31
       };
 
       homeManagerModules.default = import ./nix/home-manager.nix self;

@@ -19,18 +19,15 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow, bail};
 
 /// The newest release, as GitHub's API says.
-const LATEST: &str = "https://api.github.com/repos/ManofJELLO/fishsticks-and-custard/releases/latest";
+const LATEST: &str = "https://api.github.com/repos/ManofJELLO/custard-fish/releases/latest";
 
 /// The folder the Windows zip keeps its files in.
-pub const ZIP_FOLDER: &str = "FishsticksAndCustard";
+pub const ZIP_FOLDER: &str = "CustardFish";
 
 /// The Windows zip of `version`, as the release workflow names it.
 pub fn zip_name(version: &str) -> String {
-    format!("FishsticksAndCustard-{version}-windows-x64.zip")
+    format!("CustardFish-{version}-windows-x64.zip")
 }
-
-/// The Scoop package's name (`scoop update fishsticks-and-custard`).
-pub const SCOOP_APP: &str = "fishsticks-and-custard";
 
 /// A release with a Windows zip.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,7 +97,7 @@ pub fn newer(current: &str, other: &str) -> bool {
 pub fn latest() -> Result<Option<Release>> {
     let mut resp = ureq::get(LATEST)
         // GitHub refuses requests without one; it names the program only.
-        .header("User-Agent", concat!("fishsticks-and-custard/", env!("CARGO_PKG_VERSION")))
+        .header("User-Agent", concat!("custard-fish/", env!("CARGO_PKG_VERSION")))
         .header("Accept", "application/vnd.github+json")
         .config()
         .timeout_global(Some(Duration::from_secs(30)))
@@ -117,8 +114,9 @@ pub enum Install {
     /// Unzipped into this folder by hand: ours to update.
     Folder(PathBuf),
     /// By Scoop, which updates it (`scoop update`); replacing its files
-    /// behind its back would confuse it.
-    Scoop,
+    /// behind its back would confuse it. By the name it has there: the
+    /// package was `fishsticks-and-custard` up to 0.31.
+    Scoop(String),
 }
 
 /// How the running program was installed.
@@ -131,7 +129,9 @@ pub fn install() -> Result<Install> {
 fn install_of(dir: &Path) -> Install {
     // Scoop leaves these two in every app folder it installs.
     if dir.join("install.json").is_file() && dir.join("manifest.json").is_file() {
-        Install::Scoop
+        // apps\custard-fish\current, or its version in place of "current".
+        let name = dir.parent().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned());
+        Install::Scoop(name.unwrap_or_else(|| "custard-fish".into()))
     } else {
         Install::Folder(dir.to_path_buf())
     }
@@ -458,12 +458,12 @@ mod tests {
 
     #[test]
     fn releases_from_github() {
-        let zip = "FishsticksAndCustard-0.16.5-windows-x64.zip";
+        let zip = "CustardFish-0.16.5-windows-x64.zip";
         let digest = "7fd09389960a9219d8a53363a734b1539607622ff550058e7e3e322790ed3a04";
         let json = serde_json::json!({
             "tag_name": "v0.16.5", "draft": false, "prerelease": false,
             "assets": [
-                { "name": "FishsticksAndCustard-0.16.5.zip", "browser_download_url": "https://x/mac.zip", "size": 1 },
+                { "name": "CustardFish-0.16.5.zip", "browser_download_url": "https://x/mac.zip", "size": 1 },
                 { "name": zip, "browser_download_url": "https://x/win.zip", "size": 80, "digest": format!("sha256:{digest}") },
                 { "name": format!("{zip}.sha256"), "browser_download_url": "https://x/win.zip.sha256", "size": 1 },
             ]
@@ -481,13 +481,14 @@ mod tests {
 
     #[test]
     fn scoop_installs_are_told_apart() {
-        let d = temp("scoop");
+        let d = temp("scoop").join("fishsticks-and-custard/current");
+        std::fs::create_dir_all(&d).unwrap();
         assert_eq!(install_of(&d), Install::Folder(d.clone()));
         std::fs::write(d.join("install.json"), "{}").unwrap();
         std::fs::write(d.join("manifest.json"), "{}").unwrap();
-        assert_eq!(install_of(&d), Install::Scoop);
+        assert_eq!(install_of(&d), Install::Scoop("fishsticks-and-custard".into()));
         assert!(writable(&d));
-        std::fs::remove_dir_all(&d).unwrap();
+        std::fs::remove_dir_all(d.ancestors().nth(2).unwrap()).unwrap();
     }
 
     #[test]
@@ -497,7 +498,7 @@ mod tests {
         {
             let mut w = zip::ZipWriter::new(std::fs::File::create(&zip_path).unwrap());
             let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-            for (name, body) in [("FishsticksAndCustard/fscd.exe", "new fscd"), ("FishsticksAndCustard/fsc.exe", "new fsc"), ("FishsticksAndCustard/platforms/qwindows.dll", "dll")] {
+            for (name, body) in [("CustardFish/fscd.exe", "new fscd"), ("CustardFish/fsc.exe", "new fsc"), ("CustardFish/platforms/qwindows.dll", "dll")] {
                 w.start_file(name, opts).unwrap();
                 w.write_all(body.as_bytes()).unwrap();
             }

@@ -3,6 +3,7 @@
 # The status line's dot font has no Chinese characters, so it stays English.
 
 # Tray menu
+"Wake phrase" = "唤醒词"
 "Type…" = "输入…"
 "Talk" = "说话"
 "Mute wake word" = "静音唤醒词"
@@ -223,7 +224,7 @@
 
 # Desktop notifications
 "Couldn't update to {version}: {e}" = "无法更新到 {version}：{e}"
-"Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours (not Program Files) and try again." = "无法更新：{folder} 无法写入。请把 FishsticksAndCustard 文件夹移到你自己的位置（不要放在 Program Files），然后再试一次。"
+"Can't update: {folder} can't be written to. Move the CustardFish folder somewhere of yours (not Program Files) and try again." = "无法更新：{folder} 无法写入。请把 CustardFish 文件夹移到你自己的位置（不要放在 Program Files），然后再试一次。"
 "Dictation copied ({why}): paste it with {keys}." = "听写内容已复制（{why}）：按 {keys} 粘贴。"
 "Dictation: {e}" = "听写：{e}"
 "Can't read the selection aloud: {why}." = "无法朗读所选内容：{why}。"

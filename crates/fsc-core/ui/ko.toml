@@ -3,6 +3,7 @@
 # The status line's dot font has no Hangul, so it stays English.
 
 # Tray menu
+"Wake phrase" = "호출어"
 "Type…" = "입력…"
 "Talk" = "말하기"
 "Mute wake word" = "호출어 끄기"
@@ -223,7 +224,7 @@
 
 # Desktop notifications
 "Couldn't update to {version}: {e}" = "{version}(으)로 업데이트하지 못했습니다: {e}"
-"Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours (not Program Files) and try again." = "업데이트할 수 없습니다: {folder}에 쓸 수 없습니다. FishsticksAndCustard 폴더를 내 폴더 중 한 곳으로 옮긴 뒤(Program Files 제외) 다시 시도하세요."
+"Can't update: {folder} can't be written to. Move the CustardFish folder somewhere of yours (not Program Files) and try again." = "업데이트할 수 없습니다: {folder}에 쓸 수 없습니다. CustardFish 폴더를 내 폴더 중 한 곳으로 옮긴 뒤(Program Files 제외) 다시 시도하세요."
 "Dictation copied ({why}): paste it with {keys}." = "받아쓴 내용을 복사했어요({why}): {keys}로 붙여넣으세요."
 "Dictation: {e}" = "받아쓰기: {e}"
 "Can't read the selection aloud: {why}." = "선택한 내용을 읽을 수 없어요: {why}."

@@ -1,6 +1,8 @@
 post_install() {
   cat <<'MSG'
-==> Fishsticks & Custard installed. To finish setting up (as your user):
+==> Custard Fish installed. If you had it as Fishsticks & Custard, everything is
+    as you left it: only restart it (fsc quit; fscd &). Both wake phrases work.
+    Else, to finish setting up (as your user):
     1. Install and sign in to an agent: the Claude Code CLI (`claude`) by default,
        or Codex, Antigravity or OpenCode (see "Choosing an agent" in the README).
     2. Download the speech models (~1 GB, with a voice for your desktop's
@@ -11,13 +13,13 @@ post_install() {
        (each asks first; GNOME, KDE, COSMIC, Hyprland, Sway and niri):
                                                   fsc setup-keys
                                                   fsc autostart on
-    4. Optional settings: /usr/share/fishsticks-and-custard/config.example.toml
+    4. Optional settings: /usr/share/custard-fish/config.example.toml
        -> ~/.config/fsc/config.toml
 MSG
 }
 
 post_upgrade() {
-  echo "==> Fishsticks & Custard updated. Restart it to use the new version: fsc quit; fscd &"
+  echo "==> Custard Fish updated. Restart it to use the new version: fsc quit; fscd &"
   if [ "$(vercmp "$2" 0.10.0)" -lt 0 ]; then
     echo "    0.10.0 hears the wake phrase with a small, fast model (~250 MB). Get it with:"
     echo "        fsc fetch-models"

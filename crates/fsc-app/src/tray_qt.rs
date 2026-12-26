@@ -65,6 +65,7 @@ impl QtTray {
             .into_iter()
             .map(|item| match item {
                 Item::Separator => json!({ "kind": "sep" }),
+                Item::Header { label } => json!({ "kind": "header", "label": label, "enabled": false, "act": -1 }),
                 Item::Action { label, enabled, cmd, .. } => {
                     json!({ "kind": "action", "label": label, "enabled": enabled, "act": act(Some(cmd)) })
                 }
@@ -163,6 +164,7 @@ mod tests {
     fn menu_json_carries_commands_by_index() {
         let mut t = QtTray {
             menu: Some(MenuState {
+                wake_phrase: "custard fish".into(),
                 agent: AgentKind::Claude,
                 agents: AgentKind::ALL.map(|_| true),
                 choices: Default::default(),
@@ -185,8 +187,10 @@ mod tests {
             ..Default::default()
         };
         let v: Value = serde_json::from_str(&t.menu_json().unwrap()).unwrap();
-        assert_eq!(v[0]["kind"], "action");
-        assert_eq!(t.command(v[0]["act"].as_i64().unwrap() as i32), Some(Command::Type));
+        // The wake phrase, to read.
+        assert_eq!((&v[0]["kind"], &v[0]["act"], &v[0]["enabled"]), (&json!("header"), &json!(-1), &json!(false)));
+        assert_eq!(v[2]["kind"], "action");
+        assert_eq!(t.command(v[2]["act"].as_i64().unwrap() as i32), Some(Command::Type));
         // "Model: not loaded" offers nothing to choose.
         let model = v.as_array().unwrap().iter().find(|i| i["label"] == "Model: not loaded").unwrap();
         assert_eq!(model["options"][0]["act"], -1);

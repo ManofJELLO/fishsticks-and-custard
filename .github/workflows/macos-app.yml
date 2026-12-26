@@ -84,5 +84,5 @@ jobs:
           case "$TAG" in *-*) pre="--prerelease" ;; esac
           gh release view -R "$GITHUB_REPOSITORY" "$TAG" >/dev/null 2>&1 || \
             gh release create -R "$GITHUB_REPOSITORY" "$TAG" $pre --verify-tag --latest=false \
-              --title "$TAG" --notes "macOS: brew install --cask ManofJELLO/tap/fishsticks-and-custard. Windows: run FishsticksAndCustard-*-windows-setup.exe, or unzip FishsticksAndCustard-*-windows-x64.zip anywhere and run fscd.exe."
-          gh release upload -R "$GITHUB_REPOSITORY" "$TAG" "$RUNNER_TEMP"/app/FishsticksAndCustard-*.zip "$RUNNER_TEMP"/app/FishsticksAndCustard-*.zip.sha256 --clobber
+              --title "$TAG" --notes "macOS: brew install --cask ManofJELLO/tap/custard-fish. Windows: run CustardFish-*-windows-setup.exe, or unzip CustardFish-*-windows-x64.zip anywhere and run fscd.exe."
+          gh release upload -R "$GITHUB_REPOSITORY" "$TAG" "$RUNNER_TEMP"/app/CustardFish-*.zip "$RUNNER_TEMP"/app/CustardFish-*.zip.sha256 --clobber

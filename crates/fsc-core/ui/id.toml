@@ -2,6 +2,7 @@
 # Keep each {name} as it is; its place in the sentence may move.
 
 # Tray menu
+"Wake phrase" = "Kata pemanggil"
 "Type…" = "Ketik…"
 "Talk" = "Bicara"
 "Mute wake word" = "Bisukan kata pemanggil"
@@ -222,7 +223,7 @@
 
 # Desktop notifications
 "Couldn't update to {version}: {e}" = "Gagal memperbarui ke {version}: {e}"
-"Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours (not Program Files) and try again." = "Tidak bisa memperbarui: {folder} tidak bisa ditulisi. Pindahkan folder FishsticksAndCustard ke tempat milikmu (bukan Program Files) lalu coba lagi."
+"Can't update: {folder} can't be written to. Move the CustardFish folder somewhere of yours (not Program Files) and try again." = "Tidak bisa memperbarui: {folder} tidak bisa ditulisi. Pindahkan folder CustardFish ke tempat milikmu (bukan Program Files) lalu coba lagi."
 "Dictation copied ({why}): paste it with {keys}." = "Dikte disalin ({why}): tempel dengan {keys}."
 "Dictation: {e}" = "Dikte: {e}"
 "Can't read the selection aloud: {why}." = "Tidak bisa membacakan pilihan: {why}."

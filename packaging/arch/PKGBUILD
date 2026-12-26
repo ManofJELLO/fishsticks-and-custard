@@ -4,13 +4,17 @@
 # hosted on this project's "repo" GitHub release. To build locally instead:
 #   cd packaging/arch && makepkg -si
 
-pkgname=fishsticks-and-custard
+pkgname=custard-fish
 pkgver=0.31.0
 pkgrel=1
 pkgdesc="Voice desktop assistant for Wayland desktops on Claude, Codex, Antigravity or OpenCode (wake word, push-to-talk, tray)"
 arch=(x86_64)
-url="https://github.com/ManofJELLO/fishsticks-and-custard"
+url="https://github.com/ManofJELLO/custard-fish"
 license=(AGPL-3.0-only)
+# Its name up to 0.31: pacman -Syu offers the change.
+replaces=(fishsticks-and-custard)
+conflicts=(fishsticks-and-custard)
+provides=("fishsticks-and-custard=$pkgver")
 depends=(
   gcc-libs glibc qt6-base qt6-declarative qt6-wayland wayland layer-shell-qt
   pipewire alsa-lib vulkan-icd-loader
@@ -31,7 +35,7 @@ optdepends=(
   'antigravity-cli: Antigravity (Google) as the agent (AUR)'
   'opencode: OpenCode (free models, or your own providers) as the agent'
 )
-install=fishsticks-and-custard.install
+install=custard-fish.install
 # whisper.cpp and onnxruntime are linked statically; makepkg's LTO flags break them.
 options=(!lto !debug)
 source=("$pkgname::git+$url.git#tag=v$pkgver")

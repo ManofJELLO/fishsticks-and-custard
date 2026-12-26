@@ -7,7 +7,7 @@ mod mcp;
 mod report;
 mod setup_keys;
 
-/// Control the Fishsticks & Custard assistant daemon (fscd).
+/// Control the Custard Fish assistant daemon (fscd).
 #[derive(Parser)]
 #[command(name = "fsc", version)]
 struct Cli {

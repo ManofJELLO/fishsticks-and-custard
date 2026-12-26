@@ -1,6 +1,6 @@
 [package]
 name = "fsc-audio"
-description = "Fishsticks & Custard voice pipeline: mic, VAD, whisper STT, piper TTS, spectrum"
+description = "Custard Fish voice pipeline: mic, VAD, whisper STT, piper TTS, spectrum"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

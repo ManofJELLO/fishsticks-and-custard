@@ -2240,6 +2240,7 @@ impl Controller {
         };
         self.audio.set_wake_phrase(phrase.clone());
         self.st.wake_phrase = phrase.clone();
+        self.push_tray();
         self.flash_meta(&fill("WAKE PHRASE: {phrase}", &[("phrase", &phrase.to_uppercase())]));
         match Config::save_value("voice", "wake_phrase", &phrase) {
             Ok(()) => Reply::state(format!("listening for {phrase:?}")),
@@ -3115,7 +3116,7 @@ impl Controller {
         self.refresh();
     }
 
-    /// The wake phrase was heard ("fishsticks[, <command>]").
+    /// The wake phrase was heard ("custard fish[, <command>]").
     fn on_wake(&mut self, command: Option<String>) {
         if std::mem::take(&mut self.st.spot) == Spot::Closed {
             return; // closed while it was being said
@@ -3130,7 +3131,7 @@ impl Controller {
             self.st.conversation = true;
             self.audio.set_conversation(true);
         }
-        // "Fishsticks and custard, yes" to a permission question.
+        // "Custard fish, yes" to a permission question.
         if let (Some(id), Some(c)) = (self.st.asks.first().map(|a| a.ask.id.clone()), &command)
             && permission::parse_answer(c, self.st.spoken.language()).is_some()
         {
@@ -4217,6 +4218,7 @@ impl Controller {
             let _ = self.tray_tx.send(TrayUpdate::Icon(state));
         }
         let menu = tray::MenuState {
+            wake_phrase: st.wake_phrase.clone(),
             agent: st.agent,
             agents: st.agents,
             choices: st.choices.clone(),

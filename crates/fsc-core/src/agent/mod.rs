@@ -57,11 +57,13 @@ The user hears each sentence as you write it, and nothing at all while a tool ru
 ";
 
 /// SHA-256 of personas this app used to seed, which told the agent it was on
-/// "Arch Linux + Hyprland" whatever the system. One still unedited is
-/// replaced with today's; an edited one is the user's and is left alone.
-const OLD_PERSONAS: [&str; 2] = [
+/// "Arch Linux + Hyprland" whatever the system, and the last one its name up
+/// to 0.31, Fishsticks and Custard. One still unedited is replaced with
+/// today's; an edited one is the user's and is left alone.
+const OLD_PERSONAS: [&str; 3] = [
     "c3425f7accda69bdf6b5f536a19d47c0a3bb352f6a3c28a058c0562ec50abb46",
     "7cc2d7373f4243ffd29ee3892b30c5d8eea86f056bb0d89c95cba7b7acf48fc3",
+    "e17236878d1f7bb9a3f5f0f803022d62e1d087ea77fff6dabfbc3f650a726be2",
 ];
 
 #[derive(Debug, Clone)]
@@ -1350,6 +1352,10 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&file).unwrap(), PERSONA);
         // The same with CRLF line ends.
         std::fs::write(&file, old.replace("\r\n", "\n").replace('\n', "\r\n")).unwrap();
+        ensure_home(&home).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), PERSONA);
+        // The one up to 0.31, by the old name.
+        std::fs::write(&file, PERSONA.replace("\"Custard Fish\"", "\"Fishsticks and Custard\"")).unwrap();
         ensure_home(&home).unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), PERSONA);
         let edited = format!("{old}\nCall me Captain.\n");

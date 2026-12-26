@@ -89,7 +89,7 @@ def build(small):
     s=122/max(x1-x0,y1-y0); dx=64-s*(x0+x1)/2; dy=64-s*(y0+y1)/2
     return {k:p.transform(s,0,0,s,dx,dy) for k,p in ps.items()}, s
 CRUST,LINE,CUST,CUSTD="#cd843f","#7a4216","#f9c933","#e3a51c"
-svg=lambda body,c:f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">\n  <!-- Fishsticks & Custard: the custard fish (taiyaki). {c} -->\n'.replace(' & ',' &amp; ')+body+'</svg>\n'
+svg=lambda body,c:f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">\n  <!-- Custard Fish: the custard fish (taiyaki). {c} -->\n'.replace(' & ',' &amp; ')+body+'</svg>\n'
 path=lambda p,f:f'  <path fill="{f}" d="{d(p)}"/>\n'
 def write():
   for small in(0,1):

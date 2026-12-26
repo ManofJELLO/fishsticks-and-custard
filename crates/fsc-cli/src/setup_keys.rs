@@ -53,7 +53,7 @@ fn setup(args: Args) -> Result<ExitCode> {
     if !cfg!(target_os = "linux") {
         let say = match args.what {
             What::Keys => "Nothing to set up here: on this system fscd binds the keys in [keys] itself.",
-            What::Autostart => "Not on this system yet: on a Mac, add Fishsticks & Custard in System Settings > General > Login Items.",
+            What::Autostart => "Not on this system yet: on a Mac, add Custard Fish in System Settings > General > Login Items.",
         };
         println!("{say}");
         return Ok(ExitCode::SUCCESS);
@@ -943,7 +943,7 @@ fn scan_config(
 
 fn hyprland_include(file: &Path) -> String {
     let what = if file.ends_with("fsc-autostart.lua") { "autostart (fsc autostart)" } else { "keys (fsc setup-keys)" };
-    format!("dofile(\"{}\") -- Fishsticks & Custard {what}", lua_escape(&file.display().to_string()))
+    format!("dofile(\"{}\") -- Custard Fish {what}", lua_escape(&file.display().to_string()))
 }
 
 fn lua_escape(s: &str) -> String {
@@ -1244,28 +1244,28 @@ fn niri(env: &Env, keys: &Keys) -> Result<Plan> {
     let spawn = |cmd: &str| format!("spawn {} {};", kdl_string(&env.fsc), kdl_string(cmd));
     let mut text = format!("// {MARK}\n\nbinds {{\n");
     if let Some(k) = &keys.type_key {
-        text += &format!("    {} hotkey-overlay-title=\"Fishsticks & Custard: type\" {{ {} }}\n", k.niri(), spawn("type"));
+        text += &format!("    {} hotkey-overlay-title=\"Custard Fish: type\" {{ {} }}\n", k.niri(), spawn("type"));
     }
     if let Some(k) = &keys.talk {
         text += &format!(
             "    // niri binds can't act on a key's release: tap, then just talk.\n    \
-             {} hotkey-overlay-title=\"Fishsticks & Custard: talk\" {{ {} }}\n",
+             {} hotkey-overlay-title=\"Custard Fish: talk\" {{ {} }}\n",
             k.niri(),
             spawn("listen")
         );
     }
     if let Some(k) = &keys.look {
-        text += &format!("    {} hotkey-overlay-title=\"Fishsticks & Custard: look\" {{ {} }}\n", k.niri(), spawn("look"));
+        text += &format!("    {} hotkey-overlay-title=\"Custard Fish: look\" {{ {} }}\n", k.niri(), spawn("look"));
     }
     if let Some(k) = &keys.dictate {
         text += &format!(
-            "    // Tap, talk, and tap again.\n    {} hotkey-overlay-title=\"Fishsticks & Custard: dictate\" {{ {} }}\n",
+            "    // Tap, talk, and tap again.\n    {} hotkey-overlay-title=\"Custard Fish: dictate\" {{ {} }}\n",
             k.niri(),
             spawn("dictate")
         );
     }
     if let Some(k) = &keys.read {
-        text += &format!("    {} hotkey-overlay-title=\"Fishsticks & Custard: read aloud\" {{ {} }}\n", k.niri(), spawn("read"));
+        text += &format!("    {} hotkey-overlay-title=\"Custard Fish: read aloud\" {{ {} }}\n", k.niri(), spawn("read"));
     }
     text += &format!(
         "}}\n\n// The popup (ui.surface = \"window\") opens floating.\nwindow-rule {{\n    \
@@ -1398,11 +1398,11 @@ fn gnome(env: &Env, keys: &Keys) -> Result<Plan> {
     let mut list: Vec<String> = state.list.iter().filter(|p| !ours.contains(p)).cloned().collect();
     let mut sets = Vec::new();
     for (name, label, key, cmd) in [
-        ("fsc-type", "Fishsticks & Custard: type", &keys.type_key, "type"),
-        ("fsc-talk", "Fishsticks & Custard: talk", &keys.talk, "listen"),
-        ("fsc-look", "Fishsticks & Custard: look", &keys.look, "look"),
-        ("fsc-dictate", "Fishsticks & Custard: dictate", &keys.dictate, "dictate"),
-        ("fsc-read", "Fishsticks & Custard: read aloud", &keys.read, "read"),
+        ("fsc-type", "Custard Fish: type", &keys.type_key, "type"),
+        ("fsc-talk", "Custard Fish: talk", &keys.talk, "listen"),
+        ("fsc-look", "Custard Fish: look", &keys.look, "look"),
+        ("fsc-dictate", "Custard Fish: dictate", &keys.dictate, "dictate"),
+        ("fsc-read", "Custard Fish: read aloud", &keys.read, "read"),
     ] {
         let Some(key) = key else { continue };
         let path = gnome_path(name);
@@ -1462,11 +1462,11 @@ fn kde(env: &Env, keys: &Keys) -> Result<Plan> {
         }
     };
     for (name, label, key, cmd) in [
-        ("type", "Fishsticks & Custard: type", &keys.type_key, "type"),
-        ("talk", "Fishsticks & Custard: talk", &keys.talk, "listen"),
-        ("look", "Fishsticks & Custard: look", &keys.look, "look"),
-        ("dictate", "Fishsticks & Custard: dictate", &keys.dictate, "dictate"),
-        ("read", "Fishsticks & Custard: read aloud", &keys.read, "read"),
+        ("type", "Custard Fish: type", &keys.type_key, "type"),
+        ("talk", "Custard Fish: talk", &keys.talk, "listen"),
+        ("look", "Custard Fish: look", &keys.look, "look"),
+        ("dictate", "Custard Fish: dictate", &keys.dictate, "dictate"),
+        ("read", "Custard Fish: read aloud", &keys.read, "read"),
     ] {
         let path = kde_file(env, name);
         match key {
@@ -1672,7 +1672,7 @@ fn autostart_on(desktop: Desktop, env: &Env) -> Result<Plan> {
                 path: xdg_autostart_file(env),
                 text: format!(
                     "# Written by `fsc autostart on`; `fsc autostart off` takes it away.\n[Desktop Entry]\n\
-                     Type=Application\nName=Fishsticks & Custard\nComment=Voice assistant\n\
+                     Type=Application\nName=Custard Fish\nComment=Voice assistant\n\
                      Exec={exec}\nIcon={APP_ID}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
                 ),
             });

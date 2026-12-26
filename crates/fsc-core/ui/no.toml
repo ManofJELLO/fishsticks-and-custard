@@ -2,6 +2,7 @@
 # Keep each {name} as it is; its place in the sentence may move.
 
 # Tray menu
+"Wake phrase" = "Vekkeord"
 "Type…" = "Skriv…"
 "Talk" = "Snakk"
 "Mute wake word" = "Slå av vekkeord"
@@ -222,7 +223,7 @@
 
 # Desktop notifications
 "Couldn't update to {version}: {e}" = "Kunne ikke oppdatere til {version}: {e}"
-"Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours (not Program Files) and try again." = "Kan ikke oppdatere: det går ikke an å skrive i {folder}. Flytt mappen FishsticksAndCustard til et sted som er ditt eget (ikke Program Files), og prøv igjen."
+"Can't update: {folder} can't be written to. Move the CustardFish folder somewhere of yours (not Program Files) and try again." = "Kan ikke oppdatere: det går ikke an å skrive i {folder}. Flytt mappen CustardFish til et sted som er ditt eget (ikke Program Files), og prøv igjen."
 "Dictation copied ({why}): paste it with {keys}." = "Diktat kopiert ({why}): lim det inn med {keys}."
 "Dictation: {e}" = "Diktat: {e}"
 "Can't read the selection aloud: {why}." = "Kan ikke lese opp markeringen: {why}."

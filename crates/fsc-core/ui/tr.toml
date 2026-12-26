@@ -2,6 +2,7 @@
 # Keep each {name} as it is; its place in the sentence may move.
 
 # Tray menu
+"Wake phrase" = "Uyandırma sözcüğü"
 "Type…" = "Yaz…"
 "Talk" = "Konuş"
 "Mute wake word" = "Uyandırma sözcüğünü sustur"
@@ -222,7 +223,7 @@
 
 # Desktop notifications
 "Couldn't update to {version}: {e}" = "{version} sürümüne güncellenemedi: {e}"
-"Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours (not Program Files) and try again." = "Güncellenemiyor: {folder} klasörüne yazılamıyor. FishsticksAndCustard klasörünü kendine ait bir yere taşı (Program Files değil) ve yeniden dene."
+"Can't update: {folder} can't be written to. Move the CustardFish folder somewhere of yours (not Program Files) and try again." = "Güncellenemiyor: {folder} klasörüne yazılamıyor. CustardFish klasörünü kendine ait bir yere taşı (Program Files değil) ve yeniden dene."
 "Dictation copied ({why}): paste it with {keys}." = "Dikte kopyalandı ({why}): {keys} ile yapıştırın."
 "Dictation: {e}" = "Dikte: {e}"
 "Can't read the selection aloud: {why}." = "Seçim sesli okunamıyor: {why}."

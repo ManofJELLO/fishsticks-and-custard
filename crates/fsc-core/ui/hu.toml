@@ -2,6 +2,7 @@
 # Keep each {name} as it is; its place in the sentence may move.
 
 # Tray menu
+"Wake phrase" = "Ébresztőszó"
 "Type…" = "Írás…"
 "Talk" = "Beszéd"
 "Mute wake word" = "Ébresztőszó némítása"
@@ -222,7 +223,7 @@
 
 # Desktop notifications
 "Couldn't update to {version}: {e}" = "Nem sikerült frissíteni erre: {version}: {e}"
-"Can't update: {folder} can't be written to. Move the FishsticksAndCustard folder somewhere of yours (not Program Files) and try again." = "Nem lehet frissíteni: a(z) {folder} mappába nem lehet írni. Tedd át a FishsticksAndCustard mappát egy saját helyedre (ne a Program Files mappába), és próbáld újra."
+"Can't update: {folder} can't be written to. Move the CustardFish folder somewhere of yours (not Program Files) and try again." = "Nem lehet frissíteni: a(z) {folder} mappába nem lehet írni. Tedd át a CustardFish mappát egy saját helyedre (ne a Program Files mappába), és próbáld újra."
 "Dictation copied ({why}): paste it with {keys}." = "Diktálás másolva ({why}): illeszd be ezzel: {keys}."
 "Dictation: {e}" = "Diktálás: {e}"
 "Can't read the selection aloud: {why}." = "A kijelölés nem olvasható fel: {why}."

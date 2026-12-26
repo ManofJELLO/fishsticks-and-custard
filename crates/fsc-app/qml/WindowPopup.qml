@@ -14,7 +14,7 @@ import dev.fsc.app
 Window {
     id: win
 
-    title: "Fishsticks & Custard"
+    title: "Custard Fish"
     flags: win.windows ? (Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint) : (Qt.Window | Qt.FramelessWindowHint)
     color: "transparent"
     visible: false

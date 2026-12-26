@@ -266,7 +266,7 @@ impl AcpConn {
                     "protocolVersion": 1,
                     // The agent uses its own file and terminal tools.
                     "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false },
-                    "clientInfo": { "name": "fsc", "title": "Fishsticks & Custard", "version": env!("CARGO_PKG_VERSION") },
+                    "clientInfo": { "name": "fsc", "title": "Custard Fish", "version": env!("CARGO_PKG_VERSION") },
                 }),
             )
             .await?;
@@ -1353,7 +1353,7 @@ mod real {
         let (text, model) = turn("What's your name? Reply with just the name.").await;
         assert!(!model.is_empty());
         // The persona went in as the system prompt.
-        assert!(text.to_lowercase().contains("fishsticks"), "{text:?}");
+        assert!(text.to_lowercase().contains("custard fish"), "{text:?}");
         agent.rotate(false);
         let (text, _) = turn("Reply with just the word pong.").await;
         assert!(text.to_lowercase().contains("pong"), "{text:?}");
