@@ -1395,6 +1395,16 @@ fn analyzing_waits_for_what_was_said() {
     r.audio(AudioEvent::Wake { command: Some("and in Rome".into()) });
     assert!(asked(&mut r));
     r.audio(AudioEvent::Analyzed(Some(true)));
+    // It wasn't the wake phrase: the popup stays, to say what's going on.
+    r.with(|c| c.stop_reply());
+    r.agent(done(true));
+    r.with(Controller::hide);
+    answer_cancels(&mut r);
+    r.audio(AudioEvent::WakeSpotted);
+    r.with(|c| c.command(Command::Analyze));
+    r.audio(AudioEvent::WakeDropped);
+    assert!(asked(&mut r) && r.c.is_open());
+    r.audio(AudioEvent::Analyzed(Some(true)));
     // Closed while it waits, the popup stays closed.
     answer_cancels(&mut r);
     r.with(|c| c.command(Command::Listen));

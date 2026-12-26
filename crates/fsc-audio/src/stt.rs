@@ -602,6 +602,7 @@ impl Stt {
                 }
             }
         } else {
+            known.slower = false; // about the CPU
             for (model, limit) in self.wake.iter().map(|w| (w, SLOW_SMALL_ON_GPU)).chain([(&self.main, SLOW_ON_GPU)]) {
                 let Some(t) = time(model, limit) else { return false };
                 if t > limit && self.has_smaller {

@@ -2810,6 +2810,7 @@ impl Controller {
         // Only now, at the click, not when it begins: it may have been closed
         // since. (Nor over the app that a dictation is being typed into.)
         if !self.headless() && !self.st.dictating.as_ref().is_some_and(|d| d.heard) {
+            self.st.spot_opened = false; // it stays, wake phrase or not
             self.show(false);
         }
         self.begin_analysis();
