@@ -27,6 +27,8 @@ struct Start {
 static START: OnceLock<Start> = OnceLock::new();
 /// Start again once everything is closed.
 static AGAIN: AtomicBool = AtomicBool::new(false);
+/// A signal has told fscd to stop.
+static TOLD: AtomicBool = AtomicBool::new(false);
 
 /// Note how fscd was started, while its program is where it was (an update
 /// can replace it while fscd runs) and its environment as it was given.
@@ -90,13 +92,22 @@ pub fn when_done(again: bool) {
     AGAIN.store(again, Ordering::Release);
 }
 
-/// Once the task that waits for signals goes: being told to stop still means
-/// no restart.
+/// A signal said to stop, so no restart. Whether one had already.
+pub fn told_to_stop() -> bool {
+    AGAIN.store(false, Ordering::Release);
+    TOLD.swap(true, Ordering::AcqRel)
+}
+
+/// Once the task that waits for signals goes, the same without it: the first
+/// means no restart, and a second ends fscd at once.
 pub fn heed_signals() {
     #[cfg(unix)]
     {
         extern "C" fn stop(_: libc::c_int) {
-            AGAIN.store(false, Ordering::Release);
+            if told_to_stop() {
+                // SAFETY: _exit only ends the process, also from here.
+                unsafe { libc::_exit(130) }
+            }
         }
         let stop: extern "C" fn(libc::c_int) = stop;
         on_signals(stop as libc::sighandler_t);
@@ -105,8 +116,8 @@ pub fn heed_signals() {
 
 #[cfg(unix)]
 fn on_signals(what: libc::sighandler_t) {
-    // SAFETY: `what` is the default action, or a function that only stores
-    // to an atomic, which a signal handler may do.
+    // SAFETY: `what` is the default action, or a function that only uses
+    // atomics and _exit, which a signal handler may.
     unsafe {
         libc::signal(libc::SIGINT, what);
         libc::signal(libc::SIGTERM, what);
@@ -174,8 +185,8 @@ fn again(start: &Start) -> std::io::Error {
     }
 }
 
-/// Run `open`, and see that it worked. It has said so once it's still
-/// running after a while: the new fscd may be waiting for this one to go.
+/// Run `open`, and see that it worked. If it takes long, that's whether the
+/// new fscd is there: `open` may be waiting for it, and it for this one.
 fn opened(mut cmd: Command) -> std::io::Result<()> {
     let mut child = cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).spawn()?;
     for _ in 0..50 {
@@ -185,7 +196,13 @@ fn opened(mut cmd: Command) -> std::io::Result<()> {
             None => std::thread::sleep(std::time::Duration::from_millis(100)),
         }
     }
-    Ok(())
+    let ours = format!("fscd {AFTER} {}", std::process::id());
+    if Command::new("/usr/bin/pgrep").args(["-f", &ours]).stdout(std::process::Stdio::null()).status()?.success() {
+        return Ok(());
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    Err(std::io::Error::other("open took too long"))
 }
 
 /// The macOS app `program` is in, if it is in one.

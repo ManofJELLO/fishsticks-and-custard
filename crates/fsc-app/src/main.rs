@@ -322,7 +322,7 @@ fn run() -> Result<()> {
             if !platform::quit_signal().await {
                 return;
             }
-            restart::when_done(false);
+            restart::told_to_stop();
             let _ = tx.send(AppEvent::Command(Command::Quit, None, Asked::now("signal"))).await;
             platform::quit_signal().await;
             eprintln!("fsc: second signal, exiting now");
