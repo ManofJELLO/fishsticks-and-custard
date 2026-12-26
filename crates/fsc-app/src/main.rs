@@ -424,6 +424,7 @@ fn run() -> Result<()> {
         app.exec();
     }
     server::cleanup();
+    restart::heed_signals();
     // What's fscd's own is closed in order: the engine takes the popup, the
     // tray icon (on Windows a dead one stays until the pointer passes over
     // it) and the controller, and the runtime's tasks go with the runtime,

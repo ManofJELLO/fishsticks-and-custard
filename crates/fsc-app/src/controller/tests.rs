@@ -1502,6 +1502,13 @@ fn restart_quits_to_start_again_unless_told_to_quit() {
     let mut r = Rig::new(|_| {});
     assert!(r.with(|c| c.command(Command::Restart)).ok);
     assert_eq!(quits(&mut r), [true]);
+    // `fsc restart` is answered first, and then sent again.
+    let mut r = Rig::new(|_| {});
+    let (tx, mut rx) = tokio::sync::oneshot::channel();
+    r.with(|c| c.handle(AppEvent::Command(Command::Restart, Some(tx), crate::Asked::now("test"))));
+    assert!(rx.try_recv().unwrap().ok && quits(&mut r).is_empty());
+    r.with(|c| c.handle(AppEvent::Command(Command::Restart, None, crate::Asked::now("test"))));
+    assert_eq!(quits(&mut r), [true]);
     // Memory is saved first, as when quitting.
     let mut r = Rig::new(|_| {});
     r.c.st.memory_on = true;

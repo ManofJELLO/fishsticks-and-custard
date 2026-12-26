@@ -220,6 +220,7 @@ impl Controller {
                         self.st.updates.shown = UpdateShown::Installing(version);
                         self.flash_meta_for(tr("UPDATING · RESTARTING"), Duration::from_secs(60));
                         self.push_tray();
+                        self.st.restarting = false; // apply-update starts the new one
                         self.quit();
                         return;
                     }

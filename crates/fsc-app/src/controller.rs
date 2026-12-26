@@ -761,7 +761,9 @@ impl Controller {
     pub fn handle(&mut self, ev: AppEvent) {
         match ev {
             AppEvent::Command(cmd, reply, asked) => {
-                let r = self.command_from(cmd, asked);
+                // `fsc restart` is only asked about here: `server` sends it
+                // again once the answer is out.
+                let r = if cmd == Command::Restart && reply.is_some() { self.may_restart() } else { self.command_from(cmd, asked) };
                 if let Some(tx) = reply {
                     let _ = tx.send(r);
                 }
@@ -3171,9 +3173,19 @@ impl Controller {
     /// Quit, saving memory first if this session had any exchanges (or
     /// waiting for a save already under way).
     /// `fsc restart` and the tray's Restart: quit as Quit does, saving what's
-    /// to be remembered, and start again. Not if that would fail: then
-    /// there'd be nothing left to say why.
+    /// to be remembered, and start again.
     fn restart(&mut self) -> Reply {
+        let r = self.may_restart();
+        if r.ok && !self.st.quitting {
+            self.st.restarting = true;
+            self.quit();
+        }
+        r
+    }
+
+    /// Whether to restart. Not if that would fail: then there'd be nothing
+    /// left to say why.
+    fn may_restart(&mut self) -> Reply {
         if self.st.quitting {
             return if self.st.restarting { Reply::state("already restarting") } else { Reply::err("it's quitting") };
         }
@@ -3191,8 +3203,6 @@ impl Controller {
             self.flash_meta_for(tr("COULDN'T RESTART"), Duration::from_secs(8));
             return Reply::err(format!("not restarted: {e}"));
         }
-        self.st.restarting = true;
-        self.quit();
         Reply::state("restarting")
     }
 

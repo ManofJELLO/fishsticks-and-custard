@@ -40,6 +40,7 @@ async fn handle(stream: Conn, tx: async_channel::Sender<AppEvent>) -> Result<()>
     while let Some(line) = lines.next_line().await? {
         let asked = crate::Asked::now("fsc command");
         let mut shot_file = None;
+        let mut restart = false;
         let reply = match serde_json::from_str::<Command>(&line) {
             Ok(Command::Quit) => {
                 // Answer before handing over: once the UI quits, the runtime
@@ -73,6 +74,7 @@ async fn handle(stream: Conn, tx: async_channel::Sender<AppEvent>) -> Result<()>
                 Err(e) => Reply::err(e),
             },
             Ok(cmd) => {
+                restart = cmd == Command::Restart;
                 let (otx, orx) = oneshot::channel();
                 tx.send(AppEvent::Command(cmd, Some(otx), asked)).await?;
                 match tokio::time::timeout(Duration::from_secs(3), orx).await {
@@ -90,6 +92,12 @@ async fn handle(stream: Conn, tx: async_channel::Sender<AppEvent>) -> Result<()>
                 let _ = std::fs::remove_file(path);
             }
             return Err(e.into());
+        }
+        // It can be done, and the answer is out: do it (as with Quit, above).
+        if restart && reply.ok {
+            w.flush().await?;
+            tx.send(AppEvent::Command(Command::Restart, None, asked)).await?;
+            return Ok(());
         }
     }
     Ok(())

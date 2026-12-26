@@ -51,8 +51,19 @@ pub fn wait_for_last() {
     let mut args = std::env::args().skip_while(|a| a != AFTER).skip(1);
     let Some(pid) = args.next().and_then(|p| p.parse::<u32>().ok()) else { return };
     let grace = std::time::Duration::from_secs(10);
+    // It ends by itself, and its id may be another program's by now: this
+    // only waits.
     #[cfg(windows)]
-    fsc_core::update::wait_or_end(pid, grace);
+    // SAFETY: plain Win32 calls; the handle is closed here.
+    unsafe {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
+        let h = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        if !h.is_null() {
+            WaitForSingleObject(h, grace.as_millis() as u32);
+            CloseHandle(h);
+        }
+    }
     #[cfg(unix)]
     {
         let until = std::time::Instant::now() + grace;
@@ -79,10 +90,44 @@ pub fn when_done(again: bool) {
     AGAIN.store(again, Ordering::Release);
 }
 
+/// Once the task that waits for signals goes: being told to stop still means
+/// no restart.
+pub fn heed_signals() {
+    #[cfg(unix)]
+    {
+        extern "C" fn stop(_: libc::c_int) {
+            AGAIN.store(false, Ordering::Release);
+        }
+        let stop: extern "C" fn(libc::c_int) = stop;
+        on_signals(stop as libc::sighandler_t);
+    }
+}
+
+#[cfg(unix)]
+fn on_signals(what: libc::sighandler_t) {
+    // SAFETY: `what` is the default action, or a function that only stores
+    // to an atomic, which a signal handler may do.
+    unsafe {
+        libc::signal(libc::SIGINT, what);
+        libc::signal(libc::SIGTERM, what);
+    }
+}
+
 /// The last thing fscd does, everything being closed: end, or start again
 /// if that's wanted.
 pub fn end() -> ! {
-    if !AGAIN.swap(false, Ordering::AcqRel) {
+    // The main thread and the quit watchdog can both get here: the first
+    // does it, and the other ends fscd if that gets stuck.
+    static ENDING: AtomicBool = AtomicBool::new(false);
+    if ENDING.swap(true, Ordering::AcqRel) {
+        std::thread::sleep(std::time::Duration::from_secs(15));
+        crate::platform::exit_now(1);
+    }
+    crate::log::drain();
+    // A signal from here on ends fscd; one before now has cleared `AGAIN`.
+    #[cfg(unix)]
+    on_signals(libc::SIG_DFL);
+    if !AGAIN.load(Ordering::Acquire) {
         crate::platform::exit_now(0);
     }
     let Some(start) = START.get() else { crate::platform::exit_now(1) };
@@ -100,7 +145,11 @@ fn again(start: &Start) -> std::io::Error {
         // microphone permission is the app's.
         let mut cmd = Command::new("/usr/bin/open");
         cmd.arg("-n").arg(app).args(["--args", AFTER, &pid]);
-        return spawn(cmd);
+        match opened(cmd) {
+            Ok(()) => crate::platform::exit_now(0),
+            // The way it's done elsewhere, then, rather than not at all.
+            Err(e) => eprintln!("fsc: macOS didn't open {}: {e}", app.display()),
+        }
     }
     let mut cmd = Command::new(&start.program);
     cmd.env_clear().envs(start.env.iter().map(|(k, v)| (k, v)));
@@ -111,26 +160,32 @@ fn again(start: &Start) -> std::io::Error {
         crate::log::drain();
         crate::log::undo();
         close_the_rest();
-        let e = std::os::unix::process::CommandExt::exec(&mut cmd);
-        eprintln!("fscd: couldn't start again: {e}");
-        e
+        std::os::unix::process::CommandExt::exec(&mut cmd)
     }
     #[cfg(not(unix))]
     {
-        cmd.args([AFTER, &pid]);
-        spawn(cmd)
+        use std::process::Stdio;
+        // Not fscd's log pipe: nobody reads it once fscd has gone.
+        cmd.args([AFTER, &pid]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        match cmd.spawn() {
+            Ok(_) => crate::platform::exit_now(0),
+            Err(e) => e,
+        }
     }
 }
 
-/// Start `cmd` with nothing of fscd's, and end.
-fn spawn(mut cmd: Command) -> std::io::Error {
-    use std::process::Stdio;
-    // Not fscd's log pipe: nobody reads it once fscd has gone.
-    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    match cmd.spawn() {
-        Ok(_) => crate::platform::exit_now(0),
-        Err(e) => e,
+/// Run `open`, and see that it worked. It has said so once it's still
+/// running after a while: the new fscd may be waiting for this one to go.
+fn opened(mut cmd: Command) -> std::io::Result<()> {
+    let mut child = cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).spawn()?;
+    for _ in 0..50 {
+        match child.try_wait()? {
+            Some(s) if s.success() => return Ok(()),
+            Some(s) => return Err(std::io::Error::other(format!("open: {s}"))),
+            None => std::thread::sleep(std::time::Duration::from_millis(100)),
+        }
     }
+    Ok(())
 }
 
 /// The macOS app `program` is in, if it is in one.
