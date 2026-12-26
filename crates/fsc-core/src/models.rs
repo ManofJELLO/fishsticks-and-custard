@@ -12,7 +12,7 @@
 use std::path::PathBuf;
 
 use crate::config::VoiceConfig;
-use crate::model_hashes::{MOONSHINE_REV, PIPER_REV, SHA256, SILERO_REV, SPEAKER_REV, WHISPER_REV};
+use crate::model_hashes::{MOONSHINE_REV, PIPER_REV, SHA256, SILERO_REV, SPEAKER_REV, SUPERTONIC_REV, WHISPER_REV};
 
 pub struct ModelFile {
     /// What it's for, shown while downloading.
@@ -30,8 +30,10 @@ impl ModelFile {
     /// voice or whisper model named in the config but not known here.
     pub fn sha256(&self) -> Option<&'static str> {
         let name = self.path.file_name()?.to_str()?;
-        // A live-text model's files are named alike in each language's folder.
-        let folder = self.path.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str()).filter(|f| f.contains("-streaming-"));
+        // A live-text model's files are named alike in each language's folder,
+        // and Supertonic's names say little without theirs.
+        let folder = self.path.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str());
+        let folder = folder.filter(|f| f.contains("-streaming-") || *f == SUPERTONIC);
         let key = folder.map_or_else(|| name.to_string(), |f| format!("{f}/{name}"));
         SHA256.iter().find(|(n, _)| *n == key).map(|(_, sha)| *sha)
     }
@@ -150,10 +152,43 @@ pub fn piper_config_path(voice: &str) -> PathBuf {
     models_dir().join(format!("{voice}.onnx.json"))
 }
 
-/// The two files of a Piper voice.
-pub fn voice_files(voice: &str) -> [ModelFile; 2] {
+/// The folder its files are in.
+const SUPERTONIC: &str = "supertonic-3";
+
+pub fn supertonic_path(file: &str) -> PathBuf {
+    models_dir().join(SUPERTONIC).join(file)
+}
+
+/// Supertonic 3 (Supertone's archive of it): four models, the numbers it
+/// knows each letter by, and its voices. The same for all of them.
+fn supertonic_files() -> Vec<ModelFile> {
+    let models = ["vector_estimator.onnx", "vocoder.onnx", "text_encoder.onnx", "duration_predictor.onnx", "unicode_indexer.json"];
+    let files = models.map(|f| ("onnx", f.to_string())).into_iter();
+    let styles = crate::voices::SUPERTONIC_STYLES.map(|s| ("voice_styles", format!("{s}.json")));
+    files
+        .chain(styles)
+        .map(|(folder, f)| ModelFile {
+            label: "voice (supertonic)",
+            url: Some(format!("https://huggingface.co/supertone-oss-archive/supertonic-3/resolve/{SUPERTONIC_REV}/{folder}/{f}")),
+            path: supertonic_path(&f),
+            optional: false,
+        })
+        .collect()
+}
+
+/// Two voices that come in the same download.
+pub fn same_download(a: &str, b: &str) -> bool {
+    let shared = |v| crate::voices::supertonic(v).is_some();
+    a == b || (shared(a) && shared(b))
+}
+
+/// A voice's files: a Piper voice's two, or all of Supertonic.
+pub fn voice_files(voice: &str) -> Vec<ModelFile> {
+    if crate::voices::supertonic(voice).is_some() {
+        return supertonic_files();
+    }
     let base = piper_base_url(voice);
-    [
+    vec![
         ModelFile { label: "voice (piper)", url: base.as_ref().map(|b| format!("{b}.onnx")), path: piper_path(voice) , optional: false },
         ModelFile { label: "voice config (piper)", url: base.map(|b| format!("{b}.onnx.json")), path: piper_config_path(voice) , optional: false },
     ]
@@ -488,7 +523,7 @@ mod tests {
     #[ignore]
     fn real_download() {
         let dir = std::env::temp_dir().join(format!("fsc-download-test-{}", std::process::id()));
-        let [_, mut config] = super::voice_files("en_GB-alan-medium");
+        let mut config = super::voice_files("en_GB-alan-medium").pop().unwrap();
         config.path = dir.join(config.path.file_name().unwrap());
         assert!(config.sha256().is_some());
         super::download(&config, |_, _| {}).unwrap();
@@ -570,7 +605,7 @@ mod tests {
     #[test]
     fn every_offered_model_has_a_checksum() {
         use crate::config::VoiceConfig;
-        for v in crate::voices::VOICES {
+        for v in crate::voices::VOICES.iter().chain(crate::voices::SUPERTONIC) {
             for m in super::voice_files(v.key) {
                 assert!(m.sha256().is_some(), "{} has no checksum: run packaging/release/model_hashes.py", v.key);
             }

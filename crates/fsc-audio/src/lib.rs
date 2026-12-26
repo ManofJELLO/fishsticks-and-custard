@@ -3,7 +3,7 @@
 //! ```text
 //! watch:   mic ─► VAD segments ─► whisper ─► wake phrase? ─► Wake
 //! listen:  mic (16 kHz) ─► Silero VAD endpointing ─► whisper ─► Transcript
-//! speak:   sentence ─► espeak-ng + Piper (own thread, works ahead) ─► speaker
+//! speak:   sentence ─► espeak-ng + Piper, or Supertonic (own thread, works ahead) ─► speaker
 //! both:    recent samples ─► FFT ─► Spectrum (for the visualiser)
 //! ```
 //!
@@ -27,12 +27,14 @@ mod listening;
 mod live;
 mod live_text;
 mod near;
+mod numbers;
 mod report;
 mod speaker;
 mod spectrum;
 mod speaking;
 mod speeds;
 mod stt;
+mod supertonic;
 mod tts;
 mod turn;
 mod vad;
@@ -845,14 +847,14 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         }
         let (voice, rate, busy) = (self.voice.clone(), self.cfg.speech_rate, self.busy.clone());
         let load = move || {
-            // espeak-ng, which every voice reads text with, can't be used by
+            // espeak-ng, which Piper's voices read text with, can't be used by
             // two at once.
             before.map(Later::wait);
             while busy.load(std::sync::atomic::Ordering::SeqCst) {
                 std::thread::sleep(Duration::from_millis(50));
             }
             let t0 = Instant::now();
-            let tts = Tts::load(&env, &models::piper_path(&voice), &models::piper_config_path(&voice), rate)?;
+            let tts = Tts::load(&env, &voice, rate)?;
             let speed = tts.speed();
             Ok((Voice::start(tts)?, speed, t0.elapsed()))
         };
@@ -1814,7 +1816,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     }
 }
 
-/// `fscd --self-test`: speak a sentence with Piper, transcribe it back with
+/// `fscd --self-test`: speak a sentence with the voice in use, transcribe it back with
 /// whisper, and report timings. Exercises the models, espeak-ng data and
 /// the GPU without touching the microphone or speakers.
 pub fn self_test(cfg: &VoiceConfig) -> anyhow::Result<()> {
@@ -1831,8 +1833,8 @@ pub fn self_test(cfg: &VoiceConfig) -> anyhow::Result<()> {
 
     let t = Instant::now();
     let voice = cfg.voice();
-    let mut tts = Tts::load(&env, &models::piper_path(&voice), &models::piper_config_path(&voice), cfg.speech_rate)?;
-    println!("piper    loaded in {:.2}s", t.elapsed().as_secs_f32());
+    let mut tts = Tts::load(&env, &voice, cfg.speech_rate)?;
+    println!("voice    loaded in {:.2}s", t.elapsed().as_secs_f32());
 
     let t = Instant::now();
     let stt = Stt::load(&models::speech_models(cfg), &cfg.spoken().whisper, cfg.gpu, &cfg.wake_phrase)?;
@@ -1845,7 +1847,7 @@ pub fn self_test(cfg: &VoiceConfig) -> anyhow::Result<()> {
     let t = Instant::now();
     let pcm = tts.synth(sentence).context("synthesis")?;
     let secs = pcm.len() as f32 / tts.sample_rate() as f32;
-    println!("piper    {secs:.1}s of speech in {:.2}s", t.elapsed().as_secs_f32());
+    println!("voice    {secs:.1}s of speech in {:.2}s", t.elapsed().as_secs_f32());
 
     // Visualiser check: walk the speech in 33 ms hops like playback does.
     let mut an = Analyzer::default();

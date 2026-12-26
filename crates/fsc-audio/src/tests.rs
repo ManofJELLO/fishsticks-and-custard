@@ -49,6 +49,98 @@ fn fetch_voice_test_models() {
     }
 }
 
+/// Supertonic says what FSC itself says, in each of its languages; whisper,
+/// set to that language, must hear it back. Downloads it (400 MB) if need be.
+/// `FSC_TEST_LANGS=en,de` for some of them, `FSC_TEST_STYLES=F1,M1` for which
+/// voices, `FSC_TEST_WAV=folder` to keep what they said, `FSC_TEST_SAY=file`
+/// for lines of your own ("en Hello.").
+/// `cargo test -p fsc-audio --release -- --ignored --nocapture supertonic_round_trip`
+#[test]
+#[ignore]
+fn supertonic_round_trip() {
+    use fsc_core::lang::{self, AskKind::*};
+    let env = test_env();
+    let set = |name: &str| std::env::var(name).ok();
+    let list = |name: &str, usual: &str| set(name).unwrap_or(usual.into()).split(',').map(str::to_string).collect::<Vec<_>>();
+    let base = VoiceConfig::default();
+    let only = models::SpeechModels { main: models::whisper_path(&base), wake: None, cpu: None, slow: None };
+    let stt = Stt::load(&only, "en", base.gpu, &base.wake_phrase).unwrap();
+    for m in models::voice_files("en-F1-supertonic").iter().filter(|m| !m.path.exists()) {
+        models::download(m, |_, _| {}).unwrap();
+    }
+    assert!(models::voice_ready("en-F1-supertonic"));
+    let letters = |t: &str| lang::lower(t).chars().filter(|c| c.is_alphanumeric()).collect::<Vec<_>>();
+    // Letters to add, drop or change to make one the other.
+    let apart = |a: &[char], b: &[char]| {
+        let mut row: Vec<usize> = (0..=b.len()).collect();
+        for (i, x) in a.iter().enumerate() {
+            let mut corner = std::mem::replace(&mut row[0], i + 1);
+            for (j, y) in b.iter().enumerate() {
+                let least = (corner + (x != y) as usize).min(row[j] + 1).min(row[j + 1] + 1);
+                corner = std::mem::replace(&mut row[j + 1], least);
+            }
+        }
+        row[b.len()]
+    };
+    let own = set("FSC_TEST_SAY").map(|f| std::fs::read_to_string(f).unwrap());
+    let langs = list("FSC_TEST_LANGS", "cs,da,de,en,es,fi,fr,hi,hu,id,it,ko,nl,pl,pt,ro,ru,sv,tr,uk,vi");
+    let (mut wrong, mut all) = (0, 0);
+    for l in lang::LANGUAGES.iter().filter(|l| langs.iter().any(|c| c == l.code)) {
+        stt.set_language(l.code);
+        let lines: Vec<String> = match &own {
+            Some(own) => own.lines().filter_map(|line| Some(line.strip_prefix(l.code)?.strip_prefix(' ')?.to_string())).collect(),
+            None => {
+                let ask = [Command, Edit, Write, Delete, Move, Read, WebSearch, OpenPage, SearchFiles, Think].map(|k| l.question(k, ""));
+                ask.into_iter().chain([l.phrases.sample, l.phrases.code_on_screen, l.phrases.sorry].map(str::to_string)).collect()
+            }
+        };
+        for style in list("FSC_TEST_STYLES", "F1,M1") {
+            let mut tts = Tts::load(env, &format!("{}-{style}-supertonic", l.code), 1.0).unwrap();
+            let (mut bad, mut count) = (0, 0);
+            for (i, line) in lines.iter().enumerate() {
+                let pcm = tts.synth(line).unwrap();
+                if let Some(dir) = set("FSC_TEST_WAV") {
+                    save_wav(&std::path::Path::new(&dir).join(format!("{}-{style}-{i}.wav", l.code)), &pcm, tts.sample_rate());
+                }
+                let mut audio = vec![0.0; PREROLL];
+                io::Resampler::new(tts.sample_rate(), MIC_RATE).push(&pcm, &mut audio);
+                audio.extend(vec![0.0; MIC_RATE as usize / 2]);
+                let heard = stt.transcribe(&audio).unwrap();
+                let (said, got) = (letters(line), letters(&heard));
+                let n = apart(&said, &got);
+                if n * 10 > said.len() {
+                    eprintln!("  {} {style} {line:?} was heard as {heard:?}", l.code);
+                }
+                bad += n;
+                count += said.len();
+            }
+            eprintln!("{} {style}: {:.1}% of letters wrong, made {:.1} times as fast as it's said", l.code, 100.0 * bad as f32 / count.max(1) as f32, tts.speed());
+            wrong += bad;
+            all += count;
+        }
+    }
+    let share = 100.0 * wrong as f32 / all.max(1) as f32;
+    eprintln!("all: {share:.1}% of {all} letters wrong");
+    assert!(own.is_some() || share < 5.0);
+}
+
+/// 16-bit mono.
+fn save_wav(path: &std::path::Path, pcm: &[f32], rate: u32) {
+    let size = pcm.len() as u32 * 2;
+    let mut out = Vec::with_capacity(44 + size as usize);
+    out.extend(b"RIFF");
+    out.extend((36 + size).to_le_bytes());
+    out.extend(b"WAVEfmt ");
+    out.extend(16u32.to_le_bytes());
+    out.extend([1u16, 1].map(u16::to_le_bytes).concat());
+    out.extend([rate, rate * 2].map(u32::to_le_bytes).concat());
+    out.extend([2u16, 16].map(u16::to_le_bytes).concat());
+    out.extend(b"data");
+    out.extend(size.to_le_bytes());
+    out.extend(pcm.iter().flat_map(|s| ((s.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes()));
+    std::fs::write(path, out).unwrap();
+}
+
 /// Each language's voice says a few things; whisper, set to that
 /// language, must hear them back, and the answers must read right. Then
 /// the English wake phrase with a German question. Downloads the voices.
@@ -84,7 +176,7 @@ fn languages_round_trip() {
         }
         let voice = l.voice(if l.code == "pt" { "PT" } else { "" });
         fetch(voice);
-        let mut tts = Tts::load(env, &models::piper_path(voice), &models::piper_config_path(voice), 1.0).unwrap();
+        let mut tts = Tts::load(env, voice, 1.0).unwrap();
         stt.set_language(l.code);
         let heard = |tts: &mut Tts, text: &str| stt.transcribe(&say(tts, text)).unwrap();
         let sample = heard(&mut tts, l.phrases.sample);
@@ -115,8 +207,8 @@ fn languages_round_trip() {
     if only.as_ref().is_none_or(|o| o.contains("wake")) {
         let de = lang::find("de").unwrap();
         fetch(de.voice(""));
-        let mut alan = Tts::load(env, &models::piper_path("en_GB-alan-medium"), &models::piper_config_path("en_GB-alan-medium"), 1.0).unwrap();
-        let mut thorsten = Tts::load(env, &models::piper_path(de.voice("")), &models::piper_config_path(de.voice("")), 1.0).unwrap();
+        let mut alan = Tts::load(env, "en_GB-alan-medium", 1.0).unwrap();
+        let mut thorsten = Tts::load(env, de.voice(""), 1.0).unwrap();
         stt.set_language("de");
         let mut cfg = base.clone();
         cfg.language = "de".into();
@@ -201,7 +293,7 @@ fn short_window_hears_as_well() {
         for code in ["en", "de", "fr", "es"] {
             let l = lang::LANGUAGES.iter().find(|l| l.code == code).unwrap();
             models::voice_files(l.voice("")).iter().for_each(fetch);
-            let mut tts = Tts::load(env, &models::piper_path(l.voice("")), &models::piper_config_path(l.voice("")), 1.0).unwrap();
+            let mut tts = Tts::load(env, l.voice(""), 1.0).unwrap();
             stt.set_language(code);
             let mut lines = vec![l.phrases.sample.to_string(), l.question(lang::AskKind::Command, "")];
             lines.push(format!("{}, {}.", l.answers.consent[0], l.answers.always.last().unwrap()));
@@ -291,7 +383,7 @@ fn short_words_over_speech() {
     let stop = std::sync::atomic::AtomicBool::new(false);
     let (mut wrong, mut missed) = (Vec::new(), 0);
     for name in ["en_US-ryan-high", "en_US-kristin-medium", "en_GB-alan-medium", "en_GB-cori-high"] {
-        let mut tts = match Tts::load(env, &models::piper_path(name), &models::piper_config_path(name), 1.0) {
+        let mut tts = match Tts::load(env, name, 1.0) {
             Ok(t) => t,
             Err(e) => {
                 println!("{name}: {e:#}");
@@ -359,7 +451,7 @@ fn commands_over_speech() {
     let bursts: Vec<(String, Vec<f32>)> =
         [0.02, 0.1, 0.3].iter().map(|l| (format!("noise {l}"), noise(MIC_RATE as usize * 4 / 10, *l))).collect();
     for name in ["en_US-ryan-high", "en_US-kristin-medium", "en_GB-alan-medium", "en_GB-cori-high"] {
-        let Ok(mut tts) = Tts::load(env, &models::piper_path(name), &models::piper_config_path(name), 1.0) else { continue };
+        let Ok(mut tts) = Tts::load(env, name, 1.0) else { continue };
         let mut cases: Vec<(String, Option<C>, Vec<f32>)> = Vec::new();
         for (text, c) in words {
             let pcm = tts.synth(text).unwrap();
@@ -399,7 +491,7 @@ fn only_my_voice_wakes_it() {
     let env = test_env();
     let mut vad = Vad::load(env, &models::vad_path()).unwrap();
     let stt = Arc::new(load_stt(&cfg));
-    let voice = |name: &str| Tts::load(env, &models::piper_path(name), &models::piper_config_path(name), 1.0).unwrap();
+    let voice = |name: &str| Tts::load(env, name, 1.0).unwrap();
     let (mut user, mut kristin, mut alan) = (voice("en_US-ryan-high"), voice("en_US-kristin-medium"), voice("en_GB-alan-medium"));
     let say = |tts: &mut Tts, text: &str| {
         let pcm = tts.synth(text).unwrap();
@@ -476,7 +568,7 @@ fn wake_detector_end_to_end() {
     let env = test_env();
     let mut vad = Vad::load(env, &models::vad_path()).unwrap();
     let voice = std::env::var("FSC_TEST_VOICE").unwrap_or_else(|_| cfg.voice());
-    let mut tts = Tts::load(env, &models::piper_path(&voice), &models::piper_config_path(&voice), 1.0).unwrap();
+    let mut tts = Tts::load(env, &voice, 1.0).unwrap();
     let stt = Arc::new(load_stt(&cfg));
     let say = |tts: &mut Tts, text: &str| {
         let pcm = tts.synth(text).unwrap();
@@ -655,7 +747,7 @@ fn probe_prompt_words() {
     let mut unfinished = vec![0; prompts.len()];
     let mut total = 0;
     for voice in voices.split(',') {
-        let mut tts = Tts::load(env, &models::piper_path(voice), &models::piper_config_path(voice), 1.0).unwrap();
+        let mut tts = Tts::load(env, voice, 1.0).unwrap();
         for line in lines {
             let pcm = tts.synth(line).unwrap();
             let mut rs = io::Resampler::new(tts.sample_rate(), MIC_RATE);
@@ -719,7 +811,7 @@ fn probe_trailing_fillers() {
     let (mut trailing, mut done) = (0, 0);
     let (mut p_trailing, mut p_done) = (Vec::new(), Vec::new());
     for voice in voices.split(',') {
-        let mut tts = Tts::load(env, &models::piper_path(voice), &models::piper_config_path(voice), 1.0).unwrap();
+        let mut tts = Tts::load(env, voice, 1.0).unwrap();
         let mut say = |text: &str| {
             let pcm = tts.synth(text).unwrap();
             let mut rs = io::Resampler::new(tts.sample_rate(), MIC_RATE);
@@ -822,7 +914,7 @@ fn turn_ends_when_they_sound_done() {
     let run = |vad: &mut Vad, audio: &[f32], spoken: usize, turn: Option<turn::Shared>| run_late(vad, audio, spoken, turn, paced());
     let (mut sooner, mut was) = (Vec::new(), Vec::new());
     for voice in voices.split(',') {
-        let mut tts = Tts::load(env, &models::piper_path(voice), &models::piper_config_path(voice), 1.0).unwrap();
+        let mut tts = Tts::load(env, voice, 1.0).unwrap();
         let say = |tts: &mut Tts, text: &str| {
             let pcm = tts.synth(text).unwrap();
             let mut rs = io::Resampler::new(tts.sample_rate(), MIC_RATE);
@@ -941,7 +1033,7 @@ fn the_phrase_is_heard_without_the_prompt() {
     let cfg = test_cfg();
     let env = test_env();
     let voice = cfg.voice();
-    let mut tts = Tts::load(env, &models::piper_path(&voice), &models::piper_config_path(&voice), 1.0).unwrap();
+    let mut tts = Tts::load(env, &voice, 1.0).unwrap();
     let stt = load_stt(&cfg);
     let hit = |heard: &str| wake::match_wake_after(heard, &cfg.wake_phrase, wake::Lead::Fillers, "en").is_some();
     let (mut takes, mut spotted, mut unprompted) = (0, 0, 0);
@@ -998,7 +1090,7 @@ fn wake_phrase_rate() {
     let env = test_env();
     let usual = VoiceConfig::default();
     let voice = usual.voice();
-    let mut tts = Tts::load(env, &models::piper_path(&voice), &models::piper_config_path(&voice), 1.0).unwrap();
+    let mut tts = Tts::load(env, &voice, 1.0).unwrap();
     let mut clips = Vec::new();
     // FSC's phrase, and the one it had up to 0.31.
     let said = [
@@ -1069,7 +1161,7 @@ fn wake_phrase_rate() {
 fn a_short_pause_hears_the_phrase_as_well() {
     let (cfg, env) = (test_cfg(), test_env());
     let voice = cfg.voice();
-    let mut tts = Tts::load(env, &models::piper_path(&voice), &models::piper_config_path(&voice), 1.0).unwrap();
+    let mut tts = Tts::load(env, &voice, 1.0).unwrap();
     let mut stt = Stt::load(&models::speech_models(&cfg), "en", cfg.gpu, &cfg.wake_phrase).unwrap();
     stt.set_short_window(Some(stt::LEAST_WINDOW));
     let whole = cfg.end_silence_ms as usize * MIC_RATE as usize / 1000;
@@ -1112,7 +1204,7 @@ fn false_wake_probe() {
     let cfg = test_cfg();
     let env = test_env();
     let voice = cfg.voice();
-    let mut tts = Tts::load(env, &models::piper_path(&voice), &models::piper_config_path(&voice), 1.0).unwrap();
+    let mut tts = Tts::load(env, &voice, 1.0).unwrap();
     let stt = load_stt(&cfg);
     let say = |tts: &mut Tts, text: &str| {
         let pcm = tts.synth(text).unwrap();
@@ -1302,11 +1394,11 @@ fn onset_needs_a_run_and_tolerates_dips() {
 fn reply_without_pauses() {
     let cfg = test_cfg();
     let voice = cfg.voice();
-    let tts = Tts::load(test_env(), &models::piper_path(&voice), &models::piper_config_path(&voice), 1.0).unwrap();
+    let tts = Tts::load(test_env(), &voice, 1.0).unwrap();
     eprintln!("{:.1} times as fast as it's said", tts.speed());
     let stt = Arc::new(load_stt(&cfg));
     for listening in [false, true] {
-        let tts = Tts::load(test_env(), &models::piper_path(&voice), &models::piper_config_path(&voice), 1.0).unwrap();
+        let tts = Tts::load(test_env(), &voice, 1.0).unwrap();
         let player = Player::silent(tts.sample_rate());
         let said = report::say_reply(&cfg, Voice::start(tts).unwrap(), stt.clone(), player, listening);
         eprintln!("listening {listening}: {said:.2?}");

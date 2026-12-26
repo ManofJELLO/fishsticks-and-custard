@@ -20,6 +20,7 @@ espeak-rs = { version = "0.2", default-features = false }
 espeak-rs-sys = { version = "0.2", default-features = false }
 rustfft = "6"
 sonora = "0.3"
+unicode-normalization = "0.1"
 
 # The audio host and the GPU backend for whisper, per platform. Linux talks
 # to PipeWire natively; whisper runs on Vulkan there and on Windows (any GPU

@@ -79,7 +79,7 @@ cpu_model = "small-q8_0"                 # used instead of whisper_model when th
 slow_cpu_model = "base-q8_0"             # used instead of that when the CPU is slow too (fscd times it as it starts); "" never
 language = ""                            # "de", "fr", ... (`fsc language`); empty = your desktop's (tray: Language)
 gpu = true                               # whisper on Vulkan
-piper_voice = ""                         # empty = the language's usual one; any from huggingface.co/rhasspy/piper-voices (tray: Voice)
+piper_voice = ""                         # empty = the language's usual one; any from huggingface.co/rhasspy/piper-voices, or Supertonic's F1-F5 and M1-M5 as "en-F1-supertonic" (tray: Voice)
 speech_rate = 1.0
 speak = "voice"                          # speak replies to spoken prompts: "voice", "always", "never" (tray: Speak replies)
 input_device = ""                        # the mic's name or part of it; empty = system default (tray: Microphone, `fsc mic`).

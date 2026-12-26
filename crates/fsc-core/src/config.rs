@@ -297,9 +297,9 @@ impl VoiceConfig {
         crate::lang::resolve(&self.language)
     }
 
-    /// The Piper voice to speak with: `piper_voice`, unless that's for
-    /// another of the listed languages (left over from before a language
-    /// change), else the language's usual one.
+    /// The voice to speak with: `piper_voice`, unless that's for another of
+    /// the listed languages (left over from before a language change), else
+    /// the language's usual one. One that speaks both stays.
     pub fn voice(&self) -> String {
         voice_for(&self.spoken(), &self.piper_voice)
     }
@@ -311,6 +311,9 @@ pub fn voice_for(spoken: &crate::lang::Spoken, piper_voice: &str) -> String {
     let listed = spoken.whisper == spoken.code;
     if !chosen.is_empty() && (!listed || voice_language(chosen) == spoken.code) {
         return chosen.to_string();
+    }
+    if let Some(same) = crate::voices::in_language(chosen, spoken.code) {
+        return same.to_string();
     }
     spoken.language().voice(&spoken.region).to_string()
 }

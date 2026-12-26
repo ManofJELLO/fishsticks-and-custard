@@ -2,8 +2,8 @@
 """Pin the speech-model downloads: write crates/fsc-core/src/model_hashes.rs
 with the upstream revisions the app downloads from and the SHA-256 of every
 file it may download (the default whisper and VAD models, every whisper.cpp
-ggml model, the speaker model, both files of every voice in voices.rs, and
-the live-text models, which are downloaded whole to be hashed: ~45 MB a
+ggml model, the speaker model, both files of every voice in voices.rs,
+Supertonic, and the live-text models, which are downloaded whole to be hashed: ~45 MB a
 language).
 
     packaging/release/model_hashes.py            # pin to the newest revisions
@@ -31,6 +31,12 @@ SILERO_PATH = "src/silero_vad/data/silero_vad.onnx"
 # The speaker model that knows the user's voice (3D-Speaker's CAM++, as ONNX).
 SPEAKER = "csukuangfj/speaker-embedding-models"
 SPEAKER_FILE = "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx"
+# The Supertonic voices: the makers' archive of them, which they no longer
+# change. Kept in the app's folder of that name, without the subfolders.
+SUPERTONIC = "supertone-oss-archive/supertonic-3"
+SUPERTONIC_FILES = ["onnx/duration_predictor.onnx", "onnx/text_encoder.onnx", "onnx/unicode_indexer.json",
+                    "onnx/vector_estimator.onnx", "onnx/vocoder.onnx",
+                    *(f"voice_styles/{s}{n}.json" for s in "FM" for n in range(1, 6))]
 # Live text: Moonshine's streaming models, from its own download site, in
 # dated folders that don't change. A newer folder is taken by hand, after
 # testing it (`--ignored live_` in fsc-audio), as the library moves to it.
@@ -64,10 +70,11 @@ def silero_head():
 def current_pins():
     text = OUT.read_text()
     pins = {}
-    for k in ("PIPER_REV", "WHISPER_REV", "SILERO_REV", "SPEAKER_REV"):
+    added = {"SPEAKER_REV": SPEAKER, "SUPERTONIC_REV": SUPERTONIC}
+    for k in ("PIPER_REV", "WHISPER_REV", "SILERO_REV", *added):
         m = re.search(rf'pub const {k}: &str = "([0-9a-f]+)"', text)
         # One added since the file was written: its newest.
-        pins[k] = m.group(1) if m else hf_head(SPEAKER)
+        pins[k] = m.group(1) if m else hf_head(added[k])
     return pins
 
 
@@ -80,7 +87,7 @@ def main():
         pins = current_pins()
     else:
         pins = {"PIPER_REV": hf_head(PIPER), "WHISPER_REV": hf_head(WHISPER), "SILERO_REV": silero_head(),
-                "SPEAKER_REV": hf_head(SPEAKER)}
+                "SPEAKER_REV": hf_head(SPEAKER), "SUPERTONIC_REV": hf_head(SUPERTONIC)}
     hashes = {}
 
     for entry in hf_tree(WHISPER, pins["WHISPER_REV"]):
@@ -95,6 +102,14 @@ def main():
     if not speaker or "lfs" not in speaker:
         sys.exit(f"{SPEAKER_FILE}: not found at {SPEAKER}@{pins['SPEAKER_REV']}")
     hashes[SPEAKER_FILE] = speaker["lfs"]["oid"]
+
+    listed = {e["path"]: e for d in ("onnx", "voice_styles") for e in hf_tree(SUPERTONIC, pins["SUPERTONIC_REV"], d)}
+    for path in SUPERTONIC_FILES:
+        if path not in listed:
+            sys.exit(f"{path}: not found at {SUPERTONIC}@{pins['SUPERTONIC_REV']}")
+        sha = listed[path].get("lfs", {}).get("oid") or sha_of_url(
+            f"https://huggingface.co/{SUPERTONIC}/resolve/{pins['SUPERTONIC_REV']}/{path}")
+        hashes[f"supertonic-3/{path.rsplit('/', 1)[-1]}"] = sha
 
     models = (ROOT / "crates/fsc-core/src/models.rs").read_text()
     live = re.search(r'pub const LIVE_LANGUAGES: &\[&str\] = &\[([^\]]*)\]', models)
@@ -125,6 +140,7 @@ def main():
         f'pub const WHISPER_REV: &str = "{pins["WHISPER_REV"]}";',
         f'pub const SILERO_REV: &str = "{pins["SILERO_REV"]}";',
         f'pub const SPEAKER_REV: &str = "{pins["SPEAKER_REV"]}";',
+        f'pub const SUPERTONIC_REV: &str = "{pins["SUPERTONIC_REV"]}";',
         f'pub const MOONSHINE_REV: &str = "{MOONSHINE_REV}";',
         "",
         "pub static SHA256: &[(&str, &str)] = &[",

@@ -2,6 +2,10 @@
 //! medium or high quality from huggingface.co/rhasspy/piper-voices
 //! (voices.json). Generated; `packaging/release/check.py` checks that each
 //! is still there. Any other voice works too, named in `voice.piper_voice`.
+//!
+//! After them, Supertonic 3's ten voices, which each speak 21 languages
+//! (`SUPERTONIC`). They're named the same way, "en-F1-supertonic", so a
+//! voice's name always starts with its language.
 
 pub struct VoiceInfo {
     /// Language code, as in `lang::Language::code`.
@@ -19,12 +23,44 @@ pub struct VoiceInfo {
 }
 
 pub fn for_language(code: &str) -> impl Iterator<Item = &'static VoiceInfo> + '_ {
-    VOICES.iter().filter(move |v| v.lang == code)
+    VOICES.iter().chain(SUPERTONIC).filter(move |v| v.lang == code)
 }
 
 pub fn find(key: &str) -> Option<&'static VoiceInfo> {
-    VOICES.iter().find(|v| v.key == key)
+    VOICES.iter().chain(SUPERTONIC).find(|v| v.key == key)
 }
+
+/// "en-F1-supertonic" -> ("en", "F1"). `None` for any other voice.
+pub fn supertonic(key: &str) -> Option<(&'static str, &str)> {
+    let (lang, style) = key.strip_suffix("-supertonic")?.split_once('-')?;
+    let lang = SUPERTONIC.iter().find(|v| v.lang == lang)?.lang;
+    SUPERTONIC_STYLES.contains(&style).then_some((lang, style))
+}
+
+/// `voice` in another language, if it's one that speaks it.
+pub fn in_language(voice: &str, code: &str) -> Option<&'static str> {
+    let (_, style) = supertonic(voice)?;
+    find(&format!("{code}-{style}-supertonic")).map(|v| v.key)
+}
+
+/// Supertonic's voices: five women's and five men's.
+pub const SUPERTONIC_STYLES: [&str; 10] = ["F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5"];
+
+/// Each language with each voice. They all come in one download, so having
+/// one is having them all.
+macro_rules! supertonic {
+    ($($lang:literal)*) => { &[$(
+        supertonic!($lang, "F1"), supertonic!($lang, "F2"), supertonic!($lang, "F3"), supertonic!($lang, "F4"), supertonic!($lang, "F5"),
+        supertonic!($lang, "M1"), supertonic!($lang, "M2"), supertonic!($lang, "M3"), supertonic!($lang, "M4"), supertonic!($lang, "M5"),
+    )*] };
+    ($lang:literal, $style:literal) => {
+        VoiceInfo { lang: $lang, key: concat!($lang, "-", $style, "-supertonic"), label: concat!("Supertonic ", $style), mb: 401, terms: "" }
+    };
+}
+
+/// Of the languages FSC speaks, all but Norwegian and Chinese.
+pub static SUPERTONIC: &[VoiceInfo] =
+    supertonic!("cs" "da" "de" "en" "es" "fi" "fr" "hi" "hu" "id" "it" "ko" "nl" "pl" "pt" "ro" "ru" "sv" "tr" "uk" "vi");
 
 pub static VOICES: &[VoiceInfo] = &[
     VoiceInfo { lang: "cs", key: "cs_CZ-jirka-medium", label: "Jirka", mb: 63, terms: "" },
@@ -106,3 +142,21 @@ pub static VOICES: &[VoiceInfo] = &[
     VoiceInfo { lang: "vi", key: "vi_VN-vais1000-medium", label: "VAIS1000", mb: 63, terms: "" },
     VoiceInfo { lang: "zh", key: "zh_CN-huayan-medium", label: "Huayan", mb: 63, terms: "licence unclear" },
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn supertonic_names() {
+        assert_eq!(SUPERTONIC.len(), 210);
+        assert!(SUPERTONIC.iter().all(|v| crate::lang::find(v.lang).is_some() && supertonic(v.key).is_some_and(|(l, _)| l == v.lang)));
+        assert_eq!(supertonic("de-M3-supertonic"), Some(("de", "M3")));
+        for other in ["en_GB-alan-medium", "en-M6-supertonic", "zh-M1-supertonic", "supertonic", "-supertonic"] {
+            assert_eq!(supertonic(other), None, "{other}");
+        }
+        assert_eq!(in_language("en-F2-supertonic", "fr"), Some("fr-F2-supertonic"));
+        assert_eq!(in_language("en-F2-supertonic", "no"), None);
+        assert_eq!(in_language("en_GB-alan-medium", "fr"), None);
+    }
+}

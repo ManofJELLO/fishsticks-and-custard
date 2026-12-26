@@ -152,7 +152,7 @@ pub fn report(cfg: &VoiceConfig) -> anyhow::Result<()> {
 
     let name = cfg.voice();
     let t = Instant::now();
-    let mut tts = Tts::load(&env, &models::piper_path(&name), &models::piper_config_path(&name), cfg.speech_rate)?;
+    let mut tts = Tts::load(&env, &name, cfg.speech_rate)?;
     println!("voice      {name}, loaded in {:.1}s", secs(t));
     let t = Instant::now();
     let pcm = tts.synth(QUESTION)?;

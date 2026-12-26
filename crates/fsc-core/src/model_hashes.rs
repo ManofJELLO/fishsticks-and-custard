@@ -6,6 +6,7 @@ pub const PIPER_REV: &str = "e9ab671f2a0e50a701b34361136ba3e6a3a9eb0c";
 pub const WHISPER_REV: &str = "5359861c739e955e79d9a303bcbc70fb988958b1";
 pub const SILERO_REV: &str = "bfdc0193023f121ea5b3cc7b176dbed570a68a59";
 pub const SPEAKER_REV: &str = "7829dca2f727a909e19d85983779c16db91a8f98";
+pub const SUPERTONIC_REV: &str = "aafc6e32416a594460b32413efc49d7fe4ce6d46";
 pub const MOONSHINE_REV: &str = "quantized_26_11_07";
 
 pub static SHA256: &[(&str, &str)] = &[
@@ -182,6 +183,21 @@ pub static SHA256: &[(&str, &str)] = &[
     ("ru_RU-ruslan-medium.onnx", "72a5f88e0b20928064eb45d88e1daa21f8af62d18613580d32cbb4aed48dcf7f"),
     ("ru_RU-ruslan-medium.onnx.json", "706a4fb17bc304abd07809b552deae615e64dcbffbfbd09854ba37ca59e88117"),
     ("silero_vad.onnx", "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3"),
+    ("supertonic-3/F1.json", "bbdec6ee00231c2c742ad05483df5334cab3b52fda3ba38e6a07059c4563dbc2"),
+    ("supertonic-3/F2.json", "7c722c6a72707b1a77f035d67f0d1351ba187738e06f7683e8c72b1df3477fc6"),
+    ("supertonic-3/F3.json", "12f6ef2573baa2defa1128069cb59f203e3ab67c92af77b42df8a0e3a2f7c6ab"),
+    ("supertonic-3/F4.json", "c2fa764c1225a76dfc3e2c73e8aa4f70d9ee48793860eb34c295fff01c2e032b"),
+    ("supertonic-3/F5.json", "45966e73316415626cf41a7d1c6f3b4c70dbc1ba2bee5c1978ef0ce33244fc8d"),
+    ("supertonic-3/M1.json", "e35604687f5d23694b8e91593a93eec0e4eca6c0b02bb8ed69139ab2ea6b0a5b"),
+    ("supertonic-3/M2.json", "b76cbf62bac707c710cf0ae5aba5e31eea1a6339a9734bfae33ab98499534a50"),
+    ("supertonic-3/M3.json", "ea1ac35ccb91b0d7ecad533a2fbd0eec10c91513d8951e3b25fbba99954e159b"),
+    ("supertonic-3/M4.json", "ca8eefad4fcd989c9379032ff3e50738adc547eeb5e221b82593a6d7b3bac303"),
+    ("supertonic-3/M5.json", "dd22b92740314321f8ae11c5e87f8dd60d060f15dd3a632b5adf77f471f77af2"),
+    ("supertonic-3/duration_predictor.onnx", "c3eb91414d5ff8a7a239b7fe9e34e7e2bf8a8140d8375ffb14718b1c639325db"),
+    ("supertonic-3/text_encoder.onnx", "c7befd5ea8c3119769e8a6c1486c4edc6a3bc8365c67621c881bbb774b9902ff"),
+    ("supertonic-3/unicode_indexer.json", "9bf7346e43883a81f8645c81224f786d43c5b57f3641f6e7671a7d6c493cb24f"),
+    ("supertonic-3/vector_estimator.onnx", "883ac868ea0275ef0e991524dc64f16b3c0376efd7c320af6b53f5b780d7c61c"),
+    ("supertonic-3/vocoder.onnx", "085de76dd8e8d5836d6ca66826601f615939218f90e519f70ee8a36ed2a4c4ba"),
     ("sv_SE-alma-medium.onnx", "f75455eb6afeb1db9e2905d5bd7e4115afcd3710e0d399b6a40981766d32fedc"),
     ("sv_SE-alma-medium.onnx.json", "6924380892f769afa92fc6b28ff91d558690d7fb4e3ef8cbf821cefadc8f38fe"),
     ("sv_SE-lisa-medium.onnx", "94cae912b31d6e9140d3f5160f1815951588600c7a9e43d539ba1e81a110d131"),

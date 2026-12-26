@@ -2592,7 +2592,7 @@ impl Controller {
         };
         if !setting.is_empty() {
             if setting.split('-').count() != 3 {
-                return Reply::err(format!("{setting:?} isn't a Piper voice name (like de_DE-thorsten-medium; `fsc voice` lists them)"));
+                return Reply::err(format!("{setting:?} isn't a voice's name (like de_DE-thorsten-medium; `fsc voice` lists them)"));
             }
             if config::voice_language(&setting) != code && self.st.spoken.whisper == code {
                 return Reply::err(format!(
@@ -2666,7 +2666,7 @@ impl Controller {
     fn fetch_voice(&mut self, voice: &str) {
         {
             let st = &mut self.st;
-            if st.downloads.iter().any(|v| v == voice) {
+            if st.downloads.iter().any(|v| fsc_core::models::same_download(v, voice)) {
                 // Already coming: just show its progress again.
                 if st.fetching.as_ref().is_none_or(|(v, _)| v != voice) {
                     st.fetching = Some((voice.to_string(), 0));
@@ -2682,17 +2682,21 @@ impl Controller {
         let voice = voice.to_string();
         std::thread::spawn(move || {
             let files = fsc_core::models::voice_files(&voice);
+            let size = |m: &fsc_core::models::ModelFile| m.path.metadata().map_or(0, |f| f.len());
+            // All its files together. A voice that isn't listed is nearly all
+            // in its first, whose size comes with it.
+            let all = fsc_core::voices::find(&voice).map(|v| v.mb as u64 * 1_000_000);
             let mut last = u32::MAX;
             let mut result = Ok(None);
             for (i, m) in files.iter().enumerate() {
                 if m.path.exists() {
                     continue;
                 }
+                let before: u64 = files.iter().map(size).sum();
                 let r = fsc_core::models::download(m, |done, total| {
-                    // The model is nearly all of it; the config is tiny.
-                    let pct = match total {
-                        Some(t) if i == 0 => (done * 100 / t.max(1)).min(99) as u32,
-                        _ => 99,
+                    let pct = match all.or(total.filter(|_| i == 0)) {
+                        Some(t) => ((before + done) * 100 / t.max(1)).min(99) as u32,
+                        None => 99,
                     };
                     if pct != last && pct % 5 == 0 {
                         last = pct;
@@ -2709,6 +2713,8 @@ impl Controller {
     }
 
     fn voice_fetch(&mut self, voice: String, progress: Result<Option<u32>, String>) {
+        // Another may have been picked since that comes in the same download.
+        let voice = self.st.wanted.clone().filter(|w| fsc_core::models::same_download(w, &voice)).unwrap_or(voice);
         let current = self.st.wanted.as_deref() == Some(voice.as_str()) || self.st.voice_name == voice;
         match progress {
             Ok(Some(pct)) => {
@@ -2764,8 +2770,8 @@ impl Controller {
     /// `voice`'s download is over (another may have started since).
     fn end_fetch(&mut self, voice: &str) {
         let st = &mut self.st;
-        st.downloads.retain(|v| v != voice);
-        if st.fetching.as_ref().is_some_and(|(v, _)| v == voice) {
+        st.downloads.retain(|v| !fsc_core::models::same_download(v, voice));
+        if st.fetching.as_ref().is_some_and(|(v, _)| fsc_core::models::same_download(v, voice)) {
             st.fetching = None;
         }
     }
