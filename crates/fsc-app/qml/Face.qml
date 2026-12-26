@@ -17,6 +17,11 @@ Item {
     property bool focused: false
     // A button the Tab key went to.
     property bool ringed: false
+    // In the settings window: the shapes and sizes of HyprCustard's window,
+    // whose controls stand on a card, not the popup's small ones.
+    property bool app: false
+    // It can't be used: it lies flat.
+    property bool faded: false
 
     readonly property real shift: raised.visible ? raised.shift : 0
     // The label's colour on it.
@@ -24,6 +29,7 @@ Item {
         if (face.primary && Look.original) return Backend.accentText
         if (face.primary && Look.brutal) return Look.ink
         if (face.primary) return Backend.accent
+        if (face.app) return Backend.fg
         return Look.wash(Backend.fg, face.hovered ? 0.95 : 0.72)
     }
 
@@ -46,15 +52,17 @@ Item {
         id: raised
         visible: !Look.original
         anchors.fill: parent
-        sunk: (face.field && !Look.wellsRaised) || (!Look.brutal && face.down)
+        sunk: (face.field && (face.app || !Look.wellsRaised)) || (!Look.brutal && face.down)
+        shadowed: !raised.sunk && !face.faded
         pressed: face.down
         hovered: face.hovered && !face.field
         ring: face.ringed || (face.field && face.focused)
-        radius: Look.brutal ? 0 : face.field ? Look.radiusSmall : height / 2
+        radius: Look.brutal ? 0 : face.field || face.app ? Look.radiusSmall : height / 2
         depth: face.field ? (sunk ? Look.depthInset : Look.depthSmall)
+               : face.app ? (Look.brutal ? Look.depth : face.hovered && !face.down ? Look.depthSmall + 1 : Look.depthSmall)
                : Look.brutal ? Look.depthSmall
                : face.down ? 1 : (face.hovered ? 3 : 2)
-        outline: face.field ? Look.inkWidth : 2
+        outline: face.field || face.app ? Look.inkWidth : 2
         fill: face.primary && Look.brutal ? Look.pop(Backend.accent)
               : sunk ? Look.well : Look.face
     }

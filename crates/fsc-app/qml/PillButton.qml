@@ -11,6 +11,9 @@ Button {
     property bool primary: false
     // Between the letters.
     property real tracking: 2
+    // In the settings window (Face.app).
+    property bool app: false
+    readonly property bool large: button.app && !Look.original
 
     focusPolicy: Qt.NoFocus
     leftPadding: 16
@@ -25,9 +28,9 @@ Button {
         transform: Translate { x: face.shift; y: face.shift }
         text: button.text
         font.family: Backend.fontFamily
-        font.pixelSize: 11
-        font.letterSpacing: button.tracking
-        font.bold: Look.brutal
+        font.pixelSize: button.large ? 13 : 11
+        font.letterSpacing: button.large ? 0 : button.tracking
+        font.weight: Look.brutal ? Font.Bold : button.large && button.primary ? Font.DemiBold : Font.Normal
         color: Look.original ? (button.primary ? Backend.accentText : button.fg(0.95)) : face.text
         // Where the button's width is set: smaller, then cut short.
         fontSizeMode: Text.HorizontalFit
@@ -43,5 +46,7 @@ Button {
         ringed: button.visualFocus
         down: button.down
         primary: button.primary
+        app: button.app
+        faded: !button.enabled
     }
 }

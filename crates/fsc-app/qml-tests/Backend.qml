@@ -97,6 +97,8 @@ QtObject {
     function paintPanel(w, h, a, b, c, d) {}
     function setSystemColors(a, b, c) {}
     function floatWindow(w, activate) {}
+    function windowsBlur() { return false }
+    function blurWindow(w, on) {}
     function placeWindow(w, opening) {}
     function onScreen() {}
 }

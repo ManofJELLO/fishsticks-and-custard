@@ -44,6 +44,15 @@ packaging/        Hyprland snippet, example config, Arch PKGBUILD + signing key,
   the room lets clicks through. `cpp/blur.cpp` has the compositor blur behind the panel
   only (ext-background-effect-v1), as a layer rule would blur behind the shadow too; it
   needs Qt's private headers (Debian: `qt6-base-private-dev`), and is left out without.
+- **HyprCustard's styles:** in those three, the popup is drawn after HyprCustard's bar and
+  the settings window (`SettingsWindow.qml`, `SettingRow.qml`) after HyprCustard's own
+  window: its header, sidebar, well and card, and its Toggle, Dropdown, PillButton and
+  LineEdit. The numbers come from its `make style-spec FSC=<this repo>`; the shapes are
+  copied by hand, and `packaging/release/check.py` says when one of them has changed
+  there. The original style is FSC's own, and the only one that looks native on a Mac.
+  Acrylic's settings window is see-through where something blurs behind it
+  (`fsc::windows_blur()`: Hyprland, or ext-background-effect-v1), and solid elsewhere,
+  Windows and macOS included.
 - **The font** (`crates/fsc-app/fonts`, from Nerd Fonts v3.5.1) is built into fscd and
   loaded where the system doesn't have it. Use its icons in the popup, not other symbols
   such as ✓ or ⏎, which depend on what else is installed.
@@ -307,6 +316,8 @@ changed since the last release was tested:
 - **Models:** checks that the default speech models still download, and whether they
   changed upstream.
 - **CI:** checks the GitHub Actions versions.
+- **Style:** checks that HyprCustard's style numbers and shader are the ones here, and
+  whether what FSC is drawn after has changed there.
 - **Build:** runs `cargo test` and clippy.
 
 Speech-model downloads are pinned to upstream revisions, with a SHA-256 for every file,

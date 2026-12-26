@@ -19,5 +19,20 @@
     "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q8_0.bin": "49c8fb02b65e6049d5fa6c04f81f53b867b5ec9540406812c643f177317f779f",
     "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base-q8_0.bin": "c577b9a86e7e048a0b7eada054f4dd79a56bbfa911fbdacf900ac5b567cbb7d9",
     "https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/7829dca2f727a909e19d85983779c16db91a8f98/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx": "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b"
+  },
+  "style": {
+    "custard-gui/qml/Theme.qml": "49d71bb68a2cf581",
+    "custard-gui/qml/Main.qml": "5393b509b3c4a4d1",
+    "custard-gui/qml/components/Card.qml": "77a86b0794b12a81",
+    "custard-gui/qml/components/Caret.qml": "5fa275e6bb9ef517",
+    "custard-gui/qml/components/Dropdown.qml": "179fba8d304a1fcd",
+    "custard-gui/qml/components/DropdownList.qml": "e5d0d9c37ec4c447",
+    "custard-gui/qml/components/Inset.qml": "542bd39551d5a5e5",
+    "custard-gui/qml/components/LineEdit.qml": "4ad9a5d6797fe4fc",
+    "custard-gui/qml/components/PillButton.qml": "12bcf6cc178923de",
+    "custard-gui/qml/components/Raised.qml": "35f02159fb9050ad",
+    "custard-gui/qml/components/Toggle.qml": "4252c7e860f880fa",
+    "custard-core/bar/Neu.qml": "904d4e5a229f0b76",
+    "custard-core/bar/Theme.qml": "ad5d744b4430399f"
   }
 }

@@ -22,6 +22,9 @@ What it looks at:
   actions   GitHub Actions used by CI against their newest major version.
   nix       the ONNX Runtime download nix/package.nix pins matches the one
             the locked ort-sys crate would download.
+  style     HyprCustard's styles: whether its numbers and shader are still the
+            ones here, and whether a part of its window or bar that FSC is
+            drawn after has changed since (tested.json).
   build     cargo test and clippy.
 
 Exit status 1 if anything FAILs. WARNs are worth reading but don't block.
@@ -29,6 +32,7 @@ Needs: curl, cargo, pacman. Optional: gh (actions check).
 """
 
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -348,6 +352,52 @@ def check_nix():
         report("OK", "nix", f"ONNX Runtime pins match ort-sys {m[1]}")
 
 
+# What FSC is drawn after, in HyprCustard's repository: its window's shapes and
+# controls (qml/SettingsWindow.qml, SettingRow.qml, Face.qml, Raised.qml,
+# Caret.qml here) and its bar's (the popup, Shadow.qml).
+HYPRCUSTARD = "https://raw.githubusercontent.com/ManofJELLO/hyprcustard/main/crates/"
+STYLE_FILES = [f"custard-gui/qml/{f}.qml" for f in (
+    "Theme", "Main", "components/Card", "components/Caret", "components/Dropdown", "components/DropdownList",
+    "components/Inset", "components/LineEdit", "components/PillButton", "components/Raised", "components/Toggle",
+)] + ["custard-core/bar/Neu.qml", "custard-core/bar/Theme.qml"]
+
+
+def check_style(tested, now):
+    section("HyprCustard's styles")
+
+    def between(text, start, end):
+        i = text.find(start)
+        j = text.find(end, i)
+        return text[i:j] if 0 <= i < j else None
+
+    def numbers(text):
+        block = between(text, "BEGIN style-spec", "END style-spec") or ""
+        return [line.strip() for line in block.splitlines() if "property" in line]
+
+    try:
+        files = {f: get(HYPRCUSTARD + f) for f in STYLE_FILES}
+        shader = get(HYPRCUSTARD + "custard-gui/shaders/neu.frag")
+    except Exception as e:  # network trouble shouldn't stop the rest
+        report("WARN", "style", f"couldn't fetch HyprCustard's: {e}")
+        return
+    app = ROOT / "crates/fsc-app"
+    theirs = numbers(files["custard-gui/qml/Theme.qml"])
+    same = theirs and theirs == numbers((app / "qml/Look.qml").read_text()) and shader == (app / "shaders/neu.frag").read_text()
+    report("OK" if same else "WARN", "style", "the numbers and the shader are HyprCustard's" if same else
+           "HyprCustard's numbers or shader have changed: run `make style-spec FSC=<this repo>` there")
+    # Of its window, only the sidebar and the well the pages lie in.
+    main = "custard-gui/qml/Main.qml"
+    files[main] = between(files[main], "// --- navigation ---", "LazyPage {") or files[main]
+    seen = tested.get("style", {})
+    now["style"] = {f: hashlib.sha256(text.encode()).hexdigest()[:16] for f, text in files.items()}
+    changed = [f for f, was in now["style"].items() if seen.get(f) != was]
+    if changed and seen:
+        report("WARN", "style", "changed in HyprCustard since FSC was last matched to it; look whether FSC should follow:\n"
+               + "\n".join(f"          {f}" for f in changed))
+    else:
+        report("OK", "style", "what FSC is drawn after hasn't changed" if seen else "nothing on record yet: --record saves it")
+
+
 def check_build():
     section("Build")
     code, out = run(["cargo", "test", "-q", "--workspace"], timeout=1800)
@@ -374,6 +424,7 @@ def main():
     check_voices()
     check_actions()
     check_nix()
+    check_style(tested, now)
 
     fails = [r for r in results if r[0] == "FAIL"]
     warns = [r for r in results if r[0] == "WARN"]
@@ -383,7 +434,7 @@ def main():
             print("not recording: fix the failures first")
         else:
             # Keep entries for agents that weren't installed this time.
-            for k in ("agents", "models"):
+            for k in ("agents", "models", "style"):
                 now[k] = {**tested.get(k, {}), **now[k]}
             TESTED.write_text(json.dumps(now, indent=2) + "\n")
             print(f"recorded in {TESTED.relative_to(ROOT)}")

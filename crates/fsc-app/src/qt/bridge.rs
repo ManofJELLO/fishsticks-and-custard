@@ -57,6 +57,14 @@ pub mod qobject {
         #[namespace = "fsc"]
         fn forget_blur();
 
+        /// Whether something blurs behind a see-through ordinary window.
+        #[namespace = "fsc"]
+        fn windows_blur() -> bool;
+
+        /// Blur behind all of the settings window, or none of it.
+        #[namespace = "fsc"]
+        unsafe fn blur_window(window: *mut QObject, on: bool);
+
         #[namespace = "fsc"]
         fn quit_app();
 
@@ -414,6 +422,17 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "floatWindow"]
         unsafe fn float_window_from_qml(self: Pin<&mut Backend>, window: *mut QObject, activate: bool);
+
+        /// Linux: whether what's behind a see-through window is blurred.
+        #[qinvokable]
+        #[cxx_name = "windowsBlur"]
+        fn windows_blur_from_qml(self: &Backend) -> bool;
+
+        /// Linux: blur behind the settings window, or not; null once it's
+        /// closed.
+        #[qinvokable]
+        #[cxx_name = "blurWindow"]
+        unsafe fn blur_window_from_qml(self: &Backend, window: *mut QObject, on: bool);
 
         /// Give the popup's LayerShellQt window (`LayerShell.Window`) its margins.
         #[qinvokable]
@@ -1008,6 +1027,17 @@ impl qobject::Backend {
             qobject::set_mask(window, room, room, w, h);
             qobject::blur_behind(window, room, room, w, h, look.radius() as i32, look.see_through());
         }
+    }
+
+    pub fn windows_blur_from_qml(&self) -> bool {
+        qobject::windows_blur()
+    }
+
+    /// # Safety
+    /// `window` is the settings window, live, from QML (or null).
+    pub unsafe fn blur_window_from_qml(&self, window: *mut qobject::QObject, on: bool) {
+        // SAFETY: the helper checks it's a window.
+        unsafe { qobject::blur_window(window, on) };
     }
 
     pub fn layer_hidden(self: Pin<&mut Self>) {

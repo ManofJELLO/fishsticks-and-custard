@@ -57,6 +57,7 @@ Item {
             Backend.calls = []
         }
         function cleanup() {
+            Backend.style = "original"
             if (maker.window) maker.window.close()
             tryVerify(() => maker.window === null)
         }
@@ -231,6 +232,49 @@ Item {
             keyClick(Qt.Key_Escape)
             tryVerify(() => !menu.visible)
             verify(maker.window.visible)
+        }
+
+        // In each of HyprCustard's styles it's laid out as HyprCustard is,
+        // and does the same.
+        function test_a_style_changes_only_the_look() {
+            const before = rows()
+            for (const style of ["neumorphic", "neubrutalism", "acrylic", "original"]) {
+                Backend.style = style
+                waitForRendering(maker.window.contentItem, 300)
+                compare(rows(), before)
+                const pages = maker.window.contentItem
+                for (const r of before) {
+                    const at = r.mapToItem(pages, 0, 0)
+                    verify(at.x > tabs()[0].mapToItem(pages, tabs()[0].width, 0).x, style)
+                    verify(at.x + r.width < pages.width, style)
+                    verify(r.width > r.controlWidth + 100, style)
+                }
+                Backend.calls = []
+                mouseClick(control(1))
+                compare(Backend.calls, [["settingsAct", 2, ""]], style)
+                const again = find(pages, i => i.primary !== undefined && i.text === "Restart")[0]
+                Backend.calls = []
+                mouseClick(again)
+                compare(Backend.calls, [["settingsRestart"]], style)
+            }
+        }
+
+        // Styles are tried one after another from an open list, while the
+        // window is laid out anew round it.
+        function test_an_open_list_stays_put_as_the_style_changes() {
+            const pick = control(2)
+            mouseClick(pick)
+            const menu = menuOf(pick)
+            tryVerify(() => menu.opened)
+            const at = () => menu.contentItem.mapToItem(null, 0, 0)
+            const was = at(), button = pick.mapToItem(null, 0, 0)
+            for (const style of ["neumorphic", "neubrutalism", "acrylic", "original"]) {
+                Backend.style = style
+                wait(50)
+                compare(at(), was, style)
+                if (style === "acrylic") verify(pick.mapToItem(null, 0, 0).y !== button.y)
+            }
+            menu.close()
         }
 
         function test_an_open_list_waits_with_new_options() {

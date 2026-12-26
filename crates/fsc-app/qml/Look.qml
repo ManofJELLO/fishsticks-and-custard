@@ -139,6 +139,35 @@ QtObject {
     readonly property int radius: brutal ? specBrutalRadius : 12
     readonly property int radiusSmall: brutal ? specBrutalRadius : 8
 
+    // --- the settings window ---------------------------------------------
+    //
+    // In one of HyprCustard's styles it's laid out and drawn as HyprCustard's
+    // own window is. packaging/release/check.py says when a part of that
+    // changes.
+
+    // Its accent, as text or a mark: neubrutalism's is at full strength.
+    readonly property color accent: popText(Backend.accent)
+    // The chosen one among several (the page on show) is raised in acrylic,
+    // a sheet lifted above the others, and pressed in otherwise.
+    readonly property bool raiseChosen: acrylic && specAcrylicChosenRaised === 1
+    // An open list's face: solid, as nothing blurs what's under it.
+    readonly property color popupFill: brutal ? face : dark ? _shade(bg, specNeuPopupShade) : bg
+    // The line pointed at in it: the accent, on a wash of it, where that can
+    // be read (a scheme's usually can; FSC's red on near black can't).
+    readonly property color popupLit: {
+        const on = luminance(_mix(accent, popupFill, 0.16)), a = luminance(accent)
+        return (Math.max(on, a) + 0.05) / (Math.min(on, a) + 0.05) >= 4.5 ? accent : fg
+    }
+    // How far a raised shape's shadow reaches past its edge.
+    function shadowReach(d) {
+        return brutal ? d : d + Math.ceil(d * raisedBlur * 2)
+    }
+    readonly property int pad: 16
+    readonly property int gap: 10
+    readonly property int rowHeight: original ? 30 : 34
+    // Around a page, so its card's shadow fades out before the well's edge.
+    readonly property int pageMargin: Math.max(pad, shadowReach(depth) + 2)
+
     // --- helpers ---------------------------------------------------------
 
     function _luma(c) {

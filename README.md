@@ -872,7 +872,9 @@ would want to change: how it listens, its voice, the agent, how it looks, and th
 Most changes count at once; for the few that don't, the window says so, and has a
 **Restart** button. If you have [HyprCustard](https://github.com/ManofJELLO/hyprcustard)
 installed, **Settings…** opens that instead; `fsc settings --own` opens the app's own
-window anyway.
+window anyway. With one of HyprCustard's styles chosen (**Style**), the window looks as
+HyprCustard's does; in acrylic it's see-through only on Linux, where the desktop can blur
+what's behind it.
 
 If you ran `fsc setup-keys` with version 0.34 or older on Hyprland, Sway, niri or COSMIC,
 run it again: the window rule it wrote for the popup would also take hold of the settings

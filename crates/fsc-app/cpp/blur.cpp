@@ -29,8 +29,23 @@ namespace {
 
 wl_compositor* g_compositor = nullptr;
 ext_background_effect_manager_v1* g_manager = nullptr;
-ext_background_effect_surface_v1* g_effect = nullptr;
-wl_surface* g_surface = nullptr;
+uint32_t g_can = 0; // the manager's capabilities
+
+// A window's surface, and its effect.
+struct Blurred {
+    wl_surface* surface = nullptr;
+    ext_background_effect_surface_v1* effect = nullptr;
+
+    void forget()
+    {
+        if (effect)
+            ext_background_effect_surface_v1_destroy(effect);
+        effect = nullptr;
+        surface = nullptr;
+    }
+};
+Blurred g_popup;
+Blurred g_settings;
 
 // Our own wl_compositor (for regions) and the effect's manager, once.
 bool ready(wl_display* display)
@@ -40,7 +55,7 @@ bool ready(wl_display* display)
         return g_compositor && g_manager;
     asked = true;
     static const ext_background_effect_manager_v1_listener capabilities = {
-        [](void*, ext_background_effect_manager_v1*, uint32_t) {},
+        [](void*, ext_background_effect_manager_v1*, uint32_t can) { g_can = can; },
     };
     static const wl_registry_listener globals = {
         [](void*, wl_registry* registry, uint32_t name, const char* interface, uint32_t) {
@@ -62,6 +77,7 @@ bool ready(wl_display* display)
     wl_proxy_wrapper_destroy(wrapped);
     wl_registry_add_listener(registry, &globals, nullptr);
     wl_display_roundtrip_queue(display, queue);
+    wl_display_roundtrip_queue(display, queue); // what the manager can do
     wl_registry_destroy(registry);
     // What's kept moves to Qt's queue, so ours can go.
     if (g_compositor)
@@ -72,31 +88,69 @@ bool ready(wl_display* display)
     return g_compositor && g_manager;
 }
 
+// Qt's Wayland connection, if that's what it's on.
+wl_display* connection()
+{
+    QPlatformNativeInterface* native = QGuiApplication::platformNativeInterface();
+    if (!native || !QGuiApplication::platformName().startsWith(QLatin1String("wayland")))
+        return nullptr;
+    return static_cast<wl_display*>(native->nativeResourceForIntegration("wl_display"));
+}
+
+// `kept` is this window's now: false if it can't be blurred behind.
+bool attach(Blurred& kept, QObject* object)
+{
+    auto* window = qobject_cast<QWindow*>(object);
+    wl_display* display = connection();
+    if (!window || !display)
+        return false;
+    auto* surface = static_cast<wl_surface*>(QGuiApplication::platformNativeInterface()->nativeResourceForWindow("surface", window));
+    if (!surface || !ready(display))
+        return false;
+    if (surface != kept.surface) {
+        kept.forget();
+        kept.effect = ext_background_effect_manager_v1_get_background_effect(g_manager, surface);
+        kept.surface = surface;
+    }
+    return true;
+}
+
 } // namespace
 
 void forget_blur()
 {
-    if (g_effect)
-        ext_background_effect_surface_v1_destroy(g_effect);
-    g_effect = nullptr;
-    g_surface = nullptr;
+    g_popup.forget();
+}
+
+bool windows_blur()
+{
+    wl_display* display = connection();
+    if (!display)
+        return false;
+    return qEnvironmentVariableIsSet("HYPRLAND_INSTANCE_SIGNATURE")
+        || (ready(display) && (g_can & EXT_BACKGROUND_EFFECT_MANAGER_V1_CAPABILITY_BLUR));
+}
+
+void blur_window(QObject* object, bool on)
+{
+    if (!object) {
+        g_settings.forget();
+        return;
+    }
+    if (qEnvironmentVariableIsSet("HYPRLAND_INSTANCE_SIGNATURE") || !attach(g_settings, object))
+        return;
+    wl_region* region = wl_compositor_create_region(g_compositor);
+    // The compositor cuts it to the window, whatever size that's made.
+    if (on)
+        wl_region_add(region, 0, 0, INT32_MAX, INT32_MAX);
+    ext_background_effect_surface_v1_set_blur_region(g_settings.effect, region);
+    wl_region_destroy(region);
 }
 
 void blur_behind(QObject* object, int x, int y, int w, int h, int radius, bool on)
 {
-    auto* window = qobject_cast<QWindow*>(object);
-    QPlatformNativeInterface* native = QGuiApplication::platformNativeInterface();
-    if (!window || !native || !QGuiApplication::platformName().startsWith(QLatin1String("wayland")))
+    if (!attach(g_popup, object))
         return;
-    auto* display = static_cast<wl_display*>(native->nativeResourceForIntegration("wl_display"));
-    auto* surface = static_cast<wl_surface*>(native->nativeResourceForWindow("surface", window));
-    if (!display || !surface || !ready(display))
-        return;
-    if (surface != g_surface) {
-        forget_blur();
-        g_effect = ext_background_effect_manager_v1_get_background_effect(g_manager, surface);
-        g_surface = surface;
-    }
     // An empty region is "no blur"; none at all would leave it to the rule.
     wl_region* region = wl_compositor_create_region(g_compositor);
     if (on && w > 0 && h > 0) {
@@ -112,7 +166,7 @@ void blur_behind(QObject* object, int x, int y, int w, int h, int radius, bool o
             wl_region_add(region, x + in, y + h - 1 - row, w - 2 * in, 1);
         }
     }
-    ext_background_effect_surface_v1_set_blur_region(g_effect, region);
+    ext_background_effect_surface_v1_set_blur_region(g_popup.effect, region);
     wl_region_destroy(region);
 }
 
@@ -123,6 +177,12 @@ void blur_behind(QObject* object, int x, int y, int w, int h, int radius, bool o
 namespace fsc {
 void blur_behind(QObject*, int, int, int, int, int, bool) {}
 void forget_blur() {}
+bool windows_blur()
+{
+    return QGuiApplication::platformName().startsWith(QLatin1String("wayland"))
+        && qEnvironmentVariableIsSet("HYPRLAND_INSTANCE_SIGNATURE");
+}
+void blur_window(QObject*, bool) {}
 } // namespace fsc
 
 #endif

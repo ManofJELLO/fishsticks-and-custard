@@ -19,6 +19,7 @@ Item {
     signal reached(Item item)
 
     readonly property int controlWidth: 250
+    readonly property int textSize: Look.original ? 12 : 13
     readonly property string kind: line.row?.kind ?? ""
     readonly property bool usable: line.row?.enabled ?? false
 
@@ -75,8 +76,8 @@ Item {
         C.AbstractButton {
             id: toggle
             readonly property bool on: line.row?.on ?? false
-            implicitWidth: 44
-            implicitHeight: 24
+            implicitWidth: Look.original ? 44 : 42
+            implicitHeight: Look.original || Look.brutal ? 24 : 22
             enabled: line.usable
             opacity: enabled ? 1 : 0.45
             focusPolicy: Qt.StrongFocus
@@ -95,14 +96,15 @@ Item {
                     border.width: 1
                     border.color: toggle.visualFocus ? line.fg(0.9) : toggle.on ? Backend.accent : line.fg(toggle.hovered ? 0.55 : 0.3)
                 }
+                // HyprCustard's: a pressed-in track with a raised knob. On,
+                // the track fills with the accent and the knob takes it too.
                 Raised {
                     visible: !Look.original
                     anchors.fill: parent
                     sunk: true
                     radius: Look.brutal ? 0 : height / 2
-                    outline: 2
                     ring: toggle.visualFocus
-                    fill: toggle.on ? Look.pop(Backend.accent) : Look.well
+                    fill: !toggle.on ? Look.well : Look.brutal ? Look.pop(Backend.accent) : Look.wash(Backend.accent, 0.45)
                 }
                 Rectangle {
                     visible: Look.original
@@ -114,16 +116,20 @@ Item {
                     color: toggle.on ? Backend.accentText : line.fg(0.72)
                 }
                 Raised {
+                    // Neubrutalism's is clear of the track's outline.
+                    readonly property int inset: Look.brutal ? Look.inkWidth + 2 : 3
                     visible: !Look.original
-                    width: 16
-                    height: 16
-                    radius: Look.brutal ? 0 : 8
-                    depth: 1
+                    x: toggle.on ? parent.width - width - inset : inset
+                    y: inset
+                    width: parent.height - 2 * inset
+                    height: width
                     outline: 2
-                    shadowed: false
-                    fill: toggle.on && !Look.brutal ? Backend.accentText : Look.opaque(Look.face)
-                    x: toggle.on ? parent.width - width - 4 : 4
-                    anchors.verticalCenter: parent.verticalCenter
+                    radius: Look.brutal ? 0 : 8
+                    depth: Look.brutal ? 0 : 2
+                    fill: toggle.on && !Look.brutal ? Backend.accent : Look.face
+                    Behavior on x {
+                        NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
+                    }
                 }
             }
         }
@@ -154,20 +160,27 @@ Item {
             // Changed elsewhere: shown, unless you're typing.
             onValueChanged: if (field.text === field.put) field.take()
             implicitWidth: line.controlWidth
-            implicitHeight: 30
-            leftPadding: 14
-            rightPadding: 14
+            implicitHeight: Look.rowHeight
+            leftPadding: Look.original ? 14 : Look.gap
+            rightPadding: Look.original ? 14 : Look.gap
             enabled: line.usable
             selectByMouse: true
             maximumLength: 80
             font.family: Backend.fontFamily
-            font.pixelSize: 12
+            font.pixelSize: line.textSize
             color: line.fg(0.95)
+            // Drawn in the style, as the popup's is. (One for each: see
+            // Popup.qml. None: Qt's own.)
+            cursorDelegate: Look.original ? null : ({ "acrylic": acrylicCaret, "brutal": brutalCaret, "neu": neuCaret })[Look.caret] ?? null
+            Component { id: acrylicCaret; Caret {} }
+            Component { id: brutalCaret; Caret {} }
+            Component { id: neuCaret; Caret {} }
             selectionColor: Backend.accent
             selectedTextColor: Backend.accentText
             Accessible.name: line.row?.label ?? ""
             background: Face {
                 field: true
+                app: true
                 hovered: field.hovered
                 focused: field.activeFocus
                 Rectangle {
@@ -202,7 +215,8 @@ Item {
                     id: pill
                     required property int index
                     readonly property var option: line.row?.options?.[index] ?? null
-                    implicitHeight: 28
+                    app: true
+                    implicitHeight: Look.original ? 28 : Look.rowHeight
                     // Not by what it says, which changes: the words beside
                     // it would move.
                     readonly property real room: Math.min(300, line.width * 0.6)
@@ -214,7 +228,6 @@ Item {
                     text: option?.label ?? ""
                     enabled: line.usable && (option?.enabled ?? false)
                     opacity: enabled ? 1 : 0.45
-                    layer.enabled: !enabled
                     onVisualFocusChanged: if (visualFocus) line.reached(line)
                     onClicked: line.act(option.act)
                 }
@@ -229,16 +242,14 @@ Item {
             readonly property var options: line.row?.options ?? []
             readonly property int selected: line.row?.selected ?? -1
             implicitWidth: line.controlWidth
-            implicitHeight: 30
-            leftPadding: 14
+            implicitHeight: Look.rowHeight
+            leftPadding: Look.original ? 14 : Look.gap
             rightPadding: 30
             enabled: line.usable
             opacity: enabled ? 1 : 0.45
             focusPolicy: Qt.StrongFocus
             // (With nothing to choose, the list's one line says why.)
             text: options[selected]?.label ?? (options[0]?.act === -1 ? options[0].label : "")
-            // As one picture, so its shadow doesn't show through it.
-            layer.enabled: !enabled
             Accessible.role: Accessible.ComboBox
             Accessible.name: (line.row?.label ?? "") + ": " + text
             onVisualFocusChanged: if (visualFocus) line.reached(line)
@@ -255,13 +266,24 @@ Item {
                 elide: Text.ElideRight
                 verticalAlignment: Text.AlignVCenter
                 font.family: Backend.fontFamily
-                font.pixelSize: 12
+                font.pixelSize: line.textSize
                 color: line.fg(0.95)
                 transform: Translate { x: face.shift; y: face.shift }
             }
             background: Item {
+                Raised {
+                    visible: !Look.original
+                    anchors.fill: parent
+                    // Down while the list is open, too.
+                    sunk: pick.down || menu.opened
+                    radius: Look.radiusSmall
+                    depth: sunk ? Look.depthInset : Look.depthSmall
+                    shadowed: !sunk && pick.enabled
+                    ring: pick.visualFocus
+                }
                 Face {
                     id: face
+                    visible: Look.original
                     anchors.fill: parent
                     hovered: pick.hovered
                     ringed: pick.visualFocus
@@ -305,7 +327,6 @@ Item {
 
                 // Room for a voice's licence, and its download.
                 width: Math.max(pick.width, 410)
-                x: pick.width - width
                 height: Math.min(menu.options.length * menu.rowHeight, 300) + topPadding + bottomPadding
                 padding: 6
                 margins: 8
@@ -318,11 +339,27 @@ Item {
                     menu.options = pick.options
                     menu.key = pick.selected
                     const top = pick.mapToItem(null, 0, 0).y
+                    menu.x = pick.width - menu.width
                     const below = pick.Window.window.height - top - pick.height - 12
                     menu.y = below >= menu.height || below >= top ? pick.height + 4 : -menu.height - 4
                     // Before it's seen, the chosen one is put in the middle.
                     const room = menu.options.length * menu.rowHeight - menu.availableHeight
                     list.contentY = Math.max(0, Math.min(room, pick.selected * menu.rowHeight - (menu.availableHeight - menu.rowHeight) / 2))
+                }
+                // A Style chosen in it lays the window out anew: the list
+                // stays where it is on the screen, to try the next one.
+                property point spot
+                onOpened: menu.spot = pick.mapToItem(null, menu.x, menu.y)
+                Connections {
+                    target: Look
+                    enabled: menu.opened
+                    function onStyleChanged() { Qt.callLater(menu.stay) }
+                }
+                function stay() {
+                    if (!menu.opened) return
+                    const at = pick.mapFromItem(null, menu.spot.x, menu.spot.y)
+                    menu.x = at.x
+                    menu.y = at.y
                 }
                 Connections {
                     target: pick
@@ -333,7 +370,7 @@ Item {
 
                 background: Item {
                     Rectangle {
-                        visible: Look.original || Look.acrylic
+                        visible: Look.original
                         anchors.fill: parent
                         radius: 12
                         color: Look.opaque(Look._mix(Backend.fg, Backend.bg, 0.06))
@@ -341,10 +378,11 @@ Item {
                         border.color: line.fg(0.22)
                     }
                     Raised {
-                        visible: Look.neu || Look.brutal
+                        visible: !Look.original
                         anchors.fill: parent
-                        fill: Look.opaque(Look.face)
-                        radius: Look.radius
+                        fill: Look.popupFill
+                        radius: Look.radiusSmall
+                        depth: Look.depthSmall
                     }
                 }
 
@@ -387,9 +425,11 @@ Item {
                         Accessible.role: Accessible.ListItem
                         leftPadding: 24
                         rightPadding: 14
+                        readonly property bool lit: option.hovered || option.index === menu.key
                         background: Rectangle {
-                            radius: Look.radiusSmall
-                            color: option.hovered || option.index === menu.key ? line.fg(option.down ? 0.16 : 0.09) : "transparent"
+                            radius: Look.original ? Look.radiusSmall : Look.brutal ? 0 : 4
+                            color: !option.lit ? "transparent" : Look.original ? line.fg(option.down ? 0.16 : 0.09)
+                                   : Look.wash(Look.accent, option.down ? 0.26 : 0.16)
                             Rectangle {
                                 visible: option.chosen
                                 x: 9
@@ -397,7 +437,7 @@ Item {
                                 height: 6
                                 radius: Look.brutal ? 0 : 3
                                 anchors.verticalCenter: parent.verticalCenter
-                                color: Look.popText(Backend.accent)
+                                color: Look.accent
                             }
                         }
                         contentItem: Text {
@@ -406,8 +446,8 @@ Item {
                             elide: Text.ElideRight
                             verticalAlignment: Text.AlignVCenter
                             font.family: Backend.fontFamily
-                            font.pixelSize: 12
-                            color: line.fg(option.enabled ? 0.95 : 0.4)
+                            font.pixelSize: line.textSize
+                            color: option.lit && option.enabled && !Look.original ? Look.popupLit : line.fg(option.enabled ? 0.95 : 0.4)
                         }
                         onClicked: {
                             menu.key = index

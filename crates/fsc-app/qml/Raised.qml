@@ -33,6 +33,10 @@ Item {
     // Neubrutalism: the outline's colour, when it isn't the ink, and width.
     property color edge: "transparent"
     property int outline: Look.inkWidth
+    // Pressed in: the background is painted around the shape, inside this
+    // item's own rectangle. A well that things scroll in is drawn over them
+    // with a clear `fill` and this, which hides them in its round corners.
+    property bool framed: false
     // Neubrutalism: under the pointer, and held down.
     property bool hovered: false
     property bool pressed: false
@@ -72,7 +76,7 @@ Item {
             : (neu.sunk ? Look.innerLight : Look.shadowLight))
         readonly property color ground: Look.bg
         readonly property real convex: neu.sunk || Look.acrylic ? 0 : Look.convex
-        readonly property real framed: 0
+        readonly property real framed: neu.sunk && neu.framed ? 1 : 0
         readonly property real glass: Look.acrylic ? 1 : 0
         // The panel may be see-through: a raised face's shadows stay
         // outside it, so they don't show through.
