@@ -5,7 +5,9 @@
 #include <QtCore/QCoreApplication>
 #include <QtCore/QMargins>
 #include <QtCore/QMimeData>
+#include <QtCore/QMetaObject>
 #include <QtCore/QObject>
+#include <QtCore/QPointer>
 #include <QtCore/QRect>
 #include <QtCore/QString>
 #include <QtCore/QVariant>
@@ -414,6 +416,48 @@ inline void activate_app()
     } else if (app) {
         reinterpret_cast<void (*)(id, SEL, BOOL)>(objc_msgSend)(app, sel_registerName("activateIgnoringOtherApps:"), YES);
     }
+#endif
+}
+
+// macOS: a left click on the menu bar icon calls `backend`'s trayClicked().
+// Qt gives the icon its menu, and AppKit then opens that at any click; so a
+// plain left click is taken before it gets there. A right click, a click with
+// Control held and VoiceOver open the menu as ever, in its place below the
+// icon. (So would a left click, if the system stopped passing it by here.)
+inline void watch_tray_clicks(QObject* backend)
+{
+#ifdef __APPLE__
+    static bool watching = false;
+    if (watching || !backend) {
+        return;
+    }
+    watching = true;
+    QPointer<QObject> to(backend);
+    id (^seen)(id) = ^id(id event) {
+        id window = mac::send(event, "window");
+        Class bar = objc_getClass("NSStatusBarWindow");
+        // Only this app's own events come here, and this is its only icon.
+        if (!to || !window || !bar || !reinterpret_cast<BOOL (*)(id, SEL, Class)>(objc_msgSend)(window, sel_registerName("isKindOfClass:"), bar)) {
+            return event;
+        }
+        auto held = reinterpret_cast<unsigned long (*)(id, SEL)>(objc_msgSend)(event, sel_registerName("modifierFlags"));
+        // Control: a right click. Command: the icon is dragged elsewhere.
+        if (held & ((1UL << 18) | (1UL << 20))) {
+            return event;
+        }
+        // Of a double click, the first counts.
+        if (reinterpret_cast<long (*)(id, SEL)>(objc_msgSend)(event, sel_registerName("clickCount")) < 2) {
+            QMetaObject::invokeMethod(to.data(), "trayClicked", Qt::QueuedConnection);
+        }
+        return nullptr;
+    };
+    // NSEventMaskLeftMouseDown. It's kept for good, as is the block, which is
+    // copied.
+    id monitor = reinterpret_cast<id (*)(id, SEL, unsigned long long, id (^)(id))>(objc_msgSend)(
+        mac::cls("NSEvent"), sel_registerName("addLocalMonitorForEventsMatchingMask:handler:"), 1ULL << 1, seen);
+    mac::send(monitor, "retain");
+#else
+    Q_UNUSED(backend);
 #endif
 }
 

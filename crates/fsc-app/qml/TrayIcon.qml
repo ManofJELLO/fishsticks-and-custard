@@ -20,9 +20,11 @@ P.SystemTrayIcon {
     tooltip: Backend.trayTip.length > 0 ? "Custard Fish · " + Backend.trayTip : "Custard Fish"
 
     // A left click opens the popup, or closes it, as on Linux. (Of a double
-    // click's two events, only the first counts. On macOS a click opens the menu.)
+    // click's two events, only the first counts.) On macOS Qt says this when
+    // the menu opens; the clicks that count come by `watchTray`.
+    readonly property bool mac: Qt.platform.os === "osx" || Qt.platform.os === "macos"
     onActivated: (reason) => {
-        if (reason === P.SystemTrayIcon.Trigger) Backend.trayClicked()
+        if (reason === P.SystemTrayIcon.Trigger && !tray.mac) Backend.trayClicked()
     }
 
     menu: P.Menu {
@@ -169,5 +171,8 @@ P.SystemTrayIcon {
         })
     }
 
-    Component.onCompleted: show()
+    Component.onCompleted: {
+        show()
+        Backend.watchTray(Backend)
+    }
 }

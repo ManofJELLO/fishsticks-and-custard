@@ -521,9 +521,9 @@ The icon is a custard fish: a taiyaki, the Japanese fish-shaped cake, torn in tw
 custard showing. It's white on a dark bar and black on a light one, with a faint outline
 that keeps it in sight if your bar doesn't match your theme.
 
-On Linux and Windows, click the icon to show or hide the popup, and right-click it for its
-menu. On a Mac it's in the menu bar, in one colour like the other icons there, and clicking
-it opens the menu. A red dot means the microphone is recording. A fishbone and a fez are available
+Click the icon to show or hide the popup, and right-click it for its menu (on a Mac, also
+Control-click, or two fingers on the trackpad). On a Mac it's in the menu bar, in one colour
+like the other icons there. A red dot means the microphone is recording. A fishbone and a fez are available
 as well (see [Settings](#settings)).
 
 The menu:

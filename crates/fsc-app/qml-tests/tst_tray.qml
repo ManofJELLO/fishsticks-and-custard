@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import Qt.labs.platform as P
 import dev.fsc.app
 
 Item {
@@ -15,6 +16,16 @@ Item {
             ])
         }
         function labels() { return tray.entries[1].options.map(o => o.text) }
+
+        // (On macOS these come when the menu opens: tray-clicks.swift.)
+        function test_a_left_click_opens_the_popup() {
+            Backend.calls = []
+            tray.activated(P.SystemTrayIcon.Context)
+            tray.activated(P.SystemTrayIcon.DoubleClick)
+            compare(Backend.calls, [])
+            tray.activated(P.SystemTrayIcon.Trigger)
+            compare(Backend.calls, tray.mac ? [] : [["trayClicked"]])
+        }
 
         function test_an_open_menus_list_is_redone_once_its_closed_and_the_click_is_in() {
             Backend.trayMenu = menu(["Default"])

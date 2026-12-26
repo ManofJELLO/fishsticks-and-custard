@@ -106,6 +106,11 @@ pub mod qobject {
         #[namespace = "fsc"]
         fn activate_app();
 
+        /// macOS: a left click on the menu bar icon calls `backend`'s
+        /// `trayClicked`, in place of opening its menu. Nothing elsewhere.
+        #[namespace = "fsc"]
+        unsafe fn watch_tray_clicks(backend: *mut QObject);
+
         #[namespace = "fsc"]
         fn set_icon_name(name: &QString);
 
@@ -334,6 +339,12 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "trayClicked"]
         fn tray_clicked(self: Pin<&mut Backend>);
+
+        /// The tray icon is there: macOS needs its clicks watched for
+        /// (`fsc::watch_tray_clicks`). `me`: this object.
+        #[qinvokable]
+        #[cxx_name = "watchTray"]
+        unsafe fn watch_tray(self: Pin<&mut Backend>, me: *mut QObject);
 
         /// A Qt tray menu entry was chosen (its `act`).
         #[qinvokable]
@@ -696,13 +707,14 @@ impl qobject::Backend {
     }
 
     pub fn tray_clicked(self: Pin<&mut Self>) {
-        // There a click opens the menu, and may be told here as well.
-        if cfg!(target_os = "macos") {
-            return;
-        }
         self.with_ctl(|c| {
             c.command_from(fsc_core::ipc::Command::Toggle, crate::Asked::now("tray"));
         });
+    }
+
+    pub unsafe fn watch_tray(self: Pin<&mut Self>, me: *mut qobject::QObject) {
+        // SAFETY: QML's own live object, which it lets go of only at the end.
+        unsafe { qobject::watch_tray_clicks(me) };
     }
 
     pub fn tray_activate(self: Pin<&mut Self>, act: i32) {

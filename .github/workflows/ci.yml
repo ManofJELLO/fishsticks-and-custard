@@ -156,6 +156,22 @@ jobs:
       - name: App
         run: packaging/macos/build-app.sh "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)-ci" "$RUNNER_TEMP/app"
 
+      # A left click on its icon shows the popup; a right click, its menu.
+      - name: Menu bar icon
+        shell: bash
+        run: |
+          bin="$RUNNER_TEMP/app/CustardFish.app/Contents/MacOS"
+          swiftc -o "$RUNNER_TEMP/tray-clicks" packaging/macos/tray-clicks.swift
+          "$bin/fscd" > "$RUNNER_TEMP/tray.out" 2>&1 &
+          for _ in $(seq 60); do "$bin/fsc" status > /dev/null 2>&1 && break; sleep 0.5; done
+          sleep 3
+          status=0
+          "$RUNNER_TEMP/tray-clicks" "$(pgrep -x fscd)" -v "$RUNNER_TEMP" || status=$?
+          "$bin/fsc" quit || true
+          sleep 3
+          cat "$RUNNER_TEMP/tray.out"
+          exit "$status"
+
       # The app runs, and another takes its place on `fsc restart`.
       - name: Restart
         shell: bash

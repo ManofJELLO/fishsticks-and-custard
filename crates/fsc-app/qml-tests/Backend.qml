@@ -80,6 +80,8 @@ QtObject {
     }
     function copyText(text) { record("copyText", text) }
     function readAloud(key) { record("readAloud", key) }
+    function trayClicked() { record("trayClicked") }
+    function watchTray(me) {}
     function trayOpening() { record("trayOpening") }
     function trayActivate(act) { record("trayActivate", act) }
     // What `settingsAct` answers: what's wrong.
