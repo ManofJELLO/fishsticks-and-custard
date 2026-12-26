@@ -15,8 +15,6 @@ Item {
     property string problem: ""
     // A change was made, or given up: `problem` is about the last one.
     signal changed()
-    // The window is closing: what's being typed counts.
-    property bool leaving: false
     // The Tab key reached this control.
     signal reached(Item item)
 
@@ -33,6 +31,8 @@ Item {
         line.settle(Backend.settingsAct(n, text ?? ""))
         return line.problem === ""
     }
+    // What's being typed here counts: the window is closing.
+    function commit() { if (line.kind === "text") control.item.commit() }
     function settle(problem) {
         line.problem = problem
         line.changed()
@@ -134,12 +134,28 @@ Item {
         C.TextField {
             id: field
             readonly property string value: line.row?.value ?? ""
+            // What was last put here; other than that, something was typed.
+            property string put: ""
+            function take() {
+                field.put = field.value
+                field.text = field.value
+            }
+            function commit() {
+                if (field.text.trim() === field.put) {
+                    if (line.problem !== "") line.settle("")
+                    field.take()
+                } else if (line.act(line.row.act, field.text)) {
+                    field.take()
+                }
+            }
+            Component.onCompleted: field.take()
+            // Changed elsewhere: shown, unless you're typing.
+            onValueChanged: if (field.text === field.put) field.take()
             implicitWidth: line.controlWidth
             implicitHeight: 30
             leftPadding: 14
             rightPadding: 14
             enabled: line.usable
-            text: value
             selectByMouse: true
             maximumLength: 80
             font.family: Backend.fontFamily
@@ -164,21 +180,12 @@ Item {
             onActiveFocusChanged: if (activeFocus && (focusReason === Qt.TabFocusReason || focusReason === Qt.BacktabFocusReason)) line.reached(line)
             // Enter, or going elsewhere. What can't be used stays, to be put right.
             // (Another window taking the keyboard isn't that: you may be back.)
-            onEditingFinished: {
-                if (!line.leaving && !field.Window.active) return
-                if (text.trim() === value) {
-                    if (line.problem !== "") line.settle("")
-                    text = value
-                } else if (line.act(line.row.act, text)) {
-                    text = value
-                }
-            }
-            onValueChanged: if (!focus) text = value
+            onEditingFinished: if (field.Window.active) field.commit()
             // Esc first gives back what it was; then it closes the window.
             Keys.onEscapePressed: (event) => {
-                event.accepted = text !== value
+                event.accepted = text !== put
                 line.settle("")
-                text = value
+                take()
             }
         }
     }

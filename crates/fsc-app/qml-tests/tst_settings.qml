@@ -146,6 +146,33 @@ Item {
             other.close()
         }
 
+        // Closed from the taskbar, say.
+        function test_half_typed_text_counts_when_closed_from_elsewhere() {
+            mouseClick(control(0))
+            control(0).text = "hey you"
+            other.show()
+            other.requestActivate()
+            tryVerify(() => !maker.window.active)
+            maker.window.close()
+            compare(Backend.calls[0], ["settingsAct", 1, "hey you"])
+            other.close()
+        }
+
+        function test_a_field_you_left_as_it_was_shows_whats_changed_elsewhere() {
+            const field = control(0)
+            mouseClick(field)
+            field.text = "hey you"
+            t.phrase = "hey you"
+            send()
+            keyClick(Qt.Key_Return)
+            compare(Backend.calls, [["settingsAct", 1, "hey you"]])
+            t.phrase = "hey fish"
+            send()
+            compare(field.text, "hey fish")
+            mouseClick(control(1))
+            compare(Backend.calls.slice(1), [["settingsAct", 2, ""]])
+        }
+
         function test_microphones_are_looked_up_before_the_list_opens() {
             mouseMove(control(2), 20, 10)
             tryVerify(() => Backend.calls.length > 0)

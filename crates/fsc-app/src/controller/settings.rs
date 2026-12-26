@@ -8,25 +8,33 @@ use crate::tray_menu::Mics;
 use fsc_core::config::ScreenTool;
 
 /// The window, while it's open.
+#[derive(Default)]
 pub(super) struct Open {
-    /// The settings file, as last read.
-    file: Config,
     acts: Acts,
+}
+
+/// The settings file.
+pub(super) struct File {
+    /// As last read.
+    read: Config,
     /// `[voice] ignore_quieter_by` when it was last on: what its switch goes
     /// back to.
     distant: f32,
-    /// The file has been opened in an editor from here,
+    /// It was opened in an editor from the window,
     in_editor: bool,
     /// and was changed there, which waits for a restart.
     edited: bool,
 }
 
-impl Open {
-    fn take(&mut self, file: Config) {
-        if file.voice.ignore_quieter_by > 0.0 {
-            self.distant = file.voice.ignore_quieter_by;
-        }
-        self.file = file;
+impl File {
+    pub(super) fn new(read: &Config) -> Self {
+        let usual = Config::default().voice.ignore_quieter_by;
+        let distant = Some(read.voice.ignore_quieter_by).filter(|&d| d > 0.0).unwrap_or(usual);
+        Self { read: read.clone(), distant, in_editor: false, edited: false }
+    }
+
+    pub(super) fn opened(&mut self) {
+        self.in_editor = true;
     }
 }
 
@@ -43,23 +51,12 @@ impl Controller {
                 }
             };
         }
-        let file = match Config::load() {
-            Ok(file) => file,
-            // Broken, it can't be changed from here: show it.
-            Err(e) => {
-                eprintln!("fsc: {e:#}");
-                return self.open_settings_file();
-            }
-        };
-        let distant = Config::default().voice.ignore_quieter_by;
-        let open = self.settings.get_or_insert_with(|| Open {
-            file: Config::default(),
-            acts: Acts::default(),
-            distant,
-            in_editor: false,
-            edited: false,
-        });
-        open.take(file);
+        // Broken, it can't be changed from here: show it.
+        if let Err(e) = self.read_settings(false) {
+            eprintln!("fsc: {e:#}");
+            return self.open_settings_file();
+        }
+        self.settings.get_or_insert_default();
         self.effects.push(Effect::Settings { show: true });
         Reply::state("opened the settings")
     }
@@ -87,51 +84,65 @@ impl Controller {
     /// The window has the keyboard again: the file may have been changed
     /// meanwhile, in an editor or by another program.
     pub fn settings_seen(&mut self) {
-        let Some(open) = &self.settings else { return };
-        let was = format!("{:?}", open.file);
-        self.reread_settings();
-        if let Some(open) = self.settings.as_mut().filter(|o| o.in_editor && format!("{:?}", o.file) != was) {
-            (open.in_editor, open.edited) = (false, true);
-            self.push_settings();
+        self.before_saving();
+        self.push_settings();
+    }
+
+    /// About to change the file from here: see first what else has changed
+    /// it, to tell the two apart.
+    pub(super) fn before_saving(&mut self) {
+        if self.settings.is_some()
+            && let Err(e) = self.read_settings(false)
+        {
+            eprintln!("fsc: {e:#}; keeping the settings as they were");
         }
     }
 
-    /// Show what the file says now.
-    pub(super) fn reread_settings(&mut self) {
-        if self.settings.is_none() {
-            return;
-        }
-        match Config::load() {
-            Ok(file) => {
-                self.go_by(&file);
-                if let Some(open) = &mut self.settings {
-                    open.take(file);
-                }
-            }
-            Err(e) => eprintln!("fsc: {e:#}; keeping the settings as they were"),
+    /// The file has been changed from here.
+    pub(super) fn saved_settings(&mut self) {
+        if self.settings.is_some()
+            && let Err(e) = self.read_settings(true)
+        {
+            eprintln!("fsc: {e:#}; keeping the settings as they were");
         }
         self.push_settings();
+    }
+
+    /// Read the file, and go by what has changed in it. `ours`: that was
+    /// done from here.
+    fn read_settings(&mut self, ours: bool) -> anyhow::Result<()> {
+        self.take_file(Config::load()?, ours);
+        Ok(())
+    }
+
+    pub(super) fn take_file(&mut self, new: Config, ours: bool) {
+        if new.voice.ignore_quieter_by > 0.0 {
+            self.file.distant = new.voice.ignore_quieter_by;
+        }
+        let was = std::mem::replace(&mut self.file.read, new.clone());
+        self.file.edited |= !ours && self.file.in_editor && format!("{was:?}") != format!("{new:?}");
+        self.go_by(&was, &new);
     }
 
     /// What the window shows (JSON; `None` while it's closed).
     pub fn settings_json(&mut self, mics: &Mics) -> Option<String> {
         let menu = self.menu_state();
         let open = self.settings.as_mut()?;
-        let view = View { menu: &menu, muted: self.st.muted, mics, file: &open.file, volume: self.cfg.voice.volume, distant: open.distant };
+        let view = View { menu: &menu, muted: self.st.muted, mics, file: &self.file.read, volume: self.cfg.voice.volume, distant: self.file.distant };
         let pages = settings::pages(&view);
-        Some(open.acts.json(pages, open.edited || settings::needs_restart(&self.cfg, &open.file)))
+        Some(open.acts.json(pages, self.file.edited || settings::needs_restart(&self.cfg, &self.file.read)))
     }
 
     /// A control was used: its number, and what was typed in it. What went
     /// wrong, to show at its row ("": nothing).
     pub fn settings_act(&mut self, act: i32, text: &str) -> String {
         let Some(change) = self.settings.as_ref().and_then(|o| o.acts.get(act)) else { return String::new() };
+        self.before_saving();
+        let loudness = matches!(change, Change::Save("voice", "volume", _));
         let done = match change {
             Change::Do(cmd) => told(self.command(cmd)),
             Change::OpenFile => {
-                if let Some(open) = &mut self.settings {
-                    open.in_editor = true;
-                }
+                self.file.opened();
                 told(self.open_settings_file())
             }
             Change::WakePhrase => told(self.set_wake_phrase(text)),
@@ -146,49 +157,61 @@ impl Controller {
                 saved.map_err(|e| format!("{e:#}"))
             }
         };
-        self.reread_settings();
+        self.saved_settings();
+        if loudness && done.is_ok() {
+            self.say_sample();
+        }
         self.push_tray();
         done.err().unwrap_or_default()
     }
 
     fn set_key(&mut self, which: &'static str, typed: &str) -> Result<(), String> {
-        let now = self.settings.as_ref().map(|o| o.file.keys.clone()).unwrap_or_default();
-        let spec = settings::check_key(which, typed, &now)?;
+        let spec = settings::check_key(which, typed, &self.file.read.keys)?;
         Config::save_value("keys", which, spec).map_err(|e| format!("{e:#}"))
     }
 
-    /// Go by the settings file from now on, as far as that can be done while
-    /// running. (What the tray also has, it has seen to itself.)
-    pub(super) fn go_by(&mut self, file: &Config) {
-        let (voice, new) = (&mut self.cfg.voice, &file.voice);
-        voice.conversation = new.conversation;
-        voice.keep_listening = new.keep_listening;
-        if (voice.only_my_voice, voice.ignore_quieter_by, voice.interrupt) != (new.only_my_voice, new.ignore_quieter_by, new.interrupt) {
-            voice.only_my_voice = new.only_my_voice;
-            voice.ignore_quieter_by = new.ignore_quieter_by;
-            voice.interrupt = new.interrupt;
-            self.audio.set_who(voice);
+    /// Go by what has changed in the settings file, as far as that can be
+    /// done while running. (What the tray also has, it has seen to itself.)
+    /// What hasn't changed there is left: it may be in use without having
+    /// been saved.
+    fn go_by(&mut self, was: &Config, new: &Config) {
+        let mut who = false;
+        macro_rules! take {
+            ($($at:ident).+) => {{
+                let changed = was.$($at).+ != new.$($at).+ && self.cfg.$($at).+ != new.$($at).+;
+                if changed {
+                    self.cfg.$($at).+ = new.$($at).+.clone();
+                }
+                changed
+            }};
         }
-        if voice.volume != new.volume {
-            voice.volume = new.volume;
-            self.audio.set_volume(new.volume);
-            self.say_sample();
+        take!(voice.conversation);
+        take!(voice.keep_listening);
+        who |= take!(voice.only_my_voice);
+        who |= take!(voice.ignore_quieter_by);
+        who |= take!(voice.interrupt);
+        if who {
+            self.audio.set_who(&self.cfg.voice);
         }
-        if self.cfg.history.save != file.history.save {
+        if take!(voice.volume) {
+            self.audio.set_volume(new.voice.volume);
+        }
+        if take!(history.save) {
             // From here on: what's saved stays as it is, and the turn under
             // way isn't added to it, nor to the next.
             self.st.saved = None;
             self.st.unrecorded = self.st.current.is_some();
         }
-        self.cfg.history = file.history.clone();
-        self.cfg.context.window = file.context.window;
+        take!(history.keep);
+        take!(history.local);
+        take!(context.window);
         // Turned off, the agent still has its tool until a restart, and is
         // refused; started without it, it can't be given it before one.
         if self.cfg.context.screen_tool != ScreenTool::Off {
-            self.cfg.context.screen_tool = file.context.screen_tool;
+            take!(context.screen_tool);
         }
-        self.cfg.ui.notify_when_hidden = file.ui.notify_when_hidden;
-        self.cfg.ui.tray_icon = file.ui.tray_icon;
+        take!(ui.notify_when_hidden);
+        take!(ui.tray_icon);
     }
 }
 

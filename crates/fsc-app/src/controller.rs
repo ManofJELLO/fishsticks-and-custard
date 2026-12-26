@@ -554,6 +554,7 @@ pub struct Controller {
     entry_empty: bool,
     /// FSC's own settings window, while it's open.
     settings: Option<settings::Open>,
+    file: settings::File,
     /// A flush of streamed text is on its way; `scroll_force`: and it should
     /// scroll even if you've scrolled up.
     flush_pending: bool,
@@ -577,6 +578,7 @@ impl Controller {
         events: async_channel::Sender<AppEvent>,
     ) -> Self {
         let model = pretty_model(&cfg.model_hint());
+        let file = settings::File::new(&cfg);
         let (agent, agents) = (cfg.agent.backend, AgentKind::ALL.map(|k| cfg.available(k)));
         let memory_on = cfg.memory();
         let palette_source = if cfg!(target_os = "linux") { cfg.ui.palette } else { PaletteSource::Qt };
@@ -714,6 +716,7 @@ impl Controller {
             open: false,
             entry_empty: true,
             settings: None,
+            file,
             flush_pending: false,
             scroll_force: false,
             meta: String::new(),
@@ -2127,11 +2130,12 @@ impl Controller {
 
     /// ALWAYS to looking at the screen: don't ask again (`[context] screen_tool`).
     fn always_look(&mut self) {
+        self.before_saving();
         self.cfg.context.screen_tool = fsc_core::config::ScreenTool::Always;
         if let Err(e) = Config::save_value("context", "screen_tool", "always") {
             eprintln!("fsc: could not save [context] screen_tool: {e:#}");
         }
-        self.reread_settings();
+        self.saved_settings();
     }
 
     /// With `[history] save` on, add a question to the conversation being
@@ -3961,9 +3965,11 @@ impl Controller {
     /// The agent wants to use a tool that needs your OK: show a card with
     /// buttons and, in a voice turn, ask out loud and listen for the answer.
     fn on_permission(&mut self, ask: PermissionAsk) {
-        // Already answered: Claude was started before that was chosen (it's
-        // only told then), or it's an agent that can't be told.
-        if self.cfg.context.screen_tool == fsc_core::config::ScreenTool::Always && !ask.id.starts_with(SCREEN_ASK) && is_screen_tool(&ask) {
+        // Already answered: Claude was started before that was chosen, and
+        // it's only told then. Its own name for the tool, not what a tool
+        // says of itself (`is_screen_tool`): this one nobody sees.
+        let screen = ask.kind == lang::AskKind::Tool && ask.tool == "Screen" && ask.action == "look at your screen";
+        if self.cfg.context.screen_tool == fsc_core::config::ScreenTool::Always && self.st.agent == AgentKind::Claude && screen {
             if !self.answer_aside(&ask.id, Answer::Once) {
                 self.claude.answer(&ask.id, Answer::Once);
             }

@@ -28,7 +28,7 @@ pub struct Keys(HotKey);
 
 impl Keys {
     pub fn parse(text: &str) -> Option<Self> {
-        text.trim().parse().ok().map(Self)
+        text.trim().parse().ok().filter(|k: &HotKey| can_bind(&k.key.to_string())).map(Self)
     }
 
     /// It types something, or moves around, in any app: no ctrl, alt or super
@@ -38,6 +38,26 @@ impl Keys {
         let f_key = name.strip_prefix('F').is_some_and(|n| n.parse::<u8>().is_ok());
         !(f_key || self.0.mods.intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::META))
     }
+}
+
+/// Whether the system has this key (a `Code`'s name). More are read than can
+/// be bound, and that's only told when binding them.
+fn can_bind(name: &str) -> bool {
+    const NAMED: [&str; 38] = [
+        "Space", "Tab", "Enter", "Backspace", "Escape", "Delete", "Insert", "Home", "End", "PageUp", "PageDown", "ArrowUp",
+        "ArrowDown", "ArrowLeft", "ArrowRight", "Backquote", "Backslash", "BracketLeft", "BracketRight", "Comma", "Equal",
+        "Minus", "Period", "Quote", "Semicolon", "Slash", "PrintScreen", "NumpadAdd", "NumpadDecimal", "NumpadDivide",
+        "NumpadEnter", "NumpadMultiply", "NumpadSubtract", "MediaPlayPause", "MediaTrackNext", "MediaTrackPrevious",
+        "AudioVolumeUp", "AudioVolumeDown",
+    ];
+    let numbered = |kind: &str, upto: u8| name.strip_prefix(kind).and_then(|n| n.parse::<u8>().ok()).is_some_and(|n| n <= upto);
+    let letter = name.strip_prefix("Key").is_some_and(|l| l.len() == 1);
+    letter
+        || numbered("Digit", 9)
+        || numbered("Numpad", 9)
+        || numbered("F", if cfg!(windows) { 24 } else { 20 })
+        || NAMED.contains(&name)
+        || (cfg!(windows) && ["Pause", "ScrollLock"].contains(&name))
 }
 
 /// Register the keys. Call on the main thread, before its event loop runs

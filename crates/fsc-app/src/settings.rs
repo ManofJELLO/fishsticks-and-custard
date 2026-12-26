@@ -554,6 +554,8 @@ mod tests {
         for key in ["ctrl+alt+up", "alt+enter", "ctrl+["] {
             assert_eq!(check_key("talk", key, &now).is_ok(), !cfg!(target_os = "linux"), "{key}");
         }
+        // Read as a key, but no system has it.
+        assert!(check_key("talk", "alt+fnlock", &now).is_err());
         assert!(check_key("talk", "shift+up", &now).is_err() && check_key("talk", "f9", &now).is_ok());
     }
 

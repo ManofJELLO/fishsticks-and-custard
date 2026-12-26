@@ -22,7 +22,6 @@ Window {
     property int page: 0
     // What's wrong with the last change.
     property string problem: ""
-    property bool leaving: false
     readonly property var rows: win.shown.pages[win.page]?.rows ?? []
 
     // Not the popup's: desktops' rules for that go by its title.
@@ -47,8 +46,7 @@ Window {
 
     function leave() {
         // What's still being typed counts, as it does when you click elsewhere.
-        win.leaving = true
-        root.forceActiveFocus()
+        for (let i = 0; i < rowsOf.count; i++) rowsOf.itemAt(i).commit()
         win.visible = false
         // Not at once: this may be one of its own controls' doing.
         Qt.callLater(win.gone)
@@ -166,13 +164,13 @@ Window {
                 spacing: 20
 
                 Repeater {
+                    id: rowsOf
                     // Made anew for another page, not for a change.
                     model: win.rows.length
                     delegate: SettingRow {
                         required property int index
                         width: list.width
                         row: win.rows[index] ?? null
-                        leaving: win.leaving
                         onChanged: win.problem = problem
                         onReached: (item) => view.reveal(item)
                     }
