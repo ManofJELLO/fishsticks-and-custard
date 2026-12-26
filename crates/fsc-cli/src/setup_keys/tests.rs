@@ -179,7 +179,7 @@ fn hyprland_knows_its_line_by_the_old_name() {
     let own = "hl.bind(\"SUPER + Q\", hl.dsp.exec_cmd(\"kitty\"))\n";
     let file = s.env.config.join("hypr/fsc-keys.lua");
     // As added up to 0.31.
-    let line = format!("dofile(\"{}\") -- Fishsticks & Custard keys (fsc setup-keys)", file.display());
+    let line = format!("dofile(\"{}\") -- Fishsticks & Custard keys (fsc setup-keys)", lua_escape(&file.display().to_string()));
     s.write(".config/hypr/hyprland.lua", &format!("{own}\n{line}\n"));
     s.write(".config/hypr/fsc-keys.lua", "");
     apply_files(&binding(Desktop::Hyprland, &s.env, &keys()).unwrap().changes);
