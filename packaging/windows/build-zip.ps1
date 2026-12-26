@@ -139,6 +139,35 @@ if (-not (Select-String -Quiet "its CPU code uses .*AVX2" "$env:LOCALAPPDATA\fsc
     throw "whisper isn't using the CPU code for this processor"
 }
 
+# Restart: another fscd takes this one's place, and says it's there.
+$first = Start-Process "$app\fscd.exe" -PassThru
+$next = $null
+try {
+    foreach ($i in 1..60) {
+        & $fsc status *> $null
+        if ($LASTEXITCODE -eq 0) { break }
+        Start-Sleep -Milliseconds 500
+    }
+    & $fsc restart
+    if ($LASTEXITCODE -ne 0) { throw "fsc restart failed" }
+    if (-not $first.WaitForExit(20000)) { throw "fscd was still running 20 s after fsc restart" }
+    foreach ($i in 1..60) {
+        & $fsc status *> $null
+        if ($LASTEXITCODE -eq 0) { break }
+        Start-Sleep -Milliseconds 500
+    }
+    if ($LASTEXITCODE -ne 0) { throw "fscd didn't come back after fsc restart" }
+    $next = Get-Process fscd | Where-Object { $_.Id -ne $first.Id }
+    if (@($next).Count -ne 1) { throw "$(@($next).Count) fscd running after fsc restart, not one" }
+    Write-Output "restarted: $($first.Id) -> $($next.Id)"
+} finally {
+    & $fsc quit *> $null
+    foreach ($p in @($first) + @($next)) {
+        if ($p -and -not $p.WaitForExit(20000)) { Stop-Process -Force $p }
+    }
+    Get-Content "$env:LOCALAPPDATA\fsc\state\fscd.log"
+}
+
 $zip = "$Out\CustardFish-$Version-windows-x64.zip"
 Remove-Item -ErrorAction SilentlyContinue $zip
 Compress-Archive -Path $app -DestinationPath $zip

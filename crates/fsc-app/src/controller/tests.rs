@@ -1492,3 +1492,37 @@ fn a_report_neither_closes_by_itself_nor_gets_in_a_screenshot() {
     r.with(|c| c.report_event(gathered()));
     assert!(!r.c.take_effects().iter().any(|e| matches!(e, Effect::Show { .. })));
 }
+
+#[test]
+fn restart_quits_to_start_again_unless_told_to_quit() {
+    let quits = |r: &mut Rig| -> Vec<bool> {
+        r.c.take_effects().iter().filter_map(|e| if let Effect::Quit { again } = e { Some(*again) } else { None }).collect()
+    };
+    // Nothing to remember: at once.
+    let mut r = Rig::new(|_| {});
+    assert!(r.with(|c| c.command(Command::Restart)).ok);
+    assert_eq!(quits(&mut r), [true]);
+    // Memory is saved first, as when quitting.
+    let mut r = Rig::new(|_| {});
+    r.c.st.memory_on = true;
+    r.c.st.session_dirty = true;
+    assert!(r.with(|c| c.command(Command::Restart)).ok);
+    assert!(quits(&mut r).is_empty());
+    // Asking again changes nothing; quitting is for good, and at once.
+    assert!(r.with(|c| c.command(Command::Restart)).ok);
+    assert!(quits(&mut r).is_empty());
+    r.with(|c| c.command(Command::Quit));
+    assert_eq!(quits(&mut r), [false]);
+    assert!(!r.with(|c| c.command(Command::Restart)).ok);
+    assert!(quits(&mut r).is_empty());
+}
+
+#[test]
+fn a_speed_out_of_range_is_refused() {
+    let mut r = Rig::new(|c| c.voice.speech_rate = 1.15);
+    assert_eq!(r.with(|c| c.command(Command::Speed { percent: None })).state.as_deref(), Some("115%"));
+    for percent in [0, 49, 201] {
+        assert!(!r.with(|c| c.command(Command::Speed { percent: Some(percent) })).ok);
+    }
+    assert_eq!(r.c.cfg.voice.speech_rate, 1.15);
+}

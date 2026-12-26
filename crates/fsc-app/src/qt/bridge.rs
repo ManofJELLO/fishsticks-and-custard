@@ -319,6 +319,11 @@ pub mod qobject {
         #[cxx_name = "trayOpening"]
         fn tray_opening(self: Pin<&mut Backend>);
 
+        /// The Qt tray icon was clicked, not for its menu.
+        #[qinvokable]
+        #[cxx_name = "trayClicked"]
+        fn tray_clicked(self: Pin<&mut Backend>);
+
         /// A Qt tray menu entry was chosen (its `act`).
         #[qinvokable]
         #[cxx_name = "trayActivate"]
@@ -605,6 +610,16 @@ impl qobject::Backend {
         });
     }
 
+    pub fn tray_clicked(self: Pin<&mut Self>) {
+        // There a click opens the menu, and may be told here as well.
+        if cfg!(target_os = "macos") {
+            return;
+        }
+        self.with_ctl(|c| {
+            c.command_from(fsc_core::ipc::Command::Toggle, crate::Asked::now("tray"));
+        });
+    }
+
     pub fn tray_activate(self: Pin<&mut Self>, act: i32) {
         if let Some(cmd) = self.as_ref().rust().tray.command(act) {
             self.with_ctl(|c| {
@@ -667,8 +682,9 @@ impl qobject::Backend {
                     self.as_mut().set_shown(false);
                     self.as_mut().hide_popup();
                 }
-                Effect::Quit => {
-                    eprintln!("fsc: quitting");
+                Effect::Quit { again } => {
+                    eprintln!("fsc: quitting{}", if again { ", to start again" } else { "" });
+                    crate::restart::when_done(again);
                     crate::platform::quit_watchdog();
                     qobject::quit_app();
                 }

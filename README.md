@@ -521,9 +521,9 @@ The icon is a custard fish: a taiyaki, the Japanese fish-shaped cake, torn in tw
 custard showing. It's white on a dark bar and black on a light one, with a faint outline
 that keeps it in sight if your bar doesn't match your theme.
 
-On Linux, click the icon to show or hide the popup, and right-click it for its menu. On a
-Mac it's in the menu bar, in one colour like the other icons there, and clicking it opens
-the menu. A red dot means the microphone is recording. A fishbone and a fez are available
+On Linux and Windows, click the icon to show or hide the popup, and right-click it for its
+menu. On a Mac it's in the menu bar, in one colour like the other icons there, and clicking
+it opens the menu. A red dot means the microphone is recording. A fishbone and a fez are available
 as well (see [Settings](#settings)).
 
 The menu:
@@ -535,6 +535,7 @@ The menu:
 | **Microphone** | Chooses which microphone to use. |
 | **Speak replies** | Chooses when replies are read aloud: when you talk (the default), always, or never. |
 | **Language** / **Voice** | Chooses the language it speaks and listens in, and the voice it uses. |
+| **Speech speed** | Chooses how fast it talks, from 50% to 200%, and says a few words so you can hear it. |
 | **My voice** | Learns your voice, so only you wake it and go on with a conversation, or forgets it (see [Recognising your voice](#recognising-your-voice)). |
 | **Live text** | Shows what you're saying as you say it, in the text field (downloads a 45 MB model for your language the first time; English, German, Spanish, Chinese and Vietnamese). |
 | **Agent** | Chooses which agent answers. Agents that aren't installed are greyed out. |
@@ -546,6 +547,7 @@ The menu:
 | **Settings…** | Opens your settings (see [Settings](#settings)). |
 | **Send performance report…** | Shows how quick FSC is on your computer, and sends that to its developer if you click **SEND** (see [Privacy](#privacy)). Up to 3 a day. |
 | **Analyze PC** | Finds out again which speech models your PC is fast enough for, and uses those. It does this by itself the first time it starts; do it yourself after changing hardware or a driver, or if it chose while the PC was busy. It can't hear you meanwhile (up to half a minute on a slow PC). |
+| **Restart** | Closes the assistant and starts it again, for changes to the settings file to take effect. It remembers what it would when you quit. If the file has a mistake in it, it says so and carries on instead. |
 | **Quit** | Closes the assistant. |
 
 Changes made from the menu take effect straight away and are saved.
@@ -591,6 +593,7 @@ full list.
 | `fsc mic [name]` | Lists microphones, or switches to one (`default` for the system's). |
 | `fsc speak [voice\|always\|never]` | Sets when replies are read aloud. |
 | `fsc language [code]` / `fsc voice [name]` | Lists the languages or voices, or switches. |
+| `fsc speed [percent]` | Shows how fast it talks, or changes it: 50 to 200, where 100 is the voice's own speed. |
 | `fsc my-voice [learn\|forget]` | Says whether it knows your voice, learns it, or forgets it (see [Recognising your voice](#recognising-your-voice)). |
 | `fsc memory` / `fsc forget` | Shows what it remembers, or deletes it. |
 | `fsc style [name]` | Shows the popup's style, or switches to `original`, `neumorphic`, `neubrutalism` or `acrylic`. |
@@ -603,6 +606,7 @@ full list.
 | `fsc report` | Quit the assistant first. Tests how fast this PC hears and speaks, then saves a report with that and with how quick it was in use: the popup coming up, the wake phrase, answers. Nothing you said is in it. |
 | `fsc setup-keys [--remove]` | Linux: puts the keys from `[keys]` in your desktop's shortcuts, or takes them out. |
 | `fsc autostart on\|off` | Linux: starts the assistant when you log in, or stops doing that. |
+| `fsc restart` | Closes the assistant and starts it again (see **Restart** above). |
 | `fsc quit` | Closes the assistant. |
 
 ## Desktops
@@ -867,8 +871,7 @@ The tray's **Settings…** opens [HyprCustard](https://github.com/ManofJELLO/hyp
 you have it installed, or your settings file, `config.toml` (see
 [Where things are kept](#where-things-are-kept)), in your text editor. If the file doesn't
 exist yet, it's created with every setting listed and commented out. Changes to the file
-take effect when you restart the assistant: `fsc quit`, then `fscd` (on a Mac, open the
-app again).
+take effect when you restart the assistant: **Restart** in the tray menu, or `fsc restart`.
 
 Some settings you might want to change:
 
@@ -1017,7 +1020,8 @@ quit it from the menu and open it again. To uninstall, run
 memory, models and log as well.
 
 **Arch Linux:** updates arrive with your normal `sudo pacman -Syu`. Afterwards, restart
-the assistant with `fsc quit`, then `fscd`. To uninstall, first run
+the assistant: **Restart** in its tray menu, or `fsc restart` (0.33 and earlier can't do
+that: `fsc quit`, then `fscd`). To uninstall, first run
 `fsc setup-keys --remove` and `fsc autostart off`, then
 `sudo pacman -Rns custard-fish`. Your settings and data stay in
 `~/.config/fsc` and `~/.local/share/fsc`. Delete those folders to remove them too.
@@ -1034,7 +1038,7 @@ shortcut in `shell:startup`, if you made one, then `%APPDATA%\fsc` and `%LOCALAP
 to remove your settings, memory, models and log as well.
 
 **Debian and Ubuntu:** updates arrive with your normal `sudo apt update && sudo apt upgrade`.
-Afterwards, restart it with `fsc quit`, then `fscd`. To uninstall, first run
+Afterwards, restart it as on Arch. To uninstall, first run
 `fsc setup-keys --remove` and `fsc autostart off`, then
 `sudo apt remove custard-fish`, and delete
 `/etc/apt/sources.list.d/custard-fish.sources` and

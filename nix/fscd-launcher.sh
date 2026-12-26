@@ -12,4 +12,7 @@ for v in $FSC_SAVED_VARS; do
         unset "FSC_BEFORE_$v"
     fi
 done
+# For a restart (fsc restart), which has to begin here again. As it was
+# called: through a profile's link, that is a newer version after an update.
+export FSC_LAUNCHER="$0"
 exec "@target@" "$@"

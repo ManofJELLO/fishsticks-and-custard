@@ -19,6 +19,12 @@ P.SystemTrayIcon {
     icon.mask: Backend.trayMask
     tooltip: Backend.trayTip.length > 0 ? "Custard Fish · " + Backend.trayTip : "Custard Fish"
 
+    // A left click opens the popup, or closes it, as on Linux. (Of a double
+    // click's two events, only the first counts. On macOS a click opens the menu.)
+    onActivated: (reason) => {
+        if (reason === P.SystemTrayIcon.Trigger) Backend.trayClicked()
+    }
+
     menu: P.Menu {
         id: menu
         onAboutToShow: {

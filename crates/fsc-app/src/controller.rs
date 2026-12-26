@@ -116,7 +116,8 @@ pub enum Effect {
     /// Put the popup up; `focus`: and type in its text field.
     Show { focus: bool },
     Hide,
-    Quit,
+    /// Quit, and start again if `again` (`fsc restart`).
+    Quit { again: bool },
     /// The status line's text.
     Meta(String),
     /// The colours changed.
@@ -400,6 +401,8 @@ struct State {
     memory_saving: bool,
     /// Quit requested; waiting for the memory save to finish.
     quitting: bool,
+    /// It's quitting to start again.
+    restarting: bool,
     /// Prompts that arrived while the agent was busy, oldest first. Each is
     /// sent once the turn before it, and its speech, are over.
     waiting: VecDeque<Waiting>,
@@ -672,6 +675,7 @@ impl Controller {
                 last_activity: None,
                 memory_saving: false,
                 quitting: false,
+                restarting: false,
                 waiting: VecDeque::new(),
                 added: VecDeque::new(),
                 asides: Vec::new(),
@@ -825,7 +829,7 @@ impl Controller {
                     self.hide();
                 }
             }
-            Timer::QuitAnyway => self.effects.push(Effect::Quit),
+            Timer::QuitAnyway => self.effects.push(Effect::Quit { again: self.st.restarting }),
             Timer::UpdateCheck => self.update_timer(),
             Timer::Checking(group) => {
                 if self.st.current.as_ref().is_some_and(|c| c.group == group)
@@ -972,7 +976,12 @@ impl Controller {
             Command::Update { install } => return self.update_command(install),
             Command::SendReport => return self.send_report(),
             Command::Analyze => return self.analyze(),
-            Command::Quit => self.quit(),
+            Command::Speed { percent } => return self.set_speed(percent),
+            Command::Restart => return self.restart(),
+            Command::Quit => {
+                self.st.restarting = false; // asked for after a restart, it's this that counts
+                self.quit();
+            }
         }
         Reply::ok()
     }
@@ -1149,7 +1158,7 @@ impl Controller {
                     self.flash_meta(tr("MEMORY NOT UPDATED"));
                 }
                 if self.st.quitting {
-                    self.effects.push(Effect::Quit);
+                    self.effects.push(Effect::Quit { again: self.st.restarting });
                 }
             }
             AgentEvent::Forgotten => self.flash_meta(tr("MEMORY CLEARED")),
@@ -2377,6 +2386,36 @@ impl Controller {
         }
     }
 
+    /// `fsc speed` and the tray's Speech speed menu.
+    fn set_speed(&mut self, percent: Option<u32>) -> Reply {
+        let Some(percent) = percent else { return Reply::state(format!("{}%", tray::percent(self.cfg.voice.speech_rate))) };
+        let rate = percent as f32 / 100.0;
+        if !(SPEED_RANGE.0..=SPEED_RANGE.1).contains(&rate) {
+            return Reply::err(format!("speed {percent}%? Use {:.0} to {:.0}", SPEED_RANGE.0 * 100.0, SPEED_RANGE.1 * 100.0));
+        }
+        let saved = self.talk_at(rate);
+        self.flash_meta(&fill("SPEECH SPEED: {pct}%", &[("pct", &percent.to_string())]));
+        // Let it be heard, whatever `speak` is set to, unless it's talking
+        // already or the mic would hear it.
+        let st = &self.st;
+        let mic = st.listening.is_some() || st.dictating.is_some() || st.learning.is_some();
+        if st.voice.tts && !(st.speaking || st.speech_pending || mic) {
+            self.speak(self.st.spoken.language().phrases.sample.to_string());
+        }
+        match saved {
+            Ok(()) => Reply::state(format!("speech speed: {percent}%")),
+            Err(e) => Reply::state(format!("speech speed: {percent}% until fscd restarts (not saved: {e:#})")),
+        }
+    }
+
+    /// Talk at `rate` from now on, and save it.
+    fn talk_at(&mut self, rate: f32) -> anyhow::Result<()> {
+        self.cfg.voice.speech_rate = rate;
+        self.audio.set_speed(rate);
+        self.push_tray();
+        Config::save_value("voice", "speech_rate", two_places(rate))
+    }
+
     fn set_style(&mut self, name: Option<String>) -> Reply {
         let Some(name) = name else { return Reply::state(self.cfg.ui.style.key()) };
         let Some(style) = Style::from_key(&name) else {
@@ -3131,6 +3170,32 @@ impl Controller {
 
     /// Quit, saving memory first if this session had any exchanges (or
     /// waiting for a save already under way).
+    /// `fsc restart` and the tray's Restart: quit as Quit does, saving what's
+    /// to be remembered, and start again. Not if that would fail: then
+    /// there'd be nothing left to say why.
+    fn restart(&mut self) -> Reply {
+        if self.st.quitting {
+            return if self.st.restarting { Reply::state("already restarting") } else { Reply::err("it's quitting") };
+        }
+        if let Err(e) = crate::restart::possible() {
+            let e = format!("{e:#}");
+            eprintln!("fsc: not restarted: {e}");
+            let said = fill("Couldn't restart: {e}", &[("e", e.trim())]);
+            notify(&said);
+            if !self.headless() {
+                self.st.spot_opened = false;
+                self.show(false);
+                self.history.push_item(Kind::Error, &format!("! {said}"));
+                self.effects.push(Effect::Scroll { force: true });
+            }
+            self.flash_meta_for(tr("COULDN'T RESTART"), Duration::from_secs(8));
+            return Reply::err(format!("not restarted: {e}"));
+        }
+        self.st.restarting = true;
+        self.quit();
+        Reply::state("restarting")
+    }
+
     fn quit(&mut self) {
         self.leave_asides(true);
         self.close_saved();
@@ -3138,7 +3203,7 @@ impl Controller {
         let wait = (st.memory_on && st.session_dirty || st.memory_saving) && !st.quitting;
         st.quitting = true;
         if !wait {
-            self.effects.push(Effect::Quit);
+            self.effects.push(Effect::Quit { again: self.st.restarting });
             return;
         }
         // Also when a save is already running (from an idle rotation), so
@@ -3314,9 +3379,7 @@ impl Controller {
             SpokenCommand::Faster | SpokenCommand::Slower => {
                 let up = c == SpokenCommand::Faster;
                 let v = step(self.cfg.voice.speech_rate, up, SPEED_STEP, SPEED_RANGE);
-                self.cfg.voice.speech_rate = v;
-                self.audio.set_speed(v);
-                if let Err(e) = Config::save_value("voice", "speech_rate", two_places(v)) {
+                if let Err(e) = self.talk_at(v) {
                     eprintln!("fsc: speech rate {v} until fscd restarts (not saved: {e:#})");
                 }
                 let pct = format!("{:.0}", v * 100.0);
@@ -4305,6 +4368,7 @@ impl Controller {
             language: st.spoken.code,
             voice: st.wanted.clone().unwrap_or_else(|| st.voice_name.clone()),
             fetching: st.fetching.clone(),
+            speed: tray::percent(self.cfg.voice.speech_rate),
             my_voice: st.my_voice,
             live_text: self.cfg.voice.live_text,
             live_fetching: st.live_fetching,

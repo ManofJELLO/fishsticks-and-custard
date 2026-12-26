@@ -130,7 +130,7 @@ pub fn exit_now(code: i32) -> ! {
 
 /// Once fscd has been told to quit, give it a while to do so, then end it
 /// anyway, so nothing stuck in its shutdown leaves it running unseen (and an
-/// update waiting for it). Exit code 0: it was asked to quit, so a service
+/// update, or a restart, waiting for it). Exit code 0: it was asked to quit, so a service
 /// manager shouldn't start it again.
 pub fn quit_watchdog() {
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -142,7 +142,7 @@ pub fn quit_watchdog() {
         std::thread::sleep(std::time::Duration::from_secs(10));
         eprintln!("fsc: still running 10s after quitting; ending it now");
         crate::server::cleanup();
-        exit_now(0);
+        crate::restart::end();
     });
 }
 

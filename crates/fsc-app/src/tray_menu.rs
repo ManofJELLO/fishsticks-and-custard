@@ -45,6 +45,8 @@ pub struct MenuState {
     /// The Piper voice in use, and one being downloaded (percent).
     pub voice: String,
     pub fetching: Option<(String, u32)>,
+    /// How fast it talks, in percent.
+    pub speed: u32,
     /// The user's voice is learned (`fsc my-voice`).
     pub my_voice: bool,
     /// `voice.live_text`, and its model's download (percent).
@@ -107,6 +109,7 @@ impl MenuState {
             language: cfg.voice.spoken().code,
             voice: cfg.voice.voice(),
             fetching: None,
+            speed: percent(cfg.voice.speech_rate),
             my_voice: fsc_audio::voice_learned().is_some(),
             live_text: cfg.voice.live_text,
             live_fetching: None,
@@ -194,6 +197,7 @@ pub fn items(muted: bool, m: &MenuState, mics: &Mics) -> Vec<Item> {
         speak_menu(m),
         language_menu(m),
         voice_menu(m),
+        speed_menu(m),
         my_voice_menu(m),
         live_text_item(m),
         Item::Separator,
@@ -208,17 +212,18 @@ pub fn items(muted: bool, m: &MenuState, mics: &Mics) -> Vec<Item> {
         action(tr("Settings…"), "preferences-system-symbolic", Command::Settings),
         report_item(m.report),
         analyze_item(m.analyzing),
+        action(tr("Restart"), "view-refresh-symbolic", Command::Restart),
         action(tr("Quit"), "", Command::Quit),
     ];
     // macOS and Windows: the popup follows the system's colours.
     if cfg!(target_os = "linux") {
-        let settings = items.len() - 4;
+        let settings = items.len() - 5;
         items.insert(settings, palette_menu(m));
     }
     // Windows: no package manager updates the zip (see `fsc_core::update`).
     if cfg!(windows) {
-        let quit = items.len() - 1;
-        items.insert(quit, update_item(&m.update));
+        let restart = items.len() - 2;
+        items.insert(restart, update_item(&m.update));
     }
     items
 }
@@ -391,6 +396,27 @@ fn voice_menu(m: &MenuState) -> Item {
     choice(titled("Voice", &label(&m.voice, false)), "audio-speakers-symbolic", Some(selected), options)
 }
 
+/// `voice.speech_rate` as the menu and `fsc speed` say it.
+pub fn percent(rate: f32) -> u32 {
+    (rate * 100.0).round() as u32
+}
+
+/// The speeds the menu offers, in percent.
+const SPEEDS: [u32; 8] = [50, 75, 90, 100, 110, 125, 150, 200];
+
+/// Speech speed ▸ 50% … 200%, and the one in use if it's another ("faster"
+/// and "slower", said aloud, go in steps of their own).
+fn speed_menu(m: &MenuState) -> Item {
+    let mut speeds = SPEEDS.to_vec();
+    if let Err(at) = speeds.binary_search(&m.speed) {
+        speeds.insert(at, m.speed);
+    }
+    let label = |s: u32| if s == 100 { tr("Normal").to_string() } else { format!("{s}%") };
+    let options = speeds.iter().map(|&s| Opt::new(label(s), Command::Speed { percent: Some(s) })).collect();
+    let selected = speeds.iter().position(|&s| s == m.speed);
+    choice(titled("Speech speed", &label(m.speed)), "media-seek-forward-symbolic", selected, options)
+}
+
 /// My voice ▸ Learn my voice… / Forget it: always both, the second greyed
 /// out until there's a voice to forget.
 fn my_voice_menu(m: &MenuState) -> Item {
@@ -441,6 +467,7 @@ mod tests {
             language: "en",
             voice: "en_GB-alan-medium".into(),
             fetching: None,
+            speed: 100,
             my_voice: false,
             live_text: false,
             live_fetching: None,
@@ -494,11 +521,30 @@ mod tests {
     }
 
     #[test]
-    fn the_update_item_sits_above_quit_on_windows_only() {
+    fn the_update_item_sits_above_restart_and_quit_on_windows_only() {
         let all = items(false, &state(), &Mics::default());
-        let above_quit = &all[all.len() - 2];
-        let is_update = matches!(above_quit, Item::Action { cmd: Command::Update { .. }, .. });
-        assert_eq!(is_update, cfg!(windows));
+        let last = |n: usize| match &all[all.len() - n] {
+            Item::Action { cmd, .. } => cmd.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!((last(2), last(1)), (Command::Restart, Command::Quit));
+        assert_eq!(matches!(last(3), Command::Update { .. }), cfg!(windows));
+    }
+
+    #[test]
+    fn the_speed_in_use_is_always_listed() {
+        let menu = |speed| match speed_menu(&MenuState { speed, ..state() }) {
+            Item::Choice { label, selected, options, .. } => (label, selected.unwrap(), options),
+            _ => panic!(),
+        };
+        let (label, at, options) = menu(100);
+        assert_eq!((label.as_str(), at, options.len()), ("Speech speed: Normal", 3, SPEEDS.len()));
+        assert_eq!(options[5].cmd, Some(Command::Speed { percent: Some(125) }));
+        // As "faster" leaves it, in its place among the others.
+        let (label, at, options) = menu(115);
+        assert_eq!((label.as_str(), at, options.len()), ("Speech speed: 115%", 5, SPEEDS.len() + 1));
+        assert_eq!(options[at].cmd, Some(Command::Speed { percent: Some(115) }));
+        assert_eq!(percent(1.15), 115);
     }
 
     #[test]
@@ -510,6 +556,7 @@ mod tests {
         let mics = Mics { now: vec![Microphone { id: "7".into(), name: "USB".into() }], ..Default::default() };
         m.report = ReportShown::Enough;
         m.analyzing = true;
+        m.speed = 115;
         assert_eq!(items(true, &m, &mics).len(), before);
     }
 

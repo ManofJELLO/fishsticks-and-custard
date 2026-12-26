@@ -21,6 +21,7 @@ mod log;
 mod outside;
 mod platform;
 mod qt;
+mod restart;
 mod screen;
 mod server;
 mod speech_text;
@@ -161,6 +162,7 @@ fn run() -> Result<()> {
     unsafe { std::env::remove_var("FSC_AUTOSTART") };
     // What the Nix package's wrapper changed, for the programs fscd starts.
     unsafe { fsc_core::own_env::adopt_launcher_notes() };
+    unsafe { restart::note() };
     fsc_audio::prepare_env();
     // For fscd's own Qt only: the programs it starts get these as they were.
     // (The QML imports QtQuick.Controls.Basic by name, so the user's
@@ -191,6 +193,7 @@ fn run() -> Result<()> {
         return dump_icons(dir);
     }
 
+    restart::wait_for_last();
     // Already running? Launching again (e.g. from a launcher) toggles the popup,
     // unless this copy was started at login (FSC_AUTOSTART, set by the Home
     // Manager service, or --autostart, from the Windows installer) while something else starts fscd too: nobody asked for
@@ -319,6 +322,7 @@ fn run() -> Result<()> {
             if !platform::quit_signal().await {
                 return;
             }
+            restart::when_done(false);
             let _ = tx.send(AppEvent::Command(Command::Quit, None, Asked::now("signal"))).await;
             platform::quit_signal().await;
             eprintln!("fsc: second signal, exiting now");
@@ -437,7 +441,8 @@ fn run() -> Result<()> {
     // running them, and their static destructors ran under it (fscd crashed
     // when quit within a second of starting). On Windows, too, exit can hang
     // in a library's teardown (see exit_now).
-    platform::exit_now(0)
+    // A restart starts the new fscd here.
+    restart::end()
 }
 
 /// The popup's icons (the microphone, the gear, the ticks) are a Nerd Font's,

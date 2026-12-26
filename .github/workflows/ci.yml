@@ -156,6 +156,29 @@ jobs:
       - name: App
         run: packaging/macos/build-app.sh "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)-ci" "$RUNNER_TEMP/app"
 
+      # The app runs, and another takes its place on `fsc restart`.
+      - name: Restart
+        shell: bash
+        run: |
+          bin="$RUNNER_TEMP/app/CustardFish.app/Contents/MacOS"
+          "$bin/fscd" > "$RUNNER_TEMP/fscd.out" 2>&1 &
+          first=$!
+          up() { for _ in $(seq 60); do "$bin/fsc" status > /dev/null 2>&1 && return; sleep 0.5; done; return 1; }
+          status=0
+          if up && "$bin/fsc" restart; then
+            for _ in $(seq 60); do kill -0 "$first" 2>/dev/null || break; sleep 0.5; done
+            if kill -0 "$first" 2>/dev/null; then echo "::error::fscd didn't quit"; status=1; fi
+            if up; then echo "restarted: $first -> $(pgrep -x fscd)"; else echo "::error::fscd didn't come back"; status=1; fi
+            [ "$(pgrep -x fscd | wc -l)" -eq 1 ] || { echo "::error::not one fscd running"; status=1; }
+          else
+            echo "::error::fscd didn't start, or wouldn't restart"; status=1
+          fi
+          "$bin/fsc" quit || true
+          sleep 3
+          cat "$RUNNER_TEMP/fscd.out"
+          find "$HOME/Library" "$HOME/.local" -name 'fscd.log*' -print -exec cat {} \; 2>/dev/null || true
+          exit "$status"
+
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: CustardFish-macos

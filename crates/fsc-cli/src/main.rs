@@ -134,6 +134,13 @@ enum Cmd {
         /// A name from the list (de_DE-thorsten-medium); `default` for the language's usual one
         name: Option<String>,
     },
+    /// Say how fast it talks, or change it (saved in config.toml)
+    Speed {
+        /// In percent, 50 to 200: 100 is the voice's own speed
+        percent: Option<u32>,
+    },
+    /// Quit the daemon and start it again (changes to config.toml need that)
+    Restart,
     /// Quit the daemon
     Quit,
     /// Bind the keys in [keys] (type, hold to talk) in this desktop's shortcuts:
@@ -314,6 +321,8 @@ fn main() -> ExitCode {
         Cmd::Report => return report::run(),
         Cmd::Look => Command::Look,
         Cmd::Analyze => Command::Analyze,
+        Cmd::Restart => Command::Restart,
+        Cmd::Speed { percent } => Command::Speed { percent },
         Cmd::Mcp => return mcp::run(),
         Cmd::Update { check: true } => return check_update(),
         Cmd::Update { check: false } => Command::Update { install: true },

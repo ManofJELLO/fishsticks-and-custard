@@ -61,6 +61,15 @@ pub fn drain() {
     }
 }
 
+/// Give stderr back what it was before `start`, for the fscd that takes this
+/// one's place (`restart`): the log's pipe ends with this one.
+#[cfg(unix)]
+pub fn undo() {
+    if STARTED.swap(false, Ordering::AcqRel) {
+        sys::undo();
+    }
+}
+
 /// Send stderr to the log from now on. Call it once, early, from the
 /// running daemon only (a second launch must not rotate the first one's
 /// log). On failure stderr is left as it was.
@@ -170,17 +179,27 @@ mod sys {
         // SAFETY: plain libc calls on descriptors we own; fd 2 is replaced
         // atomically by dup2, so no write to stderr is lost or misdirected.
         unsafe {
-            let terminal = if libc::isatty(2) == 1 {
-                let fd = libc::fcntl(2, libc::F_DUPFD_CLOEXEC, 3);
-                (fd >= 0).then(|| File::from(OwnedFd::from_raw_fd(fd)))
-            } else {
-                None
-            };
+            let fd = libc::fcntl(2, libc::F_DUPFD_CLOEXEC, 3);
+            let before = (fd >= 0).then(|| File::from(OwnedFd::from_raw_fd(fd)));
+            let terminal = if libc::isatty(2) == 1 { before.as_ref().and_then(|f| f.try_clone().ok()) } else { None };
             if libc::dup2(write.as_raw_fd(), 2) < 0 {
                 return Err(std::io::Error::last_os_error());
             }
+            let _ = BEFORE.set(before);
             Ok(terminal)
         }
+    }
+
+    /// What stderr was before `redirect` (`None`: closed).
+    static BEFORE: std::sync::OnceLock<Option<File>> = std::sync::OnceLock::new();
+
+    /// Point descriptor 2 back at what it was.
+    pub fn undo() {
+        let null = || std::fs::OpenOptions::new().write(true).open("/dev/null").ok();
+        let Some(before) = BEFORE.get() else { return };
+        let Some(file) = before.as_ref().and_then(|f| f.try_clone().ok()).or_else(null) else { return };
+        // SAFETY: as in `redirect`.
+        unsafe { libc::dup2(file.as_raw_fd(), 2) };
     }
 }
 

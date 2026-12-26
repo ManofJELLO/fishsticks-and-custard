@@ -178,6 +178,7 @@ mod tests {
                 language: "en",
                 voice: "en_GB-alan-medium".into(),
                 fetching: None,
+                speed: 100,
                 my_voice: false,
                 live_text: false,
                 live_fetching: None,
