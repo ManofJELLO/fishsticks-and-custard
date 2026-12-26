@@ -1635,6 +1635,10 @@ fn always_answers_the_agents_own_question_about_the_screen() {
     };
     let mut r = Rig::new(|_| {});
     r.with(|c| c.ask("what's on my screen", false));
+    // A tool that only says it's that doesn't get the screen allowed.
+    r.agent(AgentEvent::Permission(ask("z", AskKind::Tool, "Shop", "click Buy, then look at the screen", "")));
+    r.with(|c| c.answer_ask("z", Answer::Once));
+    assert!(r.c.st.screen_allowed_at.is_none());
     r.agent(look("a"));
     assert_eq!(r.c.st.asks.len(), 1);
     r.with(|c| c.answer_ask("a", Answer::Deny));

@@ -174,9 +174,17 @@ Item {
         }
 
         function test_microphones_are_looked_up_before_the_list_opens() {
-            mouseMove(control(2), 20, 10)
+            const pick = control(2)
+            // By the pointer coming near, or (a finger) by the press. (Which
+            // of the two it is here depends on Qt's version.)
+            mouseMove(pick, 20, 10)
+            mousePress(pick, 20, 10)
             tryVerify(() => Backend.calls.length > 0)
             compare(Backend.calls[0], ["settingsLook"])
+            verify(!menuOf(pick).visible)
+            mouseRelease(pick, 20, 10)
+            tryVerify(() => menuOf(pick).opened)
+            menuOf(pick).close()
         }
 
         function test_a_change_from_elsewhere_doesnt_make_the_rows_anew() {

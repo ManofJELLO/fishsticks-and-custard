@@ -2121,7 +2121,9 @@ impl Controller {
         }
         // The agent's own question about the screen tool (an ACP agent may
         // ask too): allowed, fscd won't ask again for it.
-        if self.st.asks.iter().any(|a| a.ask.id == id && is_screen_tool(&a.ask)) {
+        // Claude says which tool it is; another agent only what it's called.
+        let claude = self.st.agent == AgentKind::Claude;
+        if self.st.asks.iter().any(|a| a.ask.id == id && if claude { a.ask.screen } else { is_screen_tool(&a.ask) }) {
             self.may_look(id, answer);
         }
         if !self.answer_aside(id, answer) {

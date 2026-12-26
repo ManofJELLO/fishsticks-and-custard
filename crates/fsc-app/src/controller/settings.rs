@@ -118,6 +118,7 @@ impl Controller {
     pub fn settings_act(&mut self, act: i32, text: &str) -> String {
         let Some(change) = self.settings.as_ref().and_then(|o| o.acts.get(act)) else { return String::new() };
         let chosen = if let Change::Save(table, key, _) = &change { Some((*table, *key)) } else { None };
+        self.reread_settings(None); // what the change is checked against
         let done = match change {
             Change::Do(cmd) => told(self.command(cmd)),
             Change::OpenFile => told(self.open_settings_file()),
