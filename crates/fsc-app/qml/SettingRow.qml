@@ -346,28 +346,34 @@ Item {
                     const room = menu.options.length * menu.rowHeight - menu.availableHeight
                     list.contentY = Math.max(0, Math.min(room, pick.selected * menu.rowHeight - (menu.availableHeight - menu.rowHeight) / 2))
                 }
-                // A Style chosen in it lays the window out anew: the list
-                // stays where it is on the screen, to try the next one.
+                // While it's open the list stays where it is in the window: a
+                // Style chosen in it lays that out anew, and the next one can
+                // be tried. Seen to in each frame, once everything has its
+                // place in it. Only when the window is made another size
+                // does it go with its button.
                 property point spot
-                function mark() { menu.spot = pick.mapToItem(null, menu.x, menu.y) }
+                property size within
+                function mark() {
+                    menu.within = Qt.size(pick.Window.contentItem.width, pick.Window.contentItem.height)
+                    menu.spot = pick.mapToItem(null, menu.x, menu.y)
+                }
                 onOpened: menu.mark()
-                // The window made another size: the list went with its button.
+                function hold() {
+                    if (!menu.opened) return
+                    // (The contents: the window can say its new size first.)
+                    const all = pick.Window.contentItem
+                    const at = pick.mapToItem(null, menu.x, menu.y)
+                    if (all.width !== menu.within.width || all.height !== menu.within.height) {
+                        menu.mark()
+                    } else if (at.x !== menu.spot.x || at.y !== menu.spot.y) {
+                        menu.x += menu.spot.x - at.x
+                        menu.y += menu.spot.y - at.y
+                    }
+                }
                 Connections {
                     target: pick.Window.window
-                    enabled: menu.opened
-                    function onWidthChanged() { Qt.callLater(menu.mark) }
-                    function onHeightChanged() { Qt.callLater(menu.mark) }
-                }
-                Connections {
-                    target: Look
-                    enabled: menu.opened
-                    function onStyleChanged() { Qt.callLater(menu.stay) }
-                }
-                function stay() {
-                    if (!menu.opened) return
-                    const at = pick.mapFromItem(null, menu.spot.x, menu.spot.y)
-                    menu.x = at.x
-                    menu.y = at.y
+                    enabled: menu.visible
+                    function onAfterAnimating() { menu.hold() }
                 }
                 Connections {
                     target: pick
