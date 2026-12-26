@@ -46,6 +46,18 @@ pub struct FineCpu {
     pub wake: Option<Duration>,
 }
 
+impl FineCpu {
+    /// Timed again. The quicker times stay: when one's slower, the PC is busy,
+    /// and brief clips would be heard with less of the window from then on.
+    pub fn again(self, main: Duration, wake: Option<Duration>) -> Self {
+        let wake = match (self.wake, wake) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => b.or(a),
+        };
+        Self { main: self.main.min(main), wake }
+    }
+}
+
 /// The GPU was too slow.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct SlowGpu {
@@ -78,11 +90,12 @@ impl SlowCpu {
         (guess > SLOW_ON_CPU).then_some(Self { bigger: guess, smaller: took })
     }
 
-    /// Timed again, the smaller one takes `now`: `None` if the bigger one
+    /// Timed again, the smaller one takes `now` (kept if it's quicker: when
+    /// it isn't, the PC is busy). `None` if the bigger one
     /// would do after all, as when the CPU had been busy with something else
     /// while that was timed.
     pub fn again(&self, now: Duration) -> Option<Self> {
-        self.holds(now).then(|| Self { bigger: now.mul_f32(self.times()), smaller: now })
+        self.holds(now).then(|| if now < self.smaller { Self { bigger: now.mul_f32(self.times()), smaller: now } } else { *self })
     }
 
     /// How many times as long the bigger one takes.
@@ -168,14 +181,23 @@ mod tests {
         assert!(known.holds(ms(5000)));
         // Both were held up then.
         assert!(!known.holds(ms(300)));
-        // The new time is kept, and they compare as before.
-        let again = known.again(ms(3400)).unwrap();
-        assert!(again.smaller == ms(3400) && again.bigger > ms(11_900) && again.bigger < ms(12_100));
+        // A quicker time is kept, and they compare as before.
+        let again = known.again(ms(850)).unwrap();
+        assert!(again.smaller == ms(850) && again.bigger > ms(2990) && again.bigger < ms(3010));
+        assert_eq!(known.again(ms(3400)), Some(known));
         assert_eq!(known.again(ms(300)), None);
         // Right at the limit: it stays as it is.
         assert!(SlowCpu { bigger: ms(2100), smaller: ms(600) }.holds(ms(570)));
         // Only the bigger one was held up.
         assert!(!SlowCpu { bigger: ms(9000), smaller: ms(300) }.holds(ms(300)));
+    }
+
+    #[test]
+    fn a_busy_moment_doesnt_stay() {
+        let fine = FineCpu { main: ms(280), wake: Some(ms(300)) };
+        assert_eq!(fine.again(ms(800), Some(ms(900))), fine);
+        assert_eq!(fine.again(ms(200), Some(ms(900))), FineCpu { main: ms(200), wake: Some(ms(300)) });
+        assert_eq!(FineCpu { main: ms(1600), wake: None }.again(ms(300), None).main, ms(300));
     }
 
     #[test]

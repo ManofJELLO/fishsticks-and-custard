@@ -323,6 +323,8 @@ struct State {
     reports: reports::Reports,
     /// The audio engine is finding out how fast this PC is.
     analyzing: bool,
+    /// That's asked for, but something said is still being written out.
+    analyze_waits: bool,
     /// Every voice download running (one per voice: two would write the
     /// same file).
     downloads: Vec<String>,
@@ -629,6 +631,7 @@ impl Controller {
                 updates: updates::Updates::default(),
                 reports: reports::Reports::new(),
                 analyzing: false,
+                analyze_waits: false,
                 wanted: None,
                 unsaved: None,
                 downloads: Vec::new(),
@@ -1171,6 +1174,11 @@ impl Controller {
     }
 
     fn audio_event(&mut self, e: AudioEvent) {
+        self.heard_event(e);
+        self.begin_analysis();
+    }
+
+    fn heard_event(&mut self, e: AudioEvent) {
         if let AudioEvent::Cancelled = e {
             self.st.cancels_out = self.st.cancels_out.saturating_sub(1);
             if self.st.cancels_out == 0 {
@@ -2796,6 +2804,20 @@ impl Controller {
         if self.st.analyzing {
             return Reply::state("already analyzing this PC");
         }
+        self.st.analyzing = true;
+        self.st.analyze_waits = true;
+        self.push_tray();
+        self.begin_analysis();
+        Reply::state("analyzing this PC: it can't hear you for up to half a minute (`fsc log` says what it chose)")
+    }
+
+    /// Start the analysis that's asked for, once what's been said is written
+    /// out: that isn't to be lost.
+    fn begin_analysis(&mut self) {
+        if !self.st.analyze_waits || self.st.transcribing || self.st.dictating.as_ref().is_some_and(|d| d.heard) {
+            return;
+        }
+        self.st.analyze_waits = false;
         if self.st.dictating.is_some() {
             self.stop();
         }
@@ -2804,14 +2826,11 @@ impl Controller {
         // A reply on its way still arrives, as text.
         self.hush();
         self.st.voice_turn = false;
-        self.st.analyzing = true;
         self.audio.analyze();
         if !self.headless() {
             self.show(false);
         }
         self.flash_meta_for(tr("ANALYZING YOUR PC · ONE MOMENT"), Duration::from_secs(120));
-        self.push_tray();
-        Reply::state("analyzing this PC: it can't hear you for up to half a minute (`fsc log` says what it chose)")
     }
 
     fn stop_learning(&mut self) {
@@ -3170,7 +3189,8 @@ impl Controller {
         self.asked = Some(Asked::now("wake phrase"));
         self.show(false);
         self.asked = None;
-        let start_conversation = self.cfg.voice.conversation && !self.st.conversation;
+        // (Not while this PC is analyzed: nobody would be listening.)
+        let start_conversation = self.cfg.voice.conversation && !self.st.conversation && !self.st.analyzing;
         self.st.empty_follow_ups = 0;
         if start_conversation {
             self.st.conversation = true;

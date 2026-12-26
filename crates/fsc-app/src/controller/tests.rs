@@ -1358,6 +1358,33 @@ fn analyzing_the_pc_is_asked_for_once_at_a_time() {
 }
 
 #[test]
+fn analyzing_waits_for_what_was_said() {
+    let mut r = Rig::new(|_| {});
+    r.c.st.voice = Voice { stt: true, tts: true, loaded: true };
+    let asked = |r: &mut Rig| r.told().1.contains(&"analyze");
+    // A dictation that's being typed.
+    r.with(|c| c.command(Command::Dictate));
+    r.audio(AudioEvent::Transcribing);
+    r.with(|c| c.command(Command::Analyze));
+    assert!(r.c.st.analyzing && r.c.st.dictating.is_some() && !asked(&mut r));
+    r.audio(AudioEvent::Dictated(String::new()));
+    assert!(r.c.st.dictating.is_none() && asked(&mut r));
+    r.audio(AudioEvent::Analyzed(Some(true)));
+    // A question.
+    r.with(|c| c.command(Command::Listen));
+    r.audio(AudioEvent::Transcribing);
+    r.with(|c| c.command(Command::Analyze));
+    assert!(!asked(&mut r));
+    r.audio(AudioEvent::Transcript("what time is it".into()));
+    let (agent, audio) = r.told();
+    assert!(agent.iter().any(|t| t.contains("what time is it")), "{agent:?}");
+    assert!(audio.contains(&"analyze"));
+    // Woken just before: no conversation without anyone listening.
+    r.audio(AudioEvent::Wake { command: None });
+    assert!(!r.c.st.conversation && r.c.st.listening.is_none());
+}
+
+#[test]
 fn a_report_goes_only_with_a_click_on_send() {
     let gathered = || ReportEvent::Gathered(r#"{"format":1,"system":"Test OS"}"#.into());
     let card = |r: &Rig| r.c.history.get(r.c.history.last(Kind::Ask).unwrap()).unwrap().card.clone();
