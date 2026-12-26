@@ -5,7 +5,7 @@
 #   cd packaging/arch && makepkg -si
 
 pkgname=custard-fish
-pkgver=0.34.0
+pkgver=0.35.0
 pkgrel=1
 pkgdesc="Voice desktop assistant for Wayland desktops on Claude, Codex, Antigravity or OpenCode (wake word, push-to-talk, tray)"
 arch=(x86_64)
