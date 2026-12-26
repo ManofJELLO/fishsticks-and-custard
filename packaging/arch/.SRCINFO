@@ -1,6 +1,6 @@
 pkgbase = custard-fish
 	pkgdesc = Voice desktop assistant for Wayland desktops on Claude, Codex, Antigravity or OpenCode (wake word, push-to-talk, tray)
-	pkgver = 0.35.0
+	pkgver = 0.36.0
 	pkgrel = 1
 	url = https://github.com/ManofJELLO/custard-fish
 	install = custard-fish.install
@@ -37,12 +37,12 @@ pkgbase = custard-fish
 	optdepends = codex-acp: Codex (ChatGPT) as the agent (AUR; needs nodejs)
 	optdepends = antigravity-cli: Antigravity (Google) as the agent (AUR)
 	optdepends = opencode: OpenCode (free models, or your own providers) as the agent
-	provides = fishsticks-and-custard=0.35.0
+	provides = fishsticks-and-custard=0.36.0
 	conflicts = fishsticks-and-custard
 	replaces = fishsticks-and-custard
 	options = !lto
 	options = !debug
-	source = custard-fish::git+https://github.com/ManofJELLO/custard-fish.git#tag=v0.35.0
+	source = custard-fish::git+https://github.com/ManofJELLO/custard-fish.git#tag=v0.36.0
 	sha256sums = SKIP
 
 pkgname = custard-fish
