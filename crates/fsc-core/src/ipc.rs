@@ -127,6 +127,10 @@ pub struct Reply {
     pub state: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Done, but not saved, and why: for fscd's own settings window. (`state`
+    /// says so as well.)
+    #[serde(skip)]
+    pub unsaved: Option<String>,
 }
 
 impl Reply {
@@ -134,10 +138,14 @@ impl Reply {
         Reply { ok: true, ..Default::default() }
     }
     pub fn state(s: impl Into<String>) -> Self {
-        Reply { ok: true, state: Some(s.into()), error: None }
+        Reply { ok: true, state: Some(s.into()), ..Default::default() }
     }
     pub fn err(e: impl ToString) -> Self {
-        Reply { ok: false, state: None, error: Some(e.to_string()) }
+        Reply { ok: false, error: Some(e.to_string()), ..Default::default() }
+    }
+    /// What was done, though the settings file couldn't be written.
+    pub fn unsaved(done: impl std::fmt::Display, e: &anyhow::Error) -> Self {
+        Reply { unsaved: Some(format!("{e:#}")), ..Self::state(format!("{done} (not saved: {e:#})")) }
     }
 }
 

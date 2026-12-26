@@ -9,6 +9,8 @@ Button {
     id: button
 
     property bool primary: false
+    // Between the letters.
+    property real tracking: 2
 
     focusPolicy: Qt.NoFocus
     leftPadding: 16
@@ -24,9 +26,13 @@ Button {
         text: button.text
         font.family: Backend.fontFamily
         font.pixelSize: 11
-        font.letterSpacing: 2
+        font.letterSpacing: button.tracking
         font.bold: Look.brutal
         color: Look.original ? (button.primary ? Backend.accentText : button.fg(0.95)) : face.text
+        // Where the button's width is set: smaller, then cut short.
+        fontSizeMode: Text.HorizontalFit
+        minimumPixelSize: 9
+        elide: Text.ElideRight
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
     }
@@ -34,6 +40,7 @@ Button {
     background: Face {
         id: face
         hovered: button.hovered
+        ringed: button.visualFocus
         down: button.down
         primary: button.primary
     }

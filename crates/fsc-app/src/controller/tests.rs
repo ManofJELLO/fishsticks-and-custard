@@ -1583,3 +1583,59 @@ fn a_closed_settings_window_does_nothing() {
         assert!(!c.take_effects().iter().any(|e| matches!(e, Effect::Settings { .. })));
     });
 }
+
+#[test]
+fn saving_turned_off_and_on_mid_conversation_mixes_nothing_up() {
+    let dir = std::env::temp_dir().join(format!("fsc-test-unsaved-{}", std::process::id()));
+    let mut r = Rig::new(|c| {
+        c.history.save = true;
+        c.history.local = false;
+        c.agent.memory_path = Some(dir.clone());
+    });
+    let turn = |r: &mut Rig, q: &str, a: &str, midway: Option<bool>| {
+        r.with(|c| c.ask(q, false));
+        if let Some(save) = midway {
+            let mut file = r.c.cfg.clone();
+            file.history.save = save;
+            r.with(|c| c.go_by(&file));
+        }
+        r.agent(AgentEvent::TextDelta(a.into()));
+        r.agent(done(false));
+    };
+    turn(&mut r, "one", "First.", None);
+    turn(&mut r, "two", "Second.", Some(false));
+    turn(&mut r, "three", "Third.", None);
+    turn(&mut r, "four", "Fourth.", Some(true));
+    // (Their files are named by the second they were begun in.)
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    turn(&mut r, "five", "Fifth.", None);
+    let mut saved: Vec<(String, String)> = Vec::new();
+    for s in fsc_core::conversations::list(&fsc_core::conversations::dir(&r.c.cfg)) {
+        saved.extend(fsc_core::conversations::read(&s.path).unwrap().into_iter().map(|e| (e.question, e.answer)));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    saved.sort();
+    assert_eq!(saved, [("five".into(), "Fifth.".into()), ("one".to_string(), "First.".to_string())]);
+}
+
+#[test]
+fn always_answers_the_agents_own_question_about_the_screen() {
+    use config::ScreenTool;
+    let look = |id: &str| AgentEvent::Permission(ask(id, AskKind::Tool, "Screen", "look at your screen", ""));
+    let mut r = Rig::new(|_| {});
+    r.with(|c| c.ask("what's on my screen", false));
+    r.agent(look("a"));
+    assert_eq!(r.c.st.asks.len(), 1);
+    r.with(|c| c.answer_ask("a", Answer::Deny));
+    r.told();
+    let mut file = r.c.cfg.clone();
+    file.context.screen_tool = ScreenTool::Always;
+    r.with(|c| c.go_by(&file));
+    r.agent(look("b"));
+    assert!(r.c.st.asks.is_empty());
+    let told = r.told().0;
+    assert!(told.iter().any(|t| t.contains('b') && t.contains("Once")), "{told:?}");
+    // Anything else is still asked about.
+    r.permission("c");
+    assert_eq!(r.c.st.asks.len(), 1);
+}

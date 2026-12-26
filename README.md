@@ -874,6 +874,10 @@ Most changes count at once; for the few that don't, the window says so, and has 
 installed, **Settings…** opens that instead; `fsc settings --own` opens the app's own
 window anyway.
 
+If you ran `fsc setup-keys` with version 0.34 or older on Hyprland, Sway, niri or COSMIC,
+run it again: the window rule it wrote for the popup would also take hold of the settings
+window.
+
 All the settings are in a file, `config.toml` (see
 [Where things are kept](#where-things-are-kept)). **This computer ▸ Open the file** in the
 window opens it in your text editor. If it doesn't exist yet, it's created with every

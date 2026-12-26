@@ -17,6 +17,8 @@ use fsc_core::config::Config;
 
 /// The popup's window class / app id, for the rules that float it.
 const APP_ID: &str = "dev.fsc.FishsticksAndCustard";
+/// The popup's title: the settings window has the same id, and another title.
+const POPUP: &str = "Custard Fish";
 /// The first line of every file this command writes.
 const MARK: &str = "Written by `fsc setup-keys` from [keys] in fsc's settings; `fsc setup-keys --remove` takes it away.";
 const GNOME_SCHEMA: &str = "org.gnome.settings-daemon.plugins.media-keys";
@@ -1030,7 +1032,7 @@ fn hyprland(env: &Env, keys: &Keys) -> Result<Plan> {
     }
     text += &format!(
         "\n-- The popup (ui.surface = \"window\") floats, top-centre, on every workspace.\n\
-         hl.window_rule({{\n    name  = \"fsc-setup-keys-window\",\n    match = {{ class = \"^({})$\" }},\n    \
+         hl.window_rule({{\n    name  = \"fsc-setup-keys-window\",\n    match = {{ class = \"^({})$\", title = \"^({POPUP})$\" }},\n    \
          float = true,\n    pin   = true,\n    move  = \"(monitor_w*0.5-window_w*0.5) 80\",\n}})\n",
         APP_ID.replace('.', "\\\\.")
     );
@@ -1138,7 +1140,7 @@ fn sway(env: &Env, keys: &Keys) -> Result<Plan> {
     }
     text += &format!(
         "\n# The popup (ui.surface = \"window\") floats on every workspace.\n\
-         for_window [app_id=\"^{APP_ID}$\"] floating enable, sticky enable\n"
+         for_window [app_id=\"^{APP_ID}$\" title=\"^{POPUP}$\"] floating enable, sticky enable\n"
     );
     plan.changes.push(Change::Write { path: file.clone(), text });
     plan.changes.push(Change::AddLine { path: main.clone(), line: sway_include(&file), seed });
@@ -1245,7 +1247,7 @@ fn niri(env: &Env, keys: &Keys) -> Result<Plan> {
     }
     text += &format!(
         "}}\n\n// The popup (ui.surface = \"window\") opens floating.\nwindow-rule {{\n    \
-         match app-id=r#\"^{}$\"#\n    open-floating true\n}}\n",
+         match app-id=r#\"^{}$\"# title=r#\"^{POPUP}$\"#\n    open-floating true\n}}\n",
         APP_ID.replace('.', "\\.")
     );
     plan.changes.push(Change::Write { path: file, text });
@@ -1560,7 +1562,7 @@ fn cosmic(env: &Env, keys: &Keys) -> Result<Plan> {
     let rules_path = cosmic_rules(env);
     let mut rules: Vec<String> = cosmic_entries(&rules_path, '[', ']')?.into_iter().filter(|e| !cosmic_ours(e)).collect();
     rules.push(format!(
-        "(appid: \"^{}$\", title: \".*\", enabled: true)",
+        "(appid: \"^{}$\", title: \"^{POPUP}$\", enabled: true)",
         APP_ID.replace('.', "\\\\.")
     ));
     plan.changes.push(Change::Edit {

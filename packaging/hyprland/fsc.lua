@@ -7,10 +7,10 @@
 -- Window mode (ui.surface = "window", the default) -----------------------
 -- The popup is a normal window with class dev.fsc.FishsticksAndCustard, so
 -- your border, shadow, rounding, blur, opacity and animations all apply.
--- Float it, keep it on every workspace, and put it top-centre.
+-- (Its title keeps the rule off the settings window.) Float it, keep it on every workspace, and put it top-centre.
 hl.window_rule({
     name  = "fsc-window",
-    match = { class = "^(dev\\.fsc\\.FishsticksAndCustard)$" },
+    match = { class = "^(dev\\.fsc\\.FishsticksAndCustard)$", title = "^(Custard Fish)$" },
 
     float = true,
     pin   = true,

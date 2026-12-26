@@ -43,6 +43,7 @@ fn main() {
             "qml/PillButton.qml",
             "qml/Popup.qml",
             "qml/Raised.qml",
+            "qml/ScrollBy.qml",
             "qml/SettingRow.qml",
             "qml/Settings.qml",
             "qml/SettingsWindow.qml",

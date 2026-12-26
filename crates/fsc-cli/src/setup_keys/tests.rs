@@ -161,7 +161,7 @@ fn hyprland_binds_and_takes_them_back() {
     let ours = s.read(".config/hypr/fsc-keys.lua");
     assert!(ours.contains("hl.bind(\"ALT + A\", hl.dsp.exec_cmd(\"fsc type\"))"));
     assert!(ours.contains("hl.bind(\"ALT + SHIFT + A\", hl.dsp.exec_cmd(\"fsc release\"), { release = true })"));
-    assert!(ours.contains("class = \"^(dev\\\\.fsc\\\\.FishsticksAndCustard)$\""));
+    assert!(ours.contains("class = \"^(dev\\\\.fsc\\\\.FishsticksAndCustard)$\", title = \"^(Custard Fish)$\""));
     assert!(s.read(".config/hypr/hyprland.lua").contains("dofile("));
     // Again: same files, one include line.
     apply_files(&binding(Desktop::Hyprland, &s.env, &keys()).unwrap().changes);
@@ -220,7 +220,7 @@ fn sway_binds_with_release_and_resolves_mod() {
     let ours = s.read(".config/sway/fsc-keys");
     assert!(ours.contains("bindsym Mod1+a exec fsc type\n"));
     assert!(ours.contains("bindsym --release Mod1+Shift+a exec fsc release\n"));
-    assert!(ours.contains("for_window [app_id=\"^dev.fsc.FishsticksAndCustard$\"] floating enable, sticky enable"));
+    assert!(ours.contains("for_window [app_id=\"^dev.fsc.FishsticksAndCustard$\" title=\"^Custard Fish$\"] floating enable, sticky enable"));
     apply_files(&removal(Desktop::Sway, &s.env).unwrap().changes);
     assert_eq!(s.read(".config/sway/config"), own);
 
@@ -241,7 +241,7 @@ fn niri_binds_through_an_include() {
     apply_files(&plan.changes);
     let ours = s.read(".config/niri/fsc.kdl");
     assert!(ours.contains("Alt+A hotkey-overlay-title=\"Custard Fish: type\" { spawn \"fsc\" \"type\"; }"));
-    assert!(ours.contains("match app-id=r#\"^dev\\.fsc\\.FishsticksAndCustard$\"#"));
+    assert!(ours.contains("match app-id=r#\"^dev\\.fsc\\.FishsticksAndCustard$\"# title=r#\"^Custard Fish$\"#"));
     assert!(s.read(".config/niri/config.kdl").ends_with("\ninclude \"fsc.kdl\"\n"));
     apply_files(&removal(Desktop::Niri, &s.env).unwrap().changes);
     assert_eq!(s.read(".config/niri/config.kdl"), own);
@@ -360,7 +360,7 @@ fn cosmic_keeps_the_users_shortcuts() {
     assert_eq!(entries[3], "(modifiers: [Alt], key: \"s\"): Spawn(\"fsc look\")");
     assert_eq!(entries[4], "(modifiers: [Alt, Shift], key: \"d\"): Spawn(\"fsc dictate\")");
     let rules = s.read(".config/cosmic/com.system76.CosmicSettings.WindowRules/v1/tiling_exception_custom");
-    assert_eq!(rules, "[\n    (appid: \"^dev\\\\.fsc\\\\.FishsticksAndCustard$\", title: \".*\", enabled: true),\n]\n");
+    assert_eq!(rules, "[\n    (appid: \"^dev\\\\.fsc\\\\.FishsticksAndCustard$\", title: \"^Custard Fish$\", enabled: true),\n]\n");
     // Again: replaced, not added twice.
     apply_files(&binding(Desktop::Cosmic, &s.env, &keys()).unwrap().changes);
     assert_eq!(ron_entries(&s.read(custom), '{', '}').unwrap().len(), 6);

@@ -15,6 +15,8 @@ Item {
     // The text field: pressed in, ringed while it has the keyboard.
     property bool field: false
     property bool focused: false
+    // A button the Tab key went to.
+    property bool ringed: false
 
     readonly property real shift: raised.visible ? raised.shift : 0
     // The label's colour on it.
@@ -35,8 +37,8 @@ Item {
                ? Qt.rgba(Backend.accent.r, Backend.accent.g, Backend.accent.b, face.hovered ? 0.85 : 1.0)
                : face.field ? face.fg(0.04)
                : (face.hovered ? face.fg(0.04) : "transparent")
-        border.width: 1
-        border.color: face.primary ? Backend.accent
+        border.width: face.ringed ? 2 : 1
+        border.color: face.ringed ? face.fg(0.95) : face.primary ? Backend.accent
                       : (face.hovered || face.focused) ? face.fg(0.55) : face.fg(0.22)
     }
 
@@ -47,7 +49,7 @@ Item {
         sunk: (face.field && !Look.wellsRaised) || (!Look.brutal && face.down)
         pressed: face.down
         hovered: face.hovered && !face.field
-        ring: face.field && face.focused
+        ring: face.ringed || (face.field && face.focused)
         radius: Look.brutal ? 0 : face.field ? Look.radiusSmall : height / 2
         depth: face.field ? (sunk ? Look.depthInset : Look.depthSmall)
                : Look.brutal ? Look.depthSmall

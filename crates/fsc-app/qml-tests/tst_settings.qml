@@ -8,6 +8,7 @@ Item {
     height: 200
 
     Settings { id: maker }
+    Window { id: other; width: 100; height: 100 }
 
     TestCase {
         id: t
@@ -31,7 +32,7 @@ Item {
                 { title: "Talking", rows: [
                     { kind: "text", label: "Wake phrase", note: "What you say.", enabled: true, act: 1, value: t.phrase },
                     { kind: "switch", label: "Interrupt", note: "", enabled: true, act: 2, on: true },
-                    { kind: "pick", label: "Microphone", note: "", enabled: true, selected: 0,
+                    { kind: "pick", label: "Microphone", note: "", enabled: true, fresh: true, selected: 0,
                       options: t.mics.map((m, i) => ({ label: m, enabled: true, act: 50 + (m === "USB" ? 1 : m === "New" ? 2 : 0) })) },
                     { kind: "buttons", label: "My voice", note: "", enabled: true,
                       options: [{ label: "Learn", enabled: true, act: 3 }, { label: "Forget", enabled: false, act: 4 }] },
@@ -52,6 +53,7 @@ Item {
             Backend.showSettings()
             tryVerify(() => maker.window && maker.window.visible)
             waitForRendering(maker.window.contentItem, 300)
+            tryVerify(() => maker.window.active)
             Backend.calls = []
         }
         function cleanup() {
@@ -94,11 +96,13 @@ Item {
             field.text = "x"
             keyClick(Qt.Key_Return)
             compare(rows()[0].problem, "too short")
+            compare(maker.window.problem, "too short")
             compare(field.text, "x")
             // Esc gives back what it was, and leaves the window up.
             keyClick(Qt.Key_Escape)
             compare(field.text, "custard fish")
             compare(rows()[0].problem, "")
+            compare(maker.window.problem, "")
             verify(maker.window.visible)
             keyClick(Qt.Key_Escape)
             tryVerify(() => maker.window === null)
@@ -111,6 +115,41 @@ Item {
             field.text = "hey you"
             maker.window.close()
             compare(Backend.calls[0], ["settingsAct", 1, "hey you"])
+        }
+
+        function test_whats_wrong_moves_nothing() {
+            const at = () => rows().map(r => r.mapToItem(null, 0, 0).y + ":" + r.height).join()
+            const before = at()
+            Backend.problem = "a long story about what is wrong with this, ".repeat(6)
+            mouseClick(control(1))
+            waitForRendering(maker.window.contentItem, 300)
+            verify(maker.window.problem !== "")
+            compare(at(), before)
+        }
+
+        // Another window has the keyboard: what's half typed waits.
+        function test_half_typed_text_waits_while_youre_elsewhere() {
+            const field = control(0)
+            mouseClick(field)
+            field.text = "hey"
+            other.show()
+            other.requestActivate()
+            tryVerify(() => !maker.window.active)
+            compare(Backend.calls, [])
+            compare(field.text, "hey")
+            maker.window.requestActivate()
+            tryVerify(() => maker.window.active)
+            compare(Backend.calls, [["settingsSeen"]])
+            field.text = "hey you"
+            keyClick(Qt.Key_Return)
+            compare(Backend.calls[1], ["settingsAct", 1, "hey you"])
+            other.close()
+        }
+
+        function test_microphones_are_looked_up_before_the_list_opens() {
+            mouseMove(control(2), 20, 10)
+            tryVerify(() => Backend.calls.length > 0)
+            compare(Backend.calls[0], ["settingsLook"])
         }
 
         function test_a_change_from_elsewhere_doesnt_make_the_rows_anew() {
@@ -192,6 +231,33 @@ Item {
             // Another page starts at its top.
             mouseClick(tabs()[0])
             compare(v.contentY, 0)
+        }
+
+        // By a finger too, though it starts on a control.
+        function test_the_page_scrolls_by_touch() {
+            mouseClick(tabs()[1])
+            wait(50)
+            waitForRendering(maker.window.contentItem, 300)
+            const v = view()
+            const on = control(4)
+            Backend.calls = []
+            const touch = touchEvent(on)
+            touch.press(0, on, 20, 10).commit()
+            for (let y = 0; y >= -120; y -= 20) touch.move(0, on, 20, 10 + y).commit()
+            touch.release(0, on, 20, -110).commit()
+            verify(v.contentY > 0)
+            compare(Backend.calls, [])
+        }
+
+        // With the Tab key, you can see which button you're at.
+        function test_a_button_shows_it_has_the_keyboard() {
+            const learn = find(rows()[3], i => i.primary !== undefined && i.option !== undefined)[0]
+            mouseClick(control(1))
+            verify(!learn.background.ringed)
+            keyClick(Qt.Key_Tab)
+            keyClick(Qt.Key_Tab)
+            verify(learn.activeFocus)
+            verify(learn.background.ringed)
         }
 
         function test_restart() {

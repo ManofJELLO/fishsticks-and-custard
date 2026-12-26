@@ -346,6 +346,16 @@ pub mod qobject {
         #[cxx_name = "settingsAct"]
         fn settings_act(self: Pin<&mut Backend>, act: i32, text: &QString) -> QString;
 
+        /// It has the keyboard again: show things as they are now.
+        #[qinvokable]
+        #[cxx_name = "settingsSeen"]
+        fn settings_seen(self: Pin<&mut Backend>);
+
+        /// A `fresh` list is about to be opened: look up what it offers.
+        #[qinvokable]
+        #[cxx_name = "settingsLook"]
+        fn settings_look(self: Pin<&mut Backend>);
+
         /// Its Restart.
         #[qinvokable]
         #[cxx_name = "settingsRestart"]
@@ -654,6 +664,15 @@ impl qobject::Backend {
         QString::from(&self.with_ctl(|c| c.settings_act(act, &text)))
     }
 
+    pub fn settings_seen(mut self: Pin<&mut Self>) {
+        self.as_mut().with_ctl(Controller::settings_seen);
+        self.settings_look();
+    }
+
+    pub fn settings_look(self: Pin<&mut Self>) {
+        self.tray_opening(); // the microphones there are now
+    }
+
     pub fn settings_restart(self: Pin<&mut Self>) {
         self.with_ctl(|c| {
             c.command(fsc_core::ipc::Command::Restart);
@@ -786,7 +805,7 @@ impl qobject::Backend {
                         self.as_mut().set_past_enabled(true);
                     }
                     if show {
-                        self.as_mut().tray_opening(); // the microphones there are now
+                        self.as_mut().settings_look();
                         self.as_mut().show_settings();
                     }
                 }

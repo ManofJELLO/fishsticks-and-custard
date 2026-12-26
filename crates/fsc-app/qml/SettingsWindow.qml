@@ -20,9 +20,13 @@ Window {
 
     readonly property var shown: Backend.settings === "" ? ({ pages: [], restart: false }) : JSON.parse(Backend.settings)
     property int page: 0
+    // What's wrong with the last change.
+    property string problem: ""
+    property bool leaving: false
     readonly property var rows: win.shown.pages[win.page]?.rows ?? []
 
-    title: "Custard Fish"
+    // Not the popup's: desktops' rules for that go by its title.
+    title: Backend.tr("Settings…", Backend.lang).replace("…", "").trim() + " · Custard Fish"
     flags: Qt.Window
     visible: false
     width: 760
@@ -43,12 +47,14 @@ Window {
 
     function leave() {
         // What's still being typed counts, as it does when you click elsewhere.
+        win.leaving = true
         root.forceActiveFocus()
         win.visible = false
         // Not at once: this may be one of its own controls' doing.
         Qt.callLater(win.gone)
     }
 
+    onActiveChanged: if (win.active) Backend.settingsSeen()
     onClosing: (close) => {
         close.accepted = false
         win.leave()
@@ -98,7 +104,8 @@ Window {
                             id: tabFace
                             anchors.fill: parent
                             visible: tab.chosen || tab.hovered || tab.visualFocus
-                            hovered: tab.hovered || tab.visualFocus
+                            hovered: tab.hovered
+                            ringed: tab.visualFocus
                             down: tab.down || (tab.chosen && !Look.brutal)
                         }
                         // The one accent there is, for where you are.
@@ -113,6 +120,7 @@ Window {
                         }
                     }
                     onClicked: {
+                        win.problem = ""
                         root.forceActiveFocus() // what's being typed is saved first
                         if (tab.chosen) return
                         win.page = -1 // the old page's rows go
@@ -131,8 +139,7 @@ Window {
             contentWidth: width
             contentHeight: list.height + 40
             boundsBehavior: Flickable.StopAtBounds
-            // By the wheel, a finger or the bar; not by dragging a control.
-            acceptedButtons: Qt.NoButton
+            interactive: false
             C.ScrollBar.vertical: C.ScrollBar {
                 policy: view.contentHeight > view.height ? C.ScrollBar.AlwaysOn : C.ScrollBar.AlwaysOff
                 contentItem: Rectangle {
@@ -150,6 +157,7 @@ Window {
                     view.contentY = Math.min(view.contentHeight - view.height, y + item.height + 20 - view.height)
             }
 
+            ScrollBy { view: view }
             Column {
                 id: list
                 x: 12
@@ -164,6 +172,8 @@ Window {
                         required property int index
                         width: list.width
                         row: win.rows[index] ?? null
+                        leaving: win.leaving
+                        onChanged: win.problem = problem
                         onReached: (item) => view.reveal(item)
                     }
                 }
@@ -183,15 +193,15 @@ Window {
             Text {
                 anchors { left: parent.left; right: again.left; rightMargin: 16; verticalCenter: parent.verticalCenter }
                 // Its place is kept.
-                opacity: win.shown.restart ? 1 : 0
-                text: Backend.tr("Some of your changes count once it has restarted.", Backend.lang)
+                opacity: win.problem !== "" || win.shown.restart ? 1 : 0
+                text: win.problem !== "" ? win.problem : Backend.tr("Some of your changes count once it has restarted.", Backend.lang)
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
-                maximumLineCount: 2
+                maximumLineCount: 3
                 elide: Text.ElideRight
                 font.family: Backend.fontFamily
                 font.pixelSize: 11
-                color: win.fg(0.72)
+                color: win.problem !== "" ? Backend.error : win.fg(0.72)
             }
             PillButton {
                 id: again

@@ -1,6 +1,6 @@
 // One row of the settings window: what it is on the left, with a note below
 // it, and its control on the right: a switch, a list to pick from, text to
-// type, or buttons. A row stays the kind it is.
+// type, or buttons. A row stays the kind, and the size, it is.
 import QtQuick
 import QtQuick.Controls.Basic as C
 import dev.fsc.app
@@ -10,8 +10,13 @@ Item {
 
     // {kind, label, note, enabled, act, …} (settings.rs, `Acts::json`).
     property var row: null
-    // What was wrong with the last change, in the note's place.
+    // What's wrong with the last change made here. (The window says it, in a
+    // place kept for that: put here, it would push the rows below down.)
     property string problem: ""
+    // A change was made, or given up: `problem` is about the last one.
+    signal changed()
+    // The window is closing: what's being typed counts.
+    property bool leaving: false
     // The Tab key reached this control.
     signal reached(Item item)
 
@@ -25,8 +30,12 @@ Item {
 
     // Do what a control says: true if that went well.
     function act(n, text) {
-        line.problem = Backend.settingsAct(n, text ?? "")
+        line.settle(Backend.settingsAct(n, text ?? ""))
         return line.problem === ""
+    }
+    function settle(problem) {
+        line.problem = problem
+        line.changed()
     }
 
     Column {
@@ -46,12 +55,12 @@ Item {
         Text {
             width: parent.width
             visible: text !== ""
-            text: line.problem !== "" ? line.problem : line.row?.note ?? ""
+            text: line.row?.note ?? ""
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
             font.family: Backend.fontFamily
             font.pixelSize: 11
-            color: line.problem !== "" ? Backend.error : line.fg(line.usable ? 0.6 : 0.4)
+            color: line.fg(line.usable ? 0.6 : 0.4)
         }
     }
 
@@ -143,22 +152,32 @@ Item {
                 field: true
                 hovered: field.hovered
                 focused: field.activeFocus
+                Rectangle {
+                    visible: line.problem !== ""
+                    anchors.fill: parent
+                    radius: Look.brutal ? 0 : Look.original ? height / 2 : Look.radiusSmall
+                    color: "transparent"
+                    border.width: 2
+                    border.color: Backend.error
+                }
             }
             onActiveFocusChanged: if (activeFocus && (focusReason === Qt.TabFocusReason || focusReason === Qt.BacktabFocusReason)) line.reached(line)
             // Enter, or going elsewhere. What can't be used stays, to be put right.
+            // (Another window taking the keyboard isn't that: you may be back.)
             onEditingFinished: {
+                if (!line.leaving && !field.Window.active) return
                 if (text.trim() === value) {
-                    line.problem = ""
+                    if (line.problem !== "") line.settle("")
                     text = value
                 } else if (line.act(line.row.act, text)) {
                     text = value
                 }
             }
-            onValueChanged: if (!activeFocus) text = value
+            onValueChanged: if (!focus) text = value
             // Esc first gives back what it was; then it closes the window.
             Keys.onEscapePressed: (event) => {
                 event.accepted = text !== value
-                line.problem = ""
+                line.settle("")
                 text = value
             }
         }
@@ -175,10 +194,14 @@ Item {
                     required property int index
                     readonly property var option: line.row?.options?.[index] ?? null
                     implicitHeight: 28
-                    // A long one is cut short, not run over the words.
-                    width: Math.min(implicitWidth, line.width * 0.6)
+                    // Not by what it says, which changes: the words beside
+                    // it would move.
+                    readonly property real room: Math.min(300, line.width * 0.6)
+                    width: (line.row?.options?.length ?? 1) < 2 ? room : (room - 10) * (index === 0 ? 0.6 : 0.4)
+                    leftPadding: 12
+                    rightPadding: 12
                     focusPolicy: Qt.StrongFocus
-                    font.letterSpacing: 0
+                    tracking: 0
                     text: option?.label ?? ""
                     enabled: line.usable && (option?.enabled ?? false)
                     opacity: enabled ? 1 : 0.45
@@ -210,6 +233,10 @@ Item {
             Accessible.role: Accessible.ComboBox
             Accessible.name: (line.row?.label ?? "") + ": " + text
             onVisualFocusChanged: if (visualFocus) line.reached(line)
+            // What it offers is looked up when you make for it, so it's there
+            // when the list opens: that doesn't change then.
+            readonly property bool near: hovered || activeFocus
+            onNearChanged: if (near && (line.row?.fresh ?? false)) Backend.settingsLook()
             onClicked: menu.opened ? menu.close() : menu.open()
             Keys.onDownPressed: menu.open()
 
@@ -227,7 +254,8 @@ Item {
                 Face {
                     id: face
                     anchors.fill: parent
-                    hovered: pick.hovered || pick.visualFocus
+                    hovered: pick.hovered
+                    ringed: pick.visualFocus
                     down: pick.down || menu.opened
                 }
                 // A chevron, drawn: two strokes.
@@ -321,7 +349,8 @@ Item {
                     highlightFollowsCurrentItem: false
                     keyNavigationEnabled: false
                     boundsBehavior: Flickable.StopAtBounds
-                    acceptedButtons: Qt.NoButton
+                    interactive: false
+                    ScrollBy { view: list }
                     C.ScrollBar.vertical: C.ScrollBar {
                         policy: list.contentHeight > list.height ? C.ScrollBar.AlwaysOn : C.ScrollBar.AlwaysOff
                         contentItem: Rectangle {

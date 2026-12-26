@@ -85,6 +85,8 @@ QtObject {
     // What `settingsAct` answers: what's wrong.
     property string problem: ""
     function settingsAct(act, text) { record("settingsAct", act, text); return problem }
+    function settingsSeen() { record("settingsSeen") }
+    function settingsLook() { record("settingsLook") }
     function settingsRestart() { record("settingsRestart") }
     function settingsClosed() { record("settingsClosed") }
     function comeForward() {}

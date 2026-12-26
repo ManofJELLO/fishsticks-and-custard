@@ -387,6 +387,9 @@ struct State {
     session_dirty: bool,
     /// The session's conversation, as it's saved (`[history] save`).
     saved: Option<fsc_core::conversations::Conversation>,
+    /// Saving was turned on during the turn under way: its question isn't in
+    /// `saved`, so nor is its answer to be.
+    unrecorded: bool,
     /// A screenshot (`fsc look`) waiting to go with the next question.
     attached: Option<fsc_core::agent::Image>,
     /// The popup was taken off the screen for a screenshot.
@@ -671,6 +674,7 @@ impl Controller {
                 empty_follow_ups: 0,
                 session_dirty: false,
                 saved: None,
+                unrecorded: false,
                 attached: None,
                 hid_for_capture: false,
                 screen_ask: None,
@@ -910,7 +914,7 @@ impl Controller {
                 self.push_tray();
                 let said = if muted { "wake word muted" } else { "wake word on" };
                 if let Err(e) = Config::save_value("voice", "wake_word", !muted) {
-                    return Reply::state(format!("{said} until fscd restarts (not saved: {e:#})"));
+                    return Reply::unsaved(format!("{said} until fscd restarts"), &e);
                 }
             }
             Command::Wake { phrase: None } => return Reply::state(self.st.wake_phrase.clone()),
@@ -1105,7 +1109,9 @@ impl Controller {
                 self.log_wait();
                 if let Some(cur) = &cur {
                     let note = if interrupted { Some(format!("({})", tr("stopped"))) } else { error.as_ref().map(|e| format!("! {e}")) };
-                    self.record_answer(&cur.text, note, cur.unprompted);
+                    if !std::mem::take(&mut self.st.unrecorded) {
+                        self.record_answer(&cur.text, note, cur.unprompted);
+                    }
                     if !cur.text.trim().is_empty() {
                         self.st.last_told = Some(cur.reply);
                         if !cur.unprompted && !cur.left {
@@ -1847,6 +1853,7 @@ impl Controller {
         }
         self.st.session_dirty = true;
         let recorded = if image.is_some() { format!("[screenshot] {text}") } else { text.clone() };
+        self.st.unrecorded = false;
         self.record_question(&recorded, voice);
 
         self.show_current();
@@ -2124,6 +2131,7 @@ impl Controller {
         if let Err(e) = Config::save_value("context", "screen_tool", "always") {
             eprintln!("fsc: could not save [context] screen_tool: {e:#}");
         }
+        self.reread_settings();
     }
 
     /// With `[history] save` on, add a question to the conversation being
@@ -2200,7 +2208,8 @@ impl Controller {
     /// won't be recorded when it ends, so what there is of it is now, and
     /// its question with it.
     fn close_saved(&mut self) {
-        if let Some(cur) = self.st.current.as_ref().filter(|c| !c.unprompted || !c.text.trim().is_empty()) {
+        let unrecorded = self.st.unrecorded;
+        if let Some(cur) = self.st.current.as_ref().filter(|c| !unrecorded && (!c.unprompted || !c.text.trim().is_empty())) {
             let (text, unprompted) = (cur.text.clone(), cur.unprompted);
             self.record_answer(&text, Some(format!("({})", tr("stopped"))), unprompted);
         }
@@ -2287,7 +2296,7 @@ impl Controller {
         self.flash_meta(&fill("WAKE PHRASE: {phrase}", &[("phrase", &phrase.to_uppercase())]));
         match Config::save_value("voice", "wake_phrase", &phrase) {
             Ok(()) => Reply::state(format!("listening for {phrase:?}")),
-            Err(e) => Reply::state(format!("listening for {phrase:?} until fscd restarts (not saved: {e:#})")),
+            Err(e) => Reply::unsaved(format!("listening for {phrase:?} until fscd restarts"), &e),
         }
     }
 
@@ -2352,7 +2361,7 @@ impl Controller {
         self.flash_meta(&short_meta(&fill("MIC: {name}", &[("name", &flash)])));
         match Config::save_value("voice", "input_device", &setting) {
             Ok(()) => Reply::state(format!("listening with {shown}")),
-            Err(e) => Reply::state(format!("listening with {shown} until fscd restarts (not saved: {e:#})")),
+            Err(e) => Reply::unsaved(format!("listening with {shown} until fscd restarts"), &e),
         }
     }
 
@@ -2371,7 +2380,7 @@ impl Controller {
         self.flash_meta(&fill("SPEAK REPLIES: {mode}", &[("mode", &upper(tr(mode.name())))]));
         match Config::save_value("voice", "speak", mode.key()) {
             Ok(()) => Reply::state(format!("speaking replies: {}", mode.name().to_lowercase())),
-            Err(e) => Reply::state(format!("speaking replies: {} until fscd restarts (not saved: {e:#})", mode.name().to_lowercase())),
+            Err(e) => Reply::unsaved(format!("speaking replies: {} until fscd restarts", mode.name().to_lowercase()), &e),
         }
     }
 
@@ -2390,7 +2399,7 @@ impl Controller {
         let name = source.name().to_lowercase();
         match Config::save_value("ui", "palette", source.key()) {
             Ok(()) => Reply::state(format!("colours: {name}")),
-            Err(e) => Reply::state(format!("colours: {name} until fscd restarts (not saved: {e:#})")),
+            Err(e) => Reply::unsaved(format!("colours: {name} until fscd restarts"), &e),
         }
     }
 
@@ -2406,7 +2415,7 @@ impl Controller {
         self.say_sample();
         match saved {
             Ok(()) => Reply::state(format!("speech speed: {percent}%")),
-            Err(e) => Reply::state(format!("speech speed: {percent}% until fscd restarts (not saved: {e:#})")),
+            Err(e) => Reply::unsaved(format!("speech speed: {percent}% until fscd restarts"), &e),
         }
     }
 
@@ -2442,7 +2451,7 @@ impl Controller {
         let name = style.name().to_lowercase();
         match Config::save_value("ui", "style", style.key()) {
             Ok(()) => Reply::state(format!("style: {name}")),
-            Err(e) => Reply::state(format!("style: {name} until fscd restarts (not saved: {e:#})")),
+            Err(e) => Reply::unsaved(format!("style: {name} until fscd restarts"), &e),
         }
     }
 
@@ -2467,7 +2476,7 @@ impl Controller {
         let key = if Config::file_has("ui", "position") { "position" } else { "anchor" };
         match Config::save_value("ui", key, anchor.key()) {
             Ok(()) => Reply::state(format!("position: {}", anchor.key())),
-            Err(e) => Reply::state(format!("position: {} until fscd restarts (not saved: {e:#})", anchor.key())),
+            Err(e) => Reply::unsaved(format!("position: {} until fscd restarts", anchor.key()), &e),
         }
     }
 
@@ -2545,7 +2554,7 @@ impl Controller {
         self.fetch_live();
         match saved {
             Ok(()) => Reply::state(what),
-            Err(e) => Reply::state(format!("{what} until fscd restarts (not saved: {e:#})")),
+            Err(e) => Reply::unsaved(format!("{what} until fscd restarts"), &e),
         }
     }
 
@@ -2607,7 +2616,7 @@ impl Controller {
             None => Reply::state(format!("downloading {label}; it's saved as your voice once it's here")),
             Some(Ok(())) if coming => Reply::state(format!("downloading {label}; the current voice speaks until then")),
             Some(Ok(())) => Reply::state(format!("speaking with {label}")),
-            Some(Err(e)) => Reply::state(format!("speaking with {label} until fscd restarts (not saved: {e:#})")),
+            Some(Err(e)) => Reply::unsaved(format!("speaking with {label} until fscd restarts"), &e),
         }
     }
 
@@ -2912,7 +2921,7 @@ impl Controller {
         self.push_tray();
         match saved {
             Ok(()) => Reply::state(said),
-            Err(e) => Reply::state(format!("{said} until fscd restarts (not saved: {e:#})")),
+            Err(e) => Reply::unsaved(format!("{said} until fscd restarts"), &e),
         }
     }
 
@@ -3130,7 +3139,7 @@ impl Controller {
         self.push_tray();
         match saved {
             Ok(()) => Reply::state(format!("switched to {}", kind.name())),
-            Err(e) => Reply::state(format!("switched to {} for now (not saved: {e:#})", kind.name())),
+            Err(e) => Reply::unsaved(format!("switched to {} for now", kind.name()), &e),
         }
     }
 
@@ -3952,6 +3961,14 @@ impl Controller {
     /// The agent wants to use a tool that needs your OK: show a card with
     /// buttons and, in a voice turn, ask out loud and listen for the answer.
     fn on_permission(&mut self, ask: PermissionAsk) {
+        // Already answered: Claude was started before that was chosen (it's
+        // only told then), or it's an agent that can't be told.
+        if self.cfg.context.screen_tool == fsc_core::config::ScreenTool::Always && !ask.id.starts_with(SCREEN_ASK) && is_screen_tool(&ask) {
+            if !self.answer_aside(&ask.id, Answer::Once) {
+                self.claude.answer(&ask.id, Answer::Once);
+            }
+            return;
+        }
         if !self.is_open() || self.headless() {
             self.show(false);
             let how = if self.headless() { " (fsc allow / fsc deny)" } else { "" };
@@ -4447,7 +4464,7 @@ impl Controller {
         self.flash_meta(&if which == Setting::Mode { fill("MODE: {name}", &shown) } else { fill("MODEL: {name}", &shown) });
         match saved {
             Ok(()) => Reply::state(format!("{what} is now {name}")),
-            Err(e) => Reply::state(format!("{what} is now {name} (not saved: {e:#})")),
+            Err(e) => Reply::unsaved(format!("{what} is now {name}"), &e),
         }
     }
 

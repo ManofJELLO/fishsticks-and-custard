@@ -8,7 +8,7 @@
 //! what's said into the app in use, held like `talk` or tapped twice
 //! (`fsc dictate`); `read` reads the selected text aloud (`fsc read`).
 
-use global_hotkey::hotkey::HotKey;
+use global_hotkey::hotkey::{HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 
 use fsc_core::config::KeysConfig;
@@ -21,9 +21,23 @@ pub struct Hotkeys {
     _manager: GlobalHotKeyManager,
 }
 
-/// Whether `spec` can be bound here.
-pub fn known(spec: &str) -> bool {
-    spec.trim().parse::<HotKey>().is_ok()
+/// A combination that can be bound here, as `fsc_core::keys::Keys` is one
+/// that `fsc setup-keys` can write for a Linux desktop.
+#[derive(Debug, PartialEq)]
+pub struct Keys(HotKey);
+
+impl Keys {
+    pub fn parse(text: &str) -> Option<Self> {
+        text.trim().parse().ok().map(Self)
+    }
+
+    /// It types something, or moves around, in any app: no ctrl, alt or super
+    /// with it, and not an F key.
+    pub fn is_typing(&self) -> bool {
+        let name = self.0.key.to_string();
+        let f_key = name.strip_prefix('F').is_some_and(|n| n.parse::<u8>().is_ok());
+        !(f_key || self.0.mods.intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::META))
+    }
 }
 
 /// Register the keys. Call on the main thread, before its event loop runs

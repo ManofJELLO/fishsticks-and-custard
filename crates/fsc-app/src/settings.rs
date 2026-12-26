@@ -12,7 +12,7 @@
 
 use serde_json::{Value as Json, json};
 
-use fsc_core::config::{Config, KeysConfig, OnlyMyVoice, ScreenTool, ThemePref, TrayIcon, VoiceConfig};
+use fsc_core::config::{Config, KeysConfig, OnlyMyVoice, ScreenTool, ThemePref, TrayIcon};
 use fsc_core::ipc::Command;
 use fsc_core::ui_text::{fill, tr};
 
@@ -54,6 +54,8 @@ pub struct Row {
     /// Smaller, below it.
     pub note: String,
     pub enabled: bool,
+    /// What it offers is looked up anew when you go to open it (`settingsLook`).
+    pub fresh: bool,
     pub control: Control,
 }
 
@@ -86,11 +88,13 @@ pub struct View<'a> {
     pub file: &'a Config,
     /// `voice.volume`, which "louder" changes too.
     pub volume: f32,
+    /// What "ignore distant voices" goes back to when it's turned on.
+    pub distant: f32,
 }
 
 impl Row {
     fn new(label: &str, control: Control) -> Self {
-        Self { label: label.into(), note: String::new(), enabled: true, control }
+        Self { label: label.into(), note: String::new(), enabled: true, fresh: false, control }
     }
 
     fn note(mut self, note: &str) -> Self {
@@ -166,7 +170,7 @@ fn talking(v: &View) -> Vec<Row> {
         OnlyMyVoice::Off => 2,
     };
     let distant = voice.ignore_quieter_by > 0.0;
-    let ignore = if distant { 0.0 } else { VoiceConfig::default().ignore_quieter_by as f64 };
+    let ignore = if distant { 0.0 } else { (v.distant as f64 * 100.0).round() / 100.0 };
     let live = match tray::live_text_item(m) {
         Item::Check { label, checked, .. } => switch(&label, checked, Change::Do(Command::LiveText { on: Some(!checked) })),
         _ => unreachable!("live text is a tick in the tray"),
@@ -175,7 +179,7 @@ fn talking(v: &View) -> Vec<Row> {
         Row::new(tr("Wake phrase"), Control::Text { value: m.wake_phrase.trim().into(), to: Change::WakePhrase })
             .note(tr("What you say to start talking to it.")),
         switch(tr("Listen for the wake phrase"), !v.muted, Change::Do(Command::Mute { on: Some(!v.muted) })),
-        from_menu(tr("Microphone"), tray::mic_menu(m, v.mics)),
+        Row { fresh: true, ..from_menu(tr("Microphone"), tray::mic_menu(m, v.mics)) },
         Row::new(
             tr("My voice"),
             Control::Buttons(vec![
@@ -275,23 +279,25 @@ fn look(v: &View) -> Vec<Row> {
     if cfg!(target_os = "linux") {
         rows.push(from_menu(tr("Colours"), tray::palette_menu(m)));
     }
+    let position = from_menu(tr("Position"), tray::position_menu(m));
+    rows.push(if m.placed { position } else { position.note(&sentence(tr("set by the desktop"))) });
+    rows.push(pick(tr("Tray icon"), "ui", "tray_icon", Some(icon), icons.into()));
     // macOS sees to it by itself.
     if !cfg!(target_os = "macos") {
+        // "dark" is for a dark bar.
         let themes = [
             (tr("As the system").to_string(), Value::Word("auto")),
-            (tr("Dark").to_string(), Value::Word("dark")),
-            (tr("Light").to_string(), Value::Word("light")),
+            (tr("White").to_string(), Value::Word("dark")),
+            (tr("Black").to_string(), Value::Word("light")),
         ];
         let theme = match ui.theme {
             ThemePref::Auto => 0,
             ThemePref::Dark => 1,
             ThemePref::Light => 2,
         };
-        rows.push(pick(tr("Dark or light"), "ui", "theme", Some(theme), themes.into()));
+        let row = pick(tr("Tray icon colour"), "ui", "theme", Some(theme), themes.into());
+        rows.push(if cfg!(target_os = "linux") { row.note(tr("White also makes the app's own colours dark; black, light.")) } else { row });
     }
-    let position = from_menu(tr("Position"), tray::position_menu(m));
-    rows.push(if m.placed { position } else { position.note(&sentence(tr("set by the desktop"))) });
-    rows.push(pick(tr("Tray icon"), "ui", "tray_icon", Some(icon), icons.into()));
     rows.push(
         saved(tr("Tell me when a reply is ready"), ui.notify_when_hidden, "ui", "notify_when_hidden")
             .note(tr("With a notification, while the popup is closed.")),
@@ -351,17 +357,17 @@ pub fn needs_restart(running: &Config, file: &Config) -> bool {
 
 /// `spec`, typed for the key `which`: as it's to be saved, or what's wrong.
 pub fn check_key(which: &str, spec: &str, now: &KeysConfig) -> Result<String, String> {
+    #[cfg(target_os = "linux")]
     use fsc_core::keys::Keys;
+    // There, what can be bound is what the app itself can.
+    #[cfg(not(target_os = "linux"))]
+    use crate::hotkeys::Keys;
     let spec = spec.trim().to_lowercase();
     if spec.is_empty() {
         return Ok(spec);
     }
     let bad = || fill("{key} can't be used. Write it like alt+shift+a.", &[("key", &spec)]);
     let keys = Keys::parse(&spec).filter(|k| !k.is_typing()).ok_or_else(bad)?;
-    #[cfg(not(target_os = "linux"))]
-    if !crate::hotkeys::known(&spec) {
-        return Err(bad());
-    }
     let others = [("type", &now.type_key), ("talk", &now.talk), ("look", &now.look), ("dictate", &now.dictate), ("read", &now.read)];
     if others.iter().any(|(name, other)| *name != which && Keys::parse(other).as_ref() == Some(&keys)) {
         return Err(fill("{key} is already used for something else here.", &[("key", &spec)]));
@@ -413,6 +419,7 @@ impl Acts {
         row["label"] = json!(r.label);
         row["note"] = json!(r.note);
         row["enabled"] = json!(r.enabled);
+        row["fresh"] = json!(r.fresh);
         row
     }
 }
@@ -427,7 +434,7 @@ mod tests {
         let mut m = MenuState::new(cfg);
         (m.my_voice, m.report) = (false, Default::default());
         change(&mut m);
-        pages(&View { menu: &m, muted: false, mics, file: cfg, volume: cfg.voice.volume })
+        pages(&View { menu: &m, muted: false, mics, file: cfg, volume: cfg.voice.volume, distant: 5.0 })
     }
 
     fn row<'a>(pages: &'a [Page], label: &str) -> &'a Row {
@@ -476,6 +483,11 @@ mod tests {
         assert_eq!(to("Save conversations"), (false, Change::Save("history", "save", Value::On(true))));
         assert_eq!(to("Talk over a reply to stop it"), (true, Change::Save("voice", "interrupt", Value::On(false))));
         assert_eq!(to("Ignore distant voices"), (true, Change::Save("voice", "ignore_quieter_by", Value::Decimal(0.0))));
+        // Back to the level it had, not the usual one.
+        let mut off = cfg.clone();
+        off.voice.ignore_quieter_by = 0.0;
+        let on = Change::Save("voice", "ignore_quieter_by", Value::Decimal(5.0));
+        assert_eq!(row(&shown(&off, |_| {}, &Mics::default()), "Ignore distant voices").control, Control::Switch { on: false, to: on });
         assert_eq!(to("Listen for the wake phrase"), (true, Change::Do(Command::Mute { on: Some(true) })));
         assert!(!row(&p, "Whose voice counts").enabled && !row(&p, "Conversations to keep").enabled);
     }
@@ -538,6 +550,11 @@ mod tests {
         assert!(check_key("talk", "alt+banana", &now).is_err());
         // The one that opens the popup, written another way.
         assert!(check_key("talk", "option+a", &now).unwrap_err().contains("already used"));
+        // More can be bound where the app does it itself.
+        for key in ["ctrl+alt+up", "alt+enter", "ctrl+["] {
+            assert_eq!(check_key("talk", key, &now).is_ok(), !cfg!(target_os = "linux"), "{key}");
+        }
+        assert!(check_key("talk", "shift+up", &now).is_err() && check_key("talk", "f9", &now).is_ok());
     }
 
     #[test]
