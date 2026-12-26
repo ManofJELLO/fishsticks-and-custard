@@ -5,6 +5,7 @@ pub mod commands;
 pub mod config;
 pub mod conversations;
 pub mod ipc;
+pub mod keys;
 pub mod lang;
 pub mod memory;
 pub mod model_hashes;

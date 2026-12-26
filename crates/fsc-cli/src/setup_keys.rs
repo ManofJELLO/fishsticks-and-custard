@@ -332,57 +332,22 @@ fn program_named(name: &str) -> String {
 // ---------------------------------------------------------------------------
 // Key combinations
 
-/// A key with its modifiers, from settings like "alt+shift+a".
+/// A key with its modifiers, from settings like "alt+shift+a", as each
+/// desktop writes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Combo {
-    pub ctrl: bool,
-    pub alt: bool,
-    pub shift: bool,
-    pub logo: bool,
-    /// Lower case: "a", "1", "space", "f5".
-    pub key: String,
+pub struct Combo(fsc_core::keys::Keys);
+
+impl std::ops::Deref for Combo {
+    type Target = fsc_core::keys::Keys;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
 }
 
-/// Keys that may follow the modifiers, besides letters, digits and F1-F24.
-const NAMED_KEYS: [&str; 12] =
-    ["space", "return", "tab", "escape", "slash", "backslash", "period", "comma", "semicolon", "minus", "equal", "grave"];
-
 impl Combo {
-    /// "alt+shift+a", "Super+Space", "<Alt><Shift>a", "Mod1+Shift+a",
-    /// "ALT + SHIFT + A". `None` if it isn't one we can write for every
-    /// desktop.
     pub fn parse(text: &str) -> Option<Combo> {
-        let text = text.trim();
-        let mut parts: Vec<String> = Vec::new();
-        // GNOME's <Alt><Shift>a.
-        let mut rest = text;
-        while let Some(stripped) = rest.strip_prefix('<') {
-            let end = stripped.find('>')?;
-            parts.push(stripped[..end].to_string());
-            rest = &stripped[end + 1..];
-        }
-        parts.extend(rest.split('+').map(|p| p.trim().to_string()));
-        let key = parts.pop()?.to_ascii_lowercase();
-        let mut combo = Combo { ctrl: false, alt: false, shift: false, logo: false, key };
-        for m in parts {
-            match m.to_ascii_lowercase().as_str() {
-                "ctrl" | "control" | "primary" => combo.ctrl = true,
-                "alt" | "option" | "opt" | "mod1" => combo.alt = true,
-                "shift" => combo.shift = true,
-                "super" | "meta" | "logo" | "win" | "cmd" | "command" | "mod4" | "mod" => combo.logo = true,
-                _ => return None,
-            }
-        }
-        let k = combo.key.as_str();
-        let single = k.len() == 1 && k.chars().all(|c| c.is_ascii_alphanumeric());
-        let fkey = k.strip_prefix('f').and_then(|n| n.parse::<u8>().ok()).is_some_and(|n| (1..=24).contains(&n));
-        (single || fkey || NAMED_KEYS.contains(&k)).then_some(combo)
-    }
-
-    /// A key that types something, or moves around, in any app: no ctrl, alt
-    /// or super with it, and not an F key.
-    fn is_typing(&self) -> bool {
-        !(self.ctrl || self.alt || self.logo || self.key.starts_with('f') && self.key.len() > 1)
+        fsc_core::keys::Keys::parse(text).map(Combo)
     }
 
     /// Keys written with a capital first letter (niri, KDE, Hyprland).
@@ -471,7 +436,7 @@ impl Keys {
                 return Ok(None);
             }
             let combo = Combo::parse(spec);
-            if combo.as_ref().is_some_and(Combo::is_typing) {
+            if combo.as_ref().is_some_and(|c| c.is_typing()) {
                 bail!("[keys] {what} = \"{spec}\" would take that key away from every app: add ctrl, alt or super, like \"alt+{spec}\"");
             }
             combo.map(Some).with_context(|| {

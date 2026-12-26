@@ -1,0 +1,383 @@
+// One row of the settings window: what it is on the left, with a note below
+// it, and its control on the right: a switch, a list to pick from, text to
+// type, or buttons. A row stays the kind it is.
+import QtQuick
+import QtQuick.Controls.Basic as C
+import dev.fsc.app
+
+Item {
+    id: line
+
+    // {kind, label, note, enabled, act, …} (settings.rs, `Acts::json`).
+    property var row: null
+    // What was wrong with the last change, in the note's place.
+    property string problem: ""
+    // The Tab key reached this control.
+    signal reached(Item item)
+
+    readonly property int controlWidth: 250
+    readonly property string kind: line.row?.kind ?? ""
+    readonly property bool usable: line.row?.enabled ?? false
+
+    implicitHeight: Math.max(words.height, control.height, 28)
+
+    function fg(a) { return Qt.rgba(Backend.fg.r, Backend.fg.g, Backend.fg.b, a) }
+
+    // Do what a control says: true if that went well.
+    function act(n, text) {
+        line.problem = Backend.settingsAct(n, text ?? "")
+        return line.problem === ""
+    }
+
+    Column {
+        id: words
+        anchors { left: parent.left; right: control.left; rightMargin: 20; verticalCenter: parent.verticalCenter }
+        spacing: 3
+        Text {
+            width: parent.width
+            visible: text !== ""
+            text: line.row?.label ?? ""
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            font.family: Backend.fontFamily
+            font.pixelSize: 13
+            color: line.fg(line.usable ? 0.95 : 0.45)
+        }
+        Text {
+            width: parent.width
+            visible: text !== ""
+            text: line.problem !== "" ? line.problem : line.row?.note ?? ""
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            font.family: Backend.fontFamily
+            font.pixelSize: 11
+            color: line.problem !== "" ? Backend.error : line.fg(line.usable ? 0.6 : 0.4)
+        }
+    }
+
+    Loader {
+        id: control
+        anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+        sourceComponent: ({ "switch": switchPart, "pick": pickPart, "text": textPart, "buttons": buttonsPart })[line.kind] ?? null
+    }
+
+    Component {
+        id: switchPart
+        C.AbstractButton {
+            id: toggle
+            readonly property bool on: line.row?.on ?? false
+            implicitWidth: 44
+            implicitHeight: 24
+            enabled: line.usable
+            opacity: enabled ? 1 : 0.45
+            focusPolicy: Qt.StrongFocus
+            Accessible.role: Accessible.CheckBox
+            Accessible.name: line.row?.label ?? ""
+            Accessible.checkable: true
+            Accessible.checked: toggle.on
+            onVisualFocusChanged: if (visualFocus) line.reached(line)
+            onClicked: line.act(line.row.act)
+            background: Item {
+                Rectangle {
+                    visible: Look.original
+                    anchors.fill: parent
+                    radius: height / 2
+                    color: toggle.on ? Backend.accent : line.fg(0.04)
+                    border.width: 1
+                    border.color: toggle.visualFocus ? line.fg(0.9) : toggle.on ? Backend.accent : line.fg(toggle.hovered ? 0.55 : 0.3)
+                }
+                Raised {
+                    visible: !Look.original
+                    anchors.fill: parent
+                    sunk: true
+                    radius: Look.brutal ? 0 : height / 2
+                    outline: 2
+                    ring: toggle.visualFocus
+                    fill: toggle.on ? Look.pop(Backend.accent) : Look.well
+                }
+                Rectangle {
+                    visible: Look.original
+                    width: 16
+                    height: 16
+                    radius: 8
+                    x: toggle.on ? parent.width - width - 4 : 4
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: toggle.on ? Backend.accentText : line.fg(0.72)
+                }
+                Raised {
+                    visible: !Look.original
+                    width: 16
+                    height: 16
+                    radius: Look.brutal ? 0 : 8
+                    depth: 1
+                    outline: 2
+                    shadowed: false
+                    fill: toggle.on && !Look.brutal ? Backend.accentText : Look.opaque(Look.face)
+                    x: toggle.on ? parent.width - width - 4 : 4
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+            }
+        }
+    }
+
+    Component {
+        id: textPart
+        C.TextField {
+            id: field
+            readonly property string value: line.row?.value ?? ""
+            implicitWidth: line.controlWidth
+            implicitHeight: 30
+            leftPadding: 14
+            rightPadding: 14
+            enabled: line.usable
+            text: value
+            selectByMouse: true
+            maximumLength: 80
+            font.family: Backend.fontFamily
+            font.pixelSize: 12
+            color: line.fg(0.95)
+            selectionColor: Backend.accent
+            selectedTextColor: Backend.accentText
+            Accessible.name: line.row?.label ?? ""
+            background: Face {
+                field: true
+                hovered: field.hovered
+                focused: field.activeFocus
+            }
+            onActiveFocusChanged: if (activeFocus && (focusReason === Qt.TabFocusReason || focusReason === Qt.BacktabFocusReason)) line.reached(line)
+            // Enter, or going elsewhere. What can't be used stays, to be put right.
+            onEditingFinished: {
+                if (text.trim() === value) {
+                    line.problem = ""
+                    text = value
+                } else if (line.act(line.row.act, text)) {
+                    text = value
+                }
+            }
+            onValueChanged: if (!activeFocus) text = value
+            // Esc first gives back what it was; then it closes the window.
+            Keys.onEscapePressed: (event) => {
+                event.accepted = text !== value
+                line.problem = ""
+                text = value
+            }
+        }
+    }
+
+    Component {
+        id: buttonsPart
+        Row {
+            spacing: 10
+            Repeater {
+                model: line.row?.options?.length ?? 0
+                delegate: PillButton {
+                    id: pill
+                    required property int index
+                    readonly property var option: line.row?.options?.[index] ?? null
+                    implicitHeight: 28
+                    // A long one is cut short, not run over the words.
+                    width: Math.min(implicitWidth, line.width * 0.6)
+                    focusPolicy: Qt.StrongFocus
+                    font.letterSpacing: 0
+                    text: option?.label ?? ""
+                    enabled: line.usable && (option?.enabled ?? false)
+                    opacity: enabled ? 1 : 0.45
+                    layer.enabled: !enabled
+                    onVisualFocusChanged: if (visualFocus) line.reached(line)
+                    onClicked: line.act(option.act)
+                }
+            }
+        }
+    }
+
+    Component {
+        id: pickPart
+        C.AbstractButton {
+            id: pick
+            readonly property var options: line.row?.options ?? []
+            readonly property int selected: line.row?.selected ?? -1
+            implicitWidth: line.controlWidth
+            implicitHeight: 30
+            leftPadding: 14
+            rightPadding: 30
+            enabled: line.usable
+            opacity: enabled ? 1 : 0.45
+            focusPolicy: Qt.StrongFocus
+            // (With nothing to choose, the list's one line says why.)
+            text: options[selected]?.label ?? (options[0]?.act === -1 ? options[0].label : "")
+            // As one picture, so its shadow doesn't show through it.
+            layer.enabled: !enabled
+            Accessible.role: Accessible.ComboBox
+            Accessible.name: (line.row?.label ?? "") + ": " + text
+            onVisualFocusChanged: if (visualFocus) line.reached(line)
+            onClicked: menu.opened ? menu.close() : menu.open()
+            Keys.onDownPressed: menu.open()
+
+            contentItem: Text {
+                text: pick.text
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                verticalAlignment: Text.AlignVCenter
+                font.family: Backend.fontFamily
+                font.pixelSize: 12
+                color: line.fg(0.95)
+                transform: Translate { x: face.shift; y: face.shift }
+            }
+            background: Item {
+                Face {
+                    id: face
+                    anchors.fill: parent
+                    hovered: pick.hovered || pick.visualFocus
+                    down: pick.down || menu.opened
+                }
+                // A chevron, drawn: two strokes.
+                Item {
+                    x: parent.width - 24 + face.shift
+                    y: parent.height / 2 - 3 + face.shift
+                    width: 10
+                    height: 6
+                    Rectangle { x: -0.5; y: 2; width: 7; height: 1.5; rotation: 45; color: line.fg(0.72) }
+                    Rectangle { x: 3.9; y: 2; width: 7; height: 1.5; rotation: -45; color: line.fg(0.72) }
+                }
+            }
+
+            // The list: opens with the chosen one in view, and then stays as
+            // it is. Pointing at an option only lights it up; the wheel, the
+            // bar and the arrow keys scroll. It stays open after a click, so
+            // voices can be tried one after another; Esc, or a click
+            // elsewhere, closes it.
+            C.Popup {
+                id: menu
+
+                readonly property int rowHeight: 30
+                // As it was opened. Something else in the list (a mic
+                // plugged in) waits until it's opened again; the same ones
+                // in other words (a voice's download) show at once.
+                property var options: []
+                property int key: -1
+
+                function acts(list) { return list.map(o => o.act).join() }
+                function keyTo(i) {
+                    menu.key = Math.max(0, Math.min(menu.options.length - 1, i))
+                    list.positionViewAtIndex(menu.key, ListView.Contain)
+                }
+                function choose(i) {
+                    const o = menu.options[i]
+                    if (o && o.enabled) line.act(o.act)
+                }
+
+                // Room for a voice's licence, and its download.
+                width: Math.max(pick.width, 410)
+                x: pick.width - width
+                height: Math.min(menu.options.length * menu.rowHeight, 300) + topPadding + bottomPadding
+                padding: 6
+                margins: 8
+                modal: true
+                dim: false
+                focus: true
+                closePolicy: C.Popup.CloseOnEscape | C.Popup.CloseOnPressOutside
+
+                onAboutToShow: {
+                    menu.options = pick.options
+                    menu.key = pick.selected
+                    const top = pick.mapToItem(null, 0, 0).y
+                    const below = pick.Window.window.height - top - pick.height - 12
+                    menu.y = below >= menu.height || below >= top ? pick.height + 4 : -menu.height - 4
+                    // Before it's seen, the chosen one is put in the middle.
+                    const room = menu.options.length * menu.rowHeight - menu.availableHeight
+                    list.contentY = Math.max(0, Math.min(room, pick.selected * menu.rowHeight - (menu.availableHeight - menu.rowHeight) / 2))
+                }
+                Connections {
+                    target: pick
+                    function onOptionsChanged() {
+                        if (menu.visible && menu.acts(pick.options) === menu.acts(menu.options)) menu.options = pick.options
+                    }
+                }
+
+                background: Item {
+                    Rectangle {
+                        visible: Look.original || Look.acrylic
+                        anchors.fill: parent
+                        radius: 12
+                        color: Look.opaque(Look._mix(Backend.fg, Backend.bg, 0.06))
+                        border.width: 1
+                        border.color: line.fg(0.22)
+                    }
+                    Raised {
+                        visible: Look.neu || Look.brutal
+                        anchors.fill: parent
+                        fill: Look.opaque(Look.face)
+                        radius: Look.radius
+                    }
+                }
+
+                contentItem: ListView {
+                    id: list
+                    clip: true
+                    focus: true
+                    model: menu.options.length
+                    // Never follows a "current" one: only `keyTo` scrolls it.
+                    currentIndex: -1
+                    highlightFollowsCurrentItem: false
+                    keyNavigationEnabled: false
+                    boundsBehavior: Flickable.StopAtBounds
+                    acceptedButtons: Qt.NoButton
+                    C.ScrollBar.vertical: C.ScrollBar {
+                        policy: list.contentHeight > list.height ? C.ScrollBar.AlwaysOn : C.ScrollBar.AlwaysOff
+                        contentItem: Rectangle {
+                            implicitWidth: 5
+                            radius: Look.brutal ? 0 : 2.5
+                            color: line.fg(0.3)
+                        }
+                    }
+                    Keys.onDownPressed: menu.keyTo(menu.key + 1)
+                    Keys.onUpPressed: menu.keyTo(menu.key - 1)
+                    Keys.onReturnPressed: menu.choose(menu.key)
+                    Keys.onEnterPressed: menu.choose(menu.key)
+                    Keys.onSpacePressed: menu.choose(menu.key)
+
+                    delegate: C.AbstractButton {
+                        id: option
+                        required property int index
+                        readonly property var value: menu.options[index] ?? null
+                        readonly property bool chosen: menu.acts(pick.options) === menu.acts(menu.options) ? index === pick.selected : false
+                        width: list.width
+                        height: menu.rowHeight
+                        focusPolicy: Qt.NoFocus
+                        enabled: value?.enabled ?? false
+                        text: value?.label ?? ""
+                        Accessible.role: Accessible.ListItem
+                        leftPadding: 24
+                        rightPadding: 14
+                        background: Rectangle {
+                            radius: Look.radiusSmall
+                            color: option.hovered || option.index === menu.key ? line.fg(option.down ? 0.16 : 0.09) : "transparent"
+                            Rectangle {
+                                visible: option.chosen
+                                x: 9
+                                width: 6
+                                height: 6
+                                radius: Look.brutal ? 0 : 3
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: Look.popText(Backend.accent)
+                            }
+                        }
+                        contentItem: Text {
+                            text: option.text
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            verticalAlignment: Text.AlignVCenter
+                            font.family: Backend.fontFamily
+                            font.pixelSize: 12
+                            color: line.fg(option.enabled ? 0.95 : 0.4)
+                        }
+                        onClicked: {
+                            menu.key = index
+                            menu.choose(index)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

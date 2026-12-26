@@ -47,7 +47,7 @@ fn qml_behaves() {
     std::fs::write(module.join("qmldir"), qmldir).unwrap();
 
     let mut failed = Vec::new();
-    for test in ["tst_popup.qml", "tst_tray.qml"] {
+    for test in ["tst_popup.qml", "tst_settings.qml", "tst_tray.qml"] {
         let out = Command::new(runner())
             .arg("-import")
             .arg(&dir)

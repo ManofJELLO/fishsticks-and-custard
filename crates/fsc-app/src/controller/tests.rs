@@ -1533,3 +1533,53 @@ fn a_speed_out_of_range_is_refused() {
     }
     assert_eq!(r.c.cfg.voice.speech_rate, 1.15);
 }
+
+#[test]
+fn changed_settings_count_at_once_where_they_can() {
+    let mut r = Rig::new(|_| {});
+    r.told();
+    let mut file = r.c.cfg.clone();
+    r.with(|c| c.go_by(&file));
+    assert_eq!(r.told().1, Vec::<&str>::new(), "nothing changed");
+
+    file.voice.conversation = false;
+    file.voice.interrupt = false;
+    file.history.save = true;
+    file.context.window = true;
+    file.ui.theme = config::ThemePref::Light;
+    r.with(|c| c.go_by(&file));
+    let cfg = &r.c.cfg;
+    assert!(!cfg.voice.conversation && !cfg.voice.interrupt && cfg.history.save && cfg.context.window);
+    assert_eq!(r.told().1, ["other"], "the engine is told whose voice counts, and no sample is said");
+    // That one waits for a restart, so it isn't taken as done.
+    assert!(crate::settings::needs_restart(&r.c.cfg, &file));
+
+    file.voice.volume = 1.5;
+    r.with(|c| c.go_by(&file));
+    assert_eq!(r.told().1, ["other", "speak"], "so it's heard how loud that is");
+}
+
+#[test]
+fn the_screen_tool_can_be_turned_off_but_not_on_while_running() {
+    use config::ScreenTool;
+    let mut r = Rig::new(|_| {});
+    let mut file = r.c.cfg.clone();
+    file.context.screen_tool = ScreenTool::Off;
+    r.with(|c| c.go_by(&file));
+    assert!(r.c.cfg.context.screen_tool == ScreenTool::Off && !crate::settings::needs_restart(&r.c.cfg, &file));
+    file.context.screen_tool = ScreenTool::Ask;
+    r.with(|c| c.go_by(&file));
+    assert!(r.c.cfg.context.screen_tool == ScreenTool::Off && crate::settings::needs_restart(&r.c.cfg, &file));
+}
+
+#[test]
+fn a_closed_settings_window_does_nothing() {
+    let mut r = Rig::new(|_| {});
+    r.with(|c| {
+        assert_eq!(c.settings_json(&Default::default()), None);
+        assert_eq!(c.settings_act(0, ""), "");
+        c.take_effects();
+        c.push_tray();
+        assert!(!c.take_effects().iter().any(|e| matches!(e, Effect::Settings { .. })));
+    });
+}

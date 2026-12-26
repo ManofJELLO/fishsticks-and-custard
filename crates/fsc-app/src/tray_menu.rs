@@ -209,7 +209,7 @@ pub fn items(muted: bool, m: &MenuState, mics: &Mics) -> Vec<Item> {
         Item::Separator,
         position_menu(m),
         style_menu(m),
-        action(tr("Settings…"), "preferences-system-symbolic", Command::Settings),
+        action(tr("Settings…"), "preferences-system-symbolic", Command::Settings { own: false }),
         report_item(m.report),
         analyze_item(m.analyzing),
         action(tr("Restart"), "view-refresh-symbolic", Command::Restart),
@@ -230,20 +230,20 @@ pub fn items(muted: bool, m: &MenuState, mics: &Mics) -> Vec<Item> {
 
 /// "Send performance report…", greyed out while one is on its way and once a
 /// day's have gone.
-fn report_item(r: ReportShown) -> Item {
+pub fn report_item(r: ReportShown) -> Item {
     let label = if r == ReportShown::Enough { tr("Performance report: limit reached today") } else { tr("Send performance report…") };
     Item::Action { label: label.into(), icon: "document-send-symbolic", enabled: r == ReportShown::Ready, cmd: Command::SendReport }
 }
 
 /// "Analyze PC", greyed out while it does.
-fn analyze_item(busy: bool) -> Item {
+pub fn analyze_item(busy: bool) -> Item {
     let label = if busy { tr("Analyzing PC…") } else { tr("Analyze PC") };
     Item::Action { label: label.into(), icon: "computer-symbolic", enabled: !busy, cmd: Command::Analyze }
 }
 
 /// Windows: "Update to 0.16.6…" when there's a newer version, else greyed
 /// out saying where things stand. Always there, so the menu keeps its shape.
-fn update_item(u: &UpdateShown) -> Item {
+pub fn update_item(u: &UpdateShown) -> Item {
     let current = env!("CARGO_PKG_VERSION");
     let (label, enabled) = match u {
         UpdateShown::Unchecked => (tr("Check for updates").to_string(), true),
@@ -261,7 +261,7 @@ fn update_item(u: &UpdateShown) -> Item {
 
 /// Position ▸ Top left / Top / Top right / Left / Center / ... Greyed out
 /// where the desktop places the popup.
-fn position_menu(m: &MenuState) -> Item {
+pub fn position_menu(m: &MenuState) -> Item {
     let selected = Anchor::ALL.iter().position(|&a| a == m.anchor);
     let options = Anchor::ALL
         .iter()
@@ -272,14 +272,14 @@ fn position_menu(m: &MenuState) -> Item {
 }
 
 /// Style ▸ Original / Neumorphic / Neubrutalism / Acrylic.
-fn style_menu(m: &MenuState) -> Item {
+pub fn style_menu(m: &MenuState) -> Item {
     let selected = Style::ALL.iter().position(|&s| s == m.style).unwrap_or(0);
     let options = Style::ALL.iter().map(|s| Opt::new(tr(s.name()), Command::Style { name: Some(s.key().into()) })).collect();
     choice(titled("Style", tr(m.style.name())), "preferences-desktop-appearance-symbolic", Some(selected), options)
 }
 
 /// Colours ▸ Qt theme / GTK theme / App's own.
-fn palette_menu(m: &MenuState) -> Item {
+pub fn palette_menu(m: &MenuState) -> Item {
     let selected = PaletteSource::ALL.iter().position(|&s| s == m.palette).unwrap_or(0);
     let options =
         PaletteSource::ALL.iter().map(|s| Opt::new(tr(s.name()), Command::Palette { source: Some(s.key().into()) })).collect();
@@ -297,7 +297,7 @@ fn choice(label: String, icon: &'static str, selected: Option<usize>, options: V
 
 /// Agent ▸ Claude / Codex / Antigravity / OpenCode (/ Custom): the ones not
 /// installed are greyed out, a custom one only shows when it's set up.
-fn agent_menu(m: &MenuState) -> Item {
+pub fn agent_menu(m: &MenuState) -> Item {
     let shown: Vec<(AgentKind, bool)> = AgentKind::ALL
         .into_iter()
         .zip(m.agents)
@@ -318,7 +318,7 @@ fn agent_menu(m: &MenuState) -> Item {
 /// Model ▸ or Mode ▸: the current agent's options. Always there, so the
 /// menu keeps its length and order; greyed out until the agent has said
 /// what it offers (while it starts, or if it offers none).
-fn choice_menu(title: &str, sel: Option<&Select>, cmd: fn(String) -> Command) -> Item {
+pub fn choice_menu(title: &str, sel: Option<&Select>, cmd: fn(String) -> Command) -> Item {
     let Some(sel) = sel.filter(|s| !s.options.is_empty()) else {
         return Item::Choice {
             label: format!("{title}: {}", tr("not loaded")),
@@ -335,7 +335,7 @@ fn choice_menu(title: &str, sel: Option<&Select>, cmd: fn(String) -> Command) ->
 
 /// Microphone ▸ System default / each mic there is. A saved mic that isn't
 /// plugged in stays listed (and chosen) so you can see why.
-fn mic_menu(m: &MenuState, mics: &Mics) -> Item {
+pub fn mic_menu(m: &MenuState, mics: &Mics) -> Item {
     let current = m.mic.trim();
     let set = |v: String| Command::Mic { name: Some(v) };
     let mut options = vec![Opt::new(tr("System default"), set(String::new()))];
@@ -358,7 +358,7 @@ fn mic_menu(m: &MenuState, mics: &Mics) -> Item {
 }
 
 /// Language ▸ each language, in its own name.
-fn language_menu(m: &MenuState) -> Item {
+pub fn language_menu(m: &MenuState) -> Item {
     let langs = &fsc_core::lang::LANGUAGES;
     let selected = langs.iter().position(|l| l.code == m.language).unwrap_or(0);
     let options = langs
@@ -372,7 +372,7 @@ fn language_menu(m: &MenuState) -> Item {
 }
 
 /// Voice ▸ the language's voices; ones still to download say how big.
-fn voice_menu(m: &MenuState) -> Item {
+pub fn voice_menu(m: &MenuState) -> Item {
     let mut keys: Vec<String> = fsc_core::voices::for_language(m.language).map(|v| v.key.to_string()).collect();
     if !keys.contains(&m.voice) {
         keys.push(m.voice.clone()); // set by hand in config.toml
@@ -406,7 +406,7 @@ const SPEEDS: [u32; 8] = [50, 75, 90, 100, 110, 125, 150, 200];
 
 /// Speech speed ▸ 50% … 200%, and the one in use if it's another ("faster"
 /// and "slower", said aloud, go in steps of their own).
-fn speed_menu(m: &MenuState) -> Item {
+pub fn speed_menu(m: &MenuState) -> Item {
     let mut speeds = SPEEDS.to_vec();
     if let Err(at) = speeds.binary_search(&m.speed) {
         speeds.insert(at, m.speed);
@@ -431,7 +431,7 @@ fn my_voice_menu(m: &MenuState) -> Item {
 
 /// Live text, ticked when on; says when its model is coming, or when the
 /// language has none.
-fn live_text_item(m: &MenuState) -> Item {
+pub fn live_text_item(m: &MenuState) -> Item {
     let label = match m.live_fetching {
         Some(pct) => fill("Live text (downloading {pct}%)", &[("pct", &pct.to_string())]),
         None if m.live_text && !fsc_core::models::LIVE_LANGUAGES.contains(&m.language) => tr("Live text (not in this language)").into(),
@@ -441,7 +441,7 @@ fn live_text_item(m: &MenuState) -> Item {
 }
 
 /// Speak replies ▸ When I talk / Always / Never.
-fn speak_menu(m: &MenuState) -> Item {
+pub fn speak_menu(m: &MenuState) -> Item {
     let selected = SpeakMode::ALL.iter().position(|&s| s == m.speak).unwrap_or(0);
     let options = SpeakMode::ALL.iter().map(|s| Opt::new(tr(s.name()), Command::Speak { mode: Some(s.key().into()) })).collect();
     choice(titled("Speak replies", tr(m.speak.name())), "audio-volume-high-symbolic", Some(selected), options)
@@ -515,7 +515,7 @@ mod tests {
             assert_eq!((label.as_str(), enabled, cmd), (text, on, Command::SendReport));
         }
         let all = items(false, &state(), &Mics::default());
-        let at = all.iter().position(|i| matches!(i, Item::Action { cmd: Command::Settings, .. })).unwrap();
+        let at = all.iter().position(|i| matches!(i, Item::Action { cmd: Command::Settings { .. }, .. })).unwrap();
         assert_eq!(all[at + 1], report_item(ReportShown::Ready));
         assert_eq!(all[at + 2], analyze_item(false));
     }
@@ -576,7 +576,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     fn colours_sit_just_above_settings_on_linux() {
         let all = items(false, &state(), &Mics::default());
-        let at = all.iter().position(|i| matches!(i, Item::Action { cmd: Command::Settings, .. })).unwrap();
+        let at = all.iter().position(|i| matches!(i, Item::Action { cmd: Command::Settings { .. }, .. })).unwrap();
         let Item::Choice { label, options, .. } = &all[at - 1] else { panic!("no Colours menu") };
         assert_eq!(label, "Colours: Qt theme");
         assert_eq!(options[1].cmd, Some(Command::Palette { source: Some("gtk".into()) }));
@@ -585,7 +585,7 @@ mod tests {
     #[test]
     fn style_sits_above_colours_and_settings() {
         let all = items(false, &state(), &Mics::default());
-        let at = all.iter().position(|i| matches!(i, Item::Action { cmd: Command::Settings, .. })).unwrap();
+        let at = all.iter().position(|i| matches!(i, Item::Action { cmd: Command::Settings { .. }, .. })).unwrap();
         let above = if cfg!(target_os = "linux") { 2 } else { 1 };
         let Item::Choice { label, options, .. } = &all[at - above] else { panic!("no Style menu") };
         assert_eq!(label, "Style: Original");

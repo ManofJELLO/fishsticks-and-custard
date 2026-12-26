@@ -867,13 +867,20 @@ mic) for listening: choose it in the tray's **Microphone** menu.
 
 ## Settings
 
-The tray's **Settings…** opens [HyprCustard](https://github.com/ManofJELLO/hyprcustard) if
-you have it installed, or your settings file, `config.toml` (see
-[Where things are kept](#where-things-are-kept)), in your text editor. If the file doesn't
-exist yet, it's created with every setting listed and commented out. Changes to the file
-take effect when you restart the assistant: **Restart** in the tray menu, or `fsc restart`.
+The tray's **Settings…** (or `fsc settings`) opens a window with the settings most people
+would want to change: how it listens, its voice, the agent, how it looks, and the keys.
+Most changes count at once; for the few that don't, the window says so, and has a
+**Restart** button. If you have [HyprCustard](https://github.com/ManofJELLO/hyprcustard)
+installed, **Settings…** opens that instead; `fsc settings --own` opens the app's own
+window anyway.
 
-Some settings you might want to change:
+All the settings are in a file, `config.toml` (see
+[Where things are kept](#where-things-are-kept)). **This computer ▸ Open the file** in the
+window opens it in your text editor. If it doesn't exist yet, it's created with every
+setting listed and commented out. Changes to the file take effect when you restart the
+assistant: **Restart** in the window or the tray menu, or `fsc restart`.
+
+Some settings in the file you might want to change:
 
 | Setting | What it does |
 |---|---|

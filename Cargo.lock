@@ -1045,6 +1045,7 @@ dependencies = [
  "serde_json",
  "tiny-skia",
  "tokio",
+ "toml",
  "windows-sys 0.101.0",
 ]
 

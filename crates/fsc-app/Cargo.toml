@@ -53,6 +53,9 @@ windows-sys = { version = "0.101", features = [
   "Win32_UI_Input_KeyboardAndMouse",
 ] }
 
+[dev-dependencies]
+toml = "1"
+
 [build-dependencies]
 # link_qt_object_files is what makes a Cargo-only build (no CMake) link a
 # QML module correctly.

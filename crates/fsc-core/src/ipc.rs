@@ -88,9 +88,12 @@ pub enum Command {
     /// Where the popup sits: an `config::Anchor` key ("top", "top-left",
     /// ...; saved), or say which (`None`). Layer popups and macOS only.
     Position { anchor: Option<String> },
-    /// Open the settings: HyprCustard when it's installed, otherwise the
-    /// config file in the desktop's editor.
-    Settings,
+    /// Open the settings: HyprCustard when it's installed, otherwise FSC's
+    /// own window. `own`: that one anyway.
+    Settings {
+        #[serde(default)]
+        own: bool,
+    },
     /// Speak and listen in another language (a `lang` code; "" or "default"
     /// follows the desktop's), or list them (`None`). Saved.
     Language { code: Option<String> },

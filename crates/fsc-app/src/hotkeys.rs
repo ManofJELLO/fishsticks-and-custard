@@ -21,6 +21,11 @@ pub struct Hotkeys {
     _manager: GlobalHotKeyManager,
 }
 
+/// Whether `spec` can be bound here.
+pub fn known(spec: &str) -> bool {
+    spec.trim().parse::<HotKey>().is_ok()
+}
+
 /// Register the keys. Call on the main thread, before its event loop runs
 /// (macOS delivers them through it). A key another app already has is
 /// skipped and logged.

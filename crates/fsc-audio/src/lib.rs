@@ -197,6 +197,8 @@ enum Cmd {
     Speed(f32),
     /// Show what's being said as it's said (`[voice] live_text`).
     LiveText(bool),
+    /// Whose voice counts, and what's done about others.
+    Who { mine: OnlyMyVoice, quieter: f32, interrupt: bool },
     /// Find out afresh what this PC is fast enough for.
     Analyze,
 }
@@ -322,6 +324,10 @@ impl AudioHandle {
     /// How fast it talks (1 as the voice comes), from the next sentence on.
     pub fn set_speed(&self, speed: f32) {
         let _ = self.tx.send(Cmd::Speed(speed));
+    }
+    /// `voice.only_my_voice`, `ignore_quieter_by` and `interrupt`, from now on.
+    pub fn set_who(&self, cfg: &VoiceConfig) {
+        let _ = self.tx.send(Cmd::Who { mine: cfg.only_my_voice, quieter: cfg.ignore_quieter_by, interrupt: cfg.interrupt });
     }
     /// Find out afresh which speech models this PC is fast enough for, and
     /// use those from now on. Nothing is heard meanwhile. Answered with
@@ -1065,6 +1071,11 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 if let Some(t) = &self.tts {
                     t.set_speed(v);
                 }
+            }
+            Cmd::Who { mine, quieter, interrupt } => {
+                self.cfg.only_my_voice = mine;
+                self.cfg.ignore_quieter_by = quieter;
+                self.cfg.interrupt = interrupt;
             }
             Cmd::LiveText(on) => {
                 self.cfg.live_text = on;

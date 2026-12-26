@@ -45,6 +45,7 @@ QtObject {
     property bool trayMask: false
     property string trayTip: ""
     property string trayMenu: ""
+    property string settings: ""
 
     signal historyInsert(int index, string block)
     signal historyUpdate(int index, string block)
@@ -57,6 +58,7 @@ QtObject {
     signal hidePopup()
     signal repaint(string part)
     signal placementChanged()
+    signal showSettings()
 
     // What was asked of it: [name, argument, …].
     property var calls: []
@@ -80,6 +82,12 @@ QtObject {
     function readAloud(key) { record("readAloud", key) }
     function trayOpening() { record("trayOpening") }
     function trayActivate(act) { record("trayActivate", act) }
+    // What `settingsAct` answers: what's wrong.
+    property string problem: ""
+    function settingsAct(act, text) { record("settingsAct", act, text); return problem }
+    function settingsRestart() { record("settingsRestart") }
+    function settingsClosed() { record("settingsClosed") }
+    function comeForward() {}
     function setEntryEmpty(empty) {}
     function frame(dt, vw, vh, sw, sh) {}
     function paintPanel(w, h, a, b, c, d) {}

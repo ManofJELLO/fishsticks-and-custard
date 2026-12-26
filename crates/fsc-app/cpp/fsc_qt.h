@@ -403,6 +403,20 @@ inline void glass(id nswindow, double w, double h, bool on, bool dark, double ra
 } // namespace mac
 #endif
 
+// macOS: fscd, which has no Dock icon to click, becomes the active app, so
+// its window is in front and typing goes to it. Nothing elsewhere.
+inline void activate_app()
+{
+#ifdef __APPLE__
+    id app = mac::send(reinterpret_cast<id>(objc_getClass("NSApplication")), "sharedApplication");
+    if (app && mac::responds(app, "activate")) {
+        mac::send(app, "activate"); // macOS 14 and later
+    } else if (app) {
+        reinterpret_cast<void (*)(id, SEL, BOOL)>(objc_msgSend)(app, sel_registerName("activateIgnoringOtherApps:"), YES);
+    }
+#endif
+}
+
 // macOS: make the popup's window float like a launcher's. It shows on every
 // Space and over full-screen apps, stays above other windows, and isn't
 // hidden by macOS when another app becomes active (fscd keeps track of
@@ -441,12 +455,7 @@ inline void float_window(QObject* window, bool activate, bool glass, bool dark, 
         mac::glass(nswindow, w->width(), w->height(), glass, dark, radius);
     }
     if (activate) {
-        id app = mac::send(reinterpret_cast<id>(objc_getClass("NSApplication")), "sharedApplication");
-        if (app && mac::responds(app, "activate")) {
-            mac::send(app, "activate"); // macOS 14 and later
-        } else if (app) {
-            reinterpret_cast<void (*)(id, SEL, BOOL)>(objc_msgSend)(app, sel_registerName("activateIgnoringOtherApps:"), YES);
-        }
+        activate_app();
     }
 #else
     (void)window;

@@ -24,6 +24,7 @@ use fsc_core::ui_text::{fill, tr, upper};
 
 mod asides;
 mod reports;
+mod settings;
 mod updates;
 pub use reports::ReportEvent;
 #[cfg(test)]
@@ -147,6 +148,8 @@ pub enum Effect {
     /// Windows, macOS: take what the copy keys put on the clipboard, put
     /// back what was there, and read it (`Controller::selection`).
     TakeCopied { serial: i64, allowed: bool },
+    /// The settings window has something new to show; `show`: put it up.
+    Settings { show: bool },
 }
 
 /// A timer the controller set, come due (`AppEvent::Timer`).
@@ -546,6 +549,8 @@ pub struct Controller {
     open: bool,
     /// The text field is empty (the view says when that changes).
     entry_empty: bool,
+    /// FSC's own settings window, while it's open.
+    settings: Option<settings::Open>,
     /// A flush of streamed text is on its way; `scroll_force`: and it should
     /// scroll even if you've scrolled up.
     flush_pending: bool,
@@ -704,6 +709,7 @@ impl Controller {
             black_bar,
             open: false,
             entry_empty: true,
+            settings: None,
             flush_pending: false,
             scroll_force: false,
             meta: String::new(),
@@ -953,7 +959,7 @@ impl Controller {
             Command::Palette { source } => return self.set_palette(source),
             Command::Style { name } => return self.set_style(name),
             Command::Position { anchor } => return self.set_position(anchor),
-            Command::Settings => return self.open_settings(),
+            Command::Settings { own } => return self.open_settings(own),
             // The server takes these (they wait on the screenshot).
             Command::Look | Command::Capture { .. } => return Reply::err("send it over the control socket (`fsc look`)"),
             Command::Past { .. } if self.headless() => return Reply::err("headless mode has no popup: use `fsc history`"),
@@ -2397,16 +2403,20 @@ impl Controller {
         }
         let saved = self.talk_at(rate);
         self.flash_meta(&fill("SPEECH SPEED: {pct}%", &[("pct", &percent.to_string())]));
-        // Let it be heard, whatever `speak` is set to, unless it's talking
-        // already or the mic would hear it.
+        self.say_sample();
+        match saved {
+            Ok(()) => Reply::state(format!("speech speed: {percent}%")),
+            Err(e) => Reply::state(format!("speech speed: {percent}% until fscd restarts (not saved: {e:#})")),
+        }
+    }
+
+    /// Let the voice be heard after a change to it, whatever `speak` is set
+    /// to, unless it's talking already or the mic would hear it.
+    fn say_sample(&mut self) {
         let st = &self.st;
         let mic = st.listening.is_some() || st.dictating.is_some() || st.learning.is_some();
         if st.voice.tts && !(st.speaking || st.speech_pending || mic) {
             self.speak(self.st.spoken.language().phrases.sample.to_string());
-        }
-        match saved {
-            Ok(()) => Reply::state(format!("speech speed: {percent}%")),
-            Err(e) => Reply::state(format!("speech speed: {percent}% until fscd restarts (not saved: {e:#})")),
         }
     }
 
@@ -2466,31 +2476,6 @@ impl Controller {
         #[cfg(target_os = "linux")]
         crate::gtk_colors::WANTED.store(self.st.palette_source == PaletteSource::Gtk, std::sync::atomic::Ordering::Relaxed);
         self.refresh_palette();
-    }
-
-    /// The tray's Settings…: HyprCustard (whose FSC page covers everything)
-    /// when it's installed, else config.toml in the desktop's editor.
-    fn open_settings(&self) -> Reply {
-        let (prog, args, what) = if fsc_core::config::find_program("hyprcustard").is_some() {
-            ("hyprcustard", vec![], "HyprCustard".to_string())
-        } else {
-            match Config::ensure_file() {
-                Ok(path) => {
-                    let (prog, args) = crate::platform::text_opener(&path);
-                    (prog, args, path.display().to_string())
-                }
-                Err(e) => return Reply::err(format!("no config file: {e:#}")),
-            }
-        };
-        match crate::platform::spawn_detached(prog, &args) {
-            Ok(()) => Reply::state(format!("opened {what}")),
-            Err(e) => {
-                let msg = format!("could not run {prog}: {e}");
-                let path = Config::path().map(|p| p.display().to_string()).unwrap_or_default();
-                notify(&fill("Couldn't open the settings ({e}). They are in {path}", &[("e", &e.to_string()), ("path", &path)]));
-                Reply::err(msg)
-            }
-        }
     }
 
     /// `fsc language` and the tray's Language menu: list the languages, or
@@ -3373,6 +3358,7 @@ impl Controller {
                 if let Err(e) = Config::save_value("voice", "volume", two_places(v)) {
                     eprintln!("fsc: volume {v} until fscd restarts (not saved: {e:#})");
                 }
+                self.push_settings();
                 let at_end = v == if up { VOLUME_RANGE.1 } else { VOLUME_RANGE.0 };
                 let pct = format!("{:.0}", v * 100.0);
                 let pct = [("pct", pct.as_str())];
@@ -4359,11 +4345,32 @@ impl Controller {
             shape: self.cfg.ui.tray_icon,
         };
         // Each update re-renders the icon at 6 sizes and signals the tray host.
-        if st.tray_sent != Some(state) {
+        let mut new = st.tray_sent != Some(state);
+        if new {
             st.tray_sent = Some(state);
             let _ = self.tray_tx.send(TrayUpdate::Icon(state));
         }
-        let menu = tray::MenuState {
+        let menu = self.menu_state();
+        if self.st.menu_sent.as_ref() != Some(&menu) {
+            self.st.menu_sent = Some(menu.clone());
+            let _ = self.tray_tx.send(TrayUpdate::Menu(Box::new(menu)));
+            new = true;
+        }
+        if new {
+            self.push_settings();
+        }
+    }
+
+    /// Show the settings window's state again, if it's open.
+    fn push_settings(&mut self) {
+        if self.settings.is_some() {
+            self.effects.push(Effect::Settings { show: false });
+        }
+    }
+
+    fn menu_state(&self) -> tray::MenuState {
+        let st = &self.st;
+        tray::MenuState {
             wake_phrase: st.wake_phrase.clone(),
             agent: st.agent,
             agents: st.agents,
@@ -4385,10 +4392,6 @@ impl Controller {
             update: st.updates.shown.clone(),
             report: st.reports.shown(),
             analyzing: st.analyzing,
-        };
-        if st.menu_sent.as_ref() != Some(&menu) {
-            st.menu_sent = Some(menu.clone());
-            let _ = self.tray_tx.send(TrayUpdate::Menu(Box::new(menu)));
         }
     }
 

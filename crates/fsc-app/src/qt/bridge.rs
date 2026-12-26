@@ -102,6 +102,10 @@ pub mod qobject {
         #[namespace = "fsc"]
         unsafe fn float_window(window: *mut QObject, activate: bool, glass: bool, dark: bool, radius: f64);
 
+        /// macOS: fscd becomes the active app. Nothing elsewhere.
+        #[namespace = "fsc"]
+        fn activate_app();
+
         #[namespace = "fsc"]
         fn set_icon_name(name: &QString);
 
@@ -198,6 +202,8 @@ pub mod qobject {
         #[qproperty(bool, tray_mask, cxx_name = "trayMask")]
         #[qproperty(QString, tray_tip, cxx_name = "trayTip")]
         #[qproperty(QString, tray_menu, cxx_name = "trayMenu")]
+        /// What the settings window shows (JSON from `settings`), while it's open.
+        #[qproperty(QString, settings)]
         type Backend = super::BackendRust;
     }
 
@@ -258,6 +264,11 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "placementChanged"]
         fn placement_changed(self: Pin<&mut Backend>);
+
+        /// Put the settings window up (`settings` has what it shows).
+        #[qsignal]
+        #[cxx_name = "showSettings"]
+        fn show_settings(self: Pin<&mut Backend>);
     }
 
     extern "RustQt" {
@@ -328,6 +339,27 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "trayActivate"]
         fn tray_activate(self: Pin<&mut Backend>, act: i32);
+
+        /// A control in the settings window was used: its `act`, and what was
+        /// typed in it. Returns what's wrong with that ("": nothing).
+        #[qinvokable]
+        #[cxx_name = "settingsAct"]
+        fn settings_act(self: Pin<&mut Backend>, act: i32, text: &QString) -> QString;
+
+        /// Its Restart.
+        #[qinvokable]
+        #[cxx_name = "settingsRestart"]
+        fn settings_restart(self: Pin<&mut Backend>);
+
+        /// The settings window has gone.
+        #[qinvokable]
+        #[cxx_name = "settingsClosed"]
+        fn settings_closed(self: Pin<&mut Backend>);
+
+        /// fscd becomes the active app (macOS), so its new window is in front.
+        #[qinvokable]
+        #[cxx_name = "comeForward"]
+        fn come_forward(self: Pin<&mut Backend>);
 
         #[qinvokable]
         #[cxx_name = "setEntryEmpty"]
@@ -479,6 +511,7 @@ pub struct BackendRust {
     tray_mask: bool,
     tray_tip: QString,
     tray_menu: QString,
+    settings: QString,
     tray: crate::tray_qt::QtTray,
     ctl: Option<Controller>,
 }
@@ -558,7 +591,8 @@ impl qobject::Backend {
             AppEvent::Tray(u) => self.tray_update(u),
             AppEvent::TrayMics(mics) => {
                 if self.as_mut().rust_mut().tray.mics.update(mics) {
-                    self.tray_refresh(false);
+                    self.as_mut().tray_refresh(false);
+                    self.settings_refresh();
                 }
             }
             ev => self.as_mut().with_ctl(|c| c.handle(ev)),
@@ -600,6 +634,38 @@ impl qobject::Backend {
                 self.as_mut().set_tray_menu(json);
             }
         }
+    }
+
+    /// Show the settings window's state, if it's open.
+    fn settings_refresh(mut self: Pin<&mut Self>) {
+        let json = {
+            let mut this = self.as_mut().rust_mut();
+            let this = &mut *this;
+            this.ctl.as_mut().and_then(|c| c.settings_json(&this.tray.mics))
+        };
+        let Some(json) = json.map(|j| QString::from(&j)) else { return };
+        if *self.settings() != json {
+            self.as_mut().set_settings(json);
+        }
+    }
+
+    pub fn settings_act(self: Pin<&mut Self>, act: i32, text: &QString) -> QString {
+        let text = text.to_string();
+        QString::from(&self.with_ctl(|c| c.settings_act(act, &text)))
+    }
+
+    pub fn settings_restart(self: Pin<&mut Self>) {
+        self.with_ctl(|c| {
+            c.command(fsc_core::ipc::Command::Restart);
+        });
+    }
+
+    pub fn settings_closed(self: Pin<&mut Self>) {
+        self.with_ctl(Controller::settings_closed);
+    }
+
+    pub fn come_forward(self: Pin<&mut Self>) {
+        qobject::activate_app();
     }
 
     pub fn tray_opening(self: Pin<&mut Self>) {
@@ -712,6 +778,17 @@ impl qobject::Backend {
                 Effect::Marker { text, live } => {
                     self.as_mut().set_marker_live(live);
                     self.as_mut().set_marker(QString::from(&text));
+                }
+                Effect::Settings { show } => {
+                    self.as_mut().settings_refresh();
+                    let keeps = self.as_ref().rust().ctl.as_ref().is_some_and(|c| c.cfg.history.save);
+                    if keeps && !*self.past_enabled() {
+                        self.as_mut().set_past_enabled(true);
+                    }
+                    if show {
+                        self.as_mut().tray_opening(); // the microphones there are now
+                        self.as_mut().show_settings();
+                    }
                 }
                 Effect::SaveClipboard => {
                     let serial = qobject::save_clipboard();

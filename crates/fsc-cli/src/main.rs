@@ -122,8 +122,12 @@ enum Cmd {
         #[arg(value_enum)]
         anchor: Option<PositionArg>,
     },
-    /// Open the settings (HyprCustard if installed, else config.toml)
-    Settings,
+    /// Open the settings (HyprCustard if installed, else the app's own window)
+    Settings {
+        /// The app's own window, even with HyprCustard installed
+        #[arg(long)]
+        own: bool,
+    },
     /// List the languages, or speak and listen in another (saved in config.toml)
     Language {
         /// A code from the list (de, fr, ...); `default` follows your desktop's
@@ -402,7 +406,7 @@ fn main() -> ExitCode {
         Cmd::Position { anchor } => Command::Position {
             anchor: anchor.map(|a| a.to_possible_value().expect("no skipped values").get_name().to_string()),
         },
-        Cmd::Settings => Command::Settings,
+        Cmd::Settings { own } => Command::Settings { own },
         Cmd::Language { code } => Command::Language { code },
         Cmd::Voice { name } => Command::Voice { name },
         Cmd::Quit => Command::Quit,

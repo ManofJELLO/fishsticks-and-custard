@@ -24,6 +24,7 @@ mod qt;
 mod restart;
 mod screen;
 mod server;
+mod settings;
 mod speech_text;
 mod style;
 #[cfg(windows)]
@@ -389,6 +390,10 @@ fn run() -> Result<()> {
                     outside::set_marker(false);
                     return;
                 }
+                if format!("{url}").ends_with("/Settings.qml") {
+                    eprintln!("fscd: the settings window failed to load ({url}); carrying on without it");
+                    return;
+                }
                 eprintln!(
                     "fscd: the popup failed to load ({url}). On Arch, check that qt6-declarative \
                      (and, for surface = \"layer\", layer-shell-qt) are installed."
@@ -408,6 +413,8 @@ fn run() -> Result<()> {
         if qt_tray() {
             engine.as_mut().load(&QUrl::from("qrc:/qt/qml/dev/fsc/app/qml/TrayIcon.qml"));
         }
+        // Makes the settings window when it's asked for.
+        engine.as_mut().load(&QUrl::from("qrc:/qt/qml/dev/fsc/app/qml/Settings.qml"));
         // The marker that says it's dictating or reading aloud: never takes
         // the keyboard. Linux needs layer shell for that (not on GNOME).
         let marker = if cfg!(target_os = "linux") {
