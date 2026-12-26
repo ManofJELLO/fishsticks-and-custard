@@ -697,6 +697,9 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     /// Hold our speech where it is for the user ("wait").
     pub(crate) fn hold(&mut self) {
         // Not started yet, it's held before it does.
+        if !self.unsaid.is_empty() {
+            self.held_since = Some(Instant::now()); // see `take_voice`
+        }
         let Some(s) = self.speaking.as_ref().filter(|s| s.active || s.more()) else { return };
         let now = Instant::now();
         s.player.pause(true);

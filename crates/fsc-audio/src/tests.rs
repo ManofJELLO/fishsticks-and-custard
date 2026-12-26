@@ -1315,8 +1315,9 @@ fn reply_without_pauses() {
     }
 }
 
-/// It loads in the background: what's to be said meanwhile waits for it, and
-/// the UI isn't left waiting if it never comes.
+/// It loads in the background: what's to be said meanwhile waits for it
+/// without holding anything else up, and the UI isn't left waiting if it
+/// never comes.
 #[test]
 fn speech_waits_for_the_voice() {
     let (tx, events) = mpsc::channel();
@@ -1330,19 +1331,25 @@ fn speech_waits_for_the_voice() {
     };
     e.voice_loading = Some(Later::spawn("test", slow).unwrap());
     e.starting = true;
-    // Looked for in passing: nothing waits.
-    e.take_voice(false);
-    e.queue_speech("  ".into());
-    assert!(e.voice_loading.is_some() && e.starting);
-    assert!(matches!(events.try_recv(), Ok(AudioEvent::SpeakingDone)) && events.try_recv().is_err());
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(50));
-        let _ = go.send(());
-    });
     e.queue_speech("Hello.".into());
-    assert!(e.voice_loading.is_none() && e.tts.is_none() && !e.starting);
+    e.take_voice();
+    assert!(e.voice_loading.is_some() && e.starting && e.unsaid == ["Hello."]);
+    assert!(events.try_recv().is_err());
+    // Stopped, it isn't said later.
+    e.command(Cmd::Hold(true));
+    assert!(e.held_since.is_some());
+    e.stop_speaking();
+    assert!(e.unsaid.is_empty() && e.held_since.is_none());
+    e.queue_speech("Hello again.".into());
+    go.send(()).unwrap();
+    while e.voice_loading.is_some() {
+        e.take_voice();
+        std::thread::yield_now();
+    }
+    assert!(e.tts.is_none() && !e.starting && e.unsaid.is_empty());
     assert!(matches!(events.try_recv(), Ok(AudioEvent::Voice { ok: false, .. })));
     assert!(matches!(events.try_recv(), Ok(AudioEvent::SpeakingDone)));
+    assert!(events.try_recv().is_err());
 }
 
 #[test]

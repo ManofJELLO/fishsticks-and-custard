@@ -100,8 +100,9 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     }
 
     pub(crate) fn queue_speech(&mut self, text: String) {
-        if !text.trim().is_empty() {
-            self.take_voice(true);
+        if self.voice_loading.is_some() && !text.trim().is_empty() {
+            self.unsaid.push(text);
+            return;
         }
         if self.tts.is_some() && !text.trim().is_empty() {
             self.open_player();
@@ -116,7 +117,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         }
         // Couldn't take it (no voice, no output, nothing to say). Still
         // answer, so the UI isn't left waiting for speech that never comes.
-        if !self.speaking.as_ref().is_some_and(|s| s.active || s.more()) {
+        if self.unsaid.is_empty() && !self.speaking.as_ref().is_some_and(|s| s.active || s.more()) {
             (self.emit)(AudioEvent::SpeakingDone);
         }
     }
@@ -289,6 +290,10 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     }
 
     pub(crate) fn stop_speaking(&mut self) {
+        if !self.unsaid.is_empty() {
+            self.unsaid.clear();
+            self.held_since = None;
+        }
         // Only an actual interruption ends the hold. A precautionary stop
         // (e.g. when a new prompt is sent) must not release the mic while
         // the reply that needs it hasn't started yet.
