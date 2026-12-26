@@ -378,13 +378,17 @@ impl Stt {
         // SAFETY: `whisper_log` is a plain function that never unwinds.
         unsafe { whisper_rs::whisper_rs_sys::whisper_log_set(Some(whisper_log), std::ptr::null_mut()) };
         GPU_FAILED.store(false, std::sync::atomic::Ordering::Relaxed);
-        crate::cpu::use_best();
+        // The first to ask starts the graphics driver.
+        let gpus = timed(Step::StartGpu, || {
+            crate::cpu::use_best();
+            gpus()
+        });
         let key = file.map(|_| speeds::key(m, &gpu_name())).unwrap_or_default();
         let known = file.map(|f| Speeds::read(f, &key)).unwrap_or_default();
         let mut speeds = known.clone();
         let on_gpu = if !gpu {
             Err(("voice.gpu is off".to_string(), "turned off"))
-        } else if gpus().is_empty() {
+        } else if gpus.is_empty() {
             Err(("no Vulkan GPU found (is your graphics driver's Vulkan package installed?)".into(), "none found"))
         } else if let Some(g) = known.gpu.filter(|g| g.sure) {
             Err((format!("{} was too slow for it ({:.1}s) when last tried", gpu_name(), g.took.as_secs_f32()), "too slow"))
@@ -423,7 +427,7 @@ impl Stt {
             speeds.write(f, &key);
         }
         timings::hearing(timings::Hearing {
-            gpu: (!gpus().is_empty()).then(gpu_name),
+            gpu: (!gpus.is_empty()).then(gpu_name),
             gpu_problem,
             cpu_code: gpu_problem.map(|_| crate::cpu::features()),
             model: file_name(&path),

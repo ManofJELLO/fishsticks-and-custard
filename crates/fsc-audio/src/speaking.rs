@@ -100,6 +100,9 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     }
 
     pub(crate) fn queue_speech(&mut self, text: String) {
+        if !text.trim().is_empty() {
+            self.take_voice(true);
+        }
         if self.tts.is_some() && !text.trim().is_empty() {
             self.open_player();
             if let Some(s) = self.speaking.as_mut() {

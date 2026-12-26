@@ -406,6 +406,10 @@ const HELD_MAX: Duration = Duration::from_secs(300);
 /// matching what's played with what's heard.
 const ECHO_AWAY: Duration = Duration::from_millis(500);
 
+/// A voice, how many times as fast as it's said it makes speech, and how long
+/// it took to load.
+type LoadedVoice = (Voice, f32, Duration);
+
 struct Engine<F> {
     cfg: VoiceConfig,
     emit: F,
@@ -414,6 +418,10 @@ struct Engine<F> {
     tts: Option<Voice>,
     /// The Piper voice `tts` is (or was meant to be).
     voice: String,
+    /// `voice`, on its way (`take_voice`).
+    voice_loading: Option<Later<anyhow::Result<LoadedVoice>>>,
+    /// The voice is the last of the start still to come.
+    starting: bool,
     /// Kept to load another voice later.
     env: Option<ort::environment::Environment>,
     listening: Option<Listening>,
@@ -541,6 +549,8 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             speaker: None,
             turn: None,
             live: LiveModel::default(),
+            voice_loading: None,
+            starting: false,
             known: None,
             learning: None,
             speaking: None,
@@ -559,11 +569,19 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         }
     }
 
+    /// What hearing the wake phrase takes comes first. The voice, which isn't
+    /// needed until there's a reply, loads after it in the background: not
+    /// beside it, as whisper's speed is tested here, and on a slow PC that
+    /// decides which model is used.
     fn load(&mut self) {
+        timings::since_start(Step::StartApp);
         if let Err(e) = wake::check_phrase(&self.cfg.wake_phrase) {
             eprintln!("fsc: voice.wake_phrase: {e}; it may not wake, or wake too often");
         }
+        let t = Instant::now();
         let missing = !models::missing(&self.cfg).is_empty();
+        took(Step::StartFiles, t.elapsed());
+        let t = Instant::now();
         let env = match ort::init().with_name("fsc").build() {
             Ok(e) => Some(e),
             Err(e) => {
@@ -571,6 +589,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 None
             }
         };
+        took(Step::StartOnnx, t.elapsed());
         if let Some(env) = &env {
             let t = Instant::now();
             match Vad::load(env, &models::vad_path()) {
@@ -598,10 +617,10 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             }
         }
         self.env = env;
+        let t = Instant::now();
         self.load_known();
-        self.voice = self.cfg.voice();
-        if let Some(t) = self.load_voice() {
-            took(Step::StartVoice, t);
+        if self.known.is_some() {
+            took(Step::StartKnown, t.elapsed());
         }
         let t0 = Instant::now();
         let mut cpu_fallback = false;
@@ -625,12 +644,14 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 eprintln!("fsc: speech recognition unavailable: {e:#}");
             }
         }
-        if self.stt.is_some() {
-            timings::ready();
-        }
+        self.starting = true;
+        self.voice = self.cfg.voice();
+        self.load_voice();
         (self.emit)(AudioEvent::Ready {
             stt: self.stt.is_some() && self.vad.is_some(),
-            tts: self.tts.is_some(),
+            // What there is to say meanwhile waits for it, and should it not
+            // load, that's an event of its own.
+            tts: self.voice_loading.is_some(),
             missing_models: missing,
             cpu_fallback,
         });
@@ -648,31 +669,65 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         });
     }
 
-    /// Load `self.voice` (none if it isn't downloaded).
-    /// How long that took, if it's there.
-    fn load_voice(&mut self) -> Option<Duration> {
+    /// Start loading `self.voice`, unless it isn't downloaded.
+    fn load_voice(&mut self) {
+        // espeak-ng, which every voice reads text with, can't be used by two
+        // at once.
+        if let Some(before) = self.voice_loading.take() {
+            before.wait();
+        }
         self.tts = None;
-        let env = self.env.as_ref()?;
+        let Some(env) = self.env.clone() else { return };
         if !models::voice_ready(&self.voice) {
             eprintln!("fsc: voice {} isn't downloaded", self.voice);
-            return None;
+            return;
         }
-        let t0 = Instant::now();
-        let loaded = Tts::load(env, &models::piper_path(&self.voice), &models::piper_config_path(&self.voice), self.cfg.speech_rate)
-            .and_then(|t| Ok((t.speed(), Voice::start(t)?)));
-        match loaded {
-            Ok((speed, v)) => {
-                let t = t0.elapsed();
-                eprintln!("fsc: voice {} ready in {:.1}s; it makes speech {speed:.1} times as fast as it's said", self.voice, t.as_secs_f32());
-                timings::voice(&self.voice, speed);
-                self.tts = Some(v);
-                Some(t)
+        let (voice, rate) = (self.voice.clone(), self.cfg.speech_rate);
+        let load = move || {
+            let t0 = Instant::now();
+            let tts = Tts::load(&env, &models::piper_path(&voice), &models::piper_config_path(&voice), rate)?;
+            let speed = tts.speed();
+            Ok((Voice::start(tts)?, speed, t0.elapsed()))
+        };
+        self.voice_loading = Some(Later::spawn("fsc-voice-load", load).unwrap_or_else(|e| Later::ready(Err(e.into()))));
+    }
+
+    /// The voice, once it's in. `wait`: it's needed now.
+    fn take_voice(&mut self, wait: bool) {
+        let got = match self.voice_loading.as_mut() {
+            Some(coming) if !wait => match coming.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => return,
+                got => Some(got.ok()),
+            },
+            _ => self.voice_loading.take().map(Later::wait),
+        };
+        self.voice_loading = None;
+        if let Some(got) = got {
+            let loaded = got.unwrap_or_else(|| Err(anyhow::anyhow!("its loader stopped")));
+            match loaded {
+                Ok((v, speed, t)) => {
+                    eprintln!("fsc: voice {} ready in {:.1}s; it makes speech {speed:.1} times as fast as it's said", self.voice, t.as_secs_f32());
+                    timings::voice(&self.voice, speed);
+                    if self.starting {
+                        took(Step::StartVoice, t);
+                    }
+                    // It may have been changed since.
+                    v.set_speed(self.cfg.speech_rate);
+                    self.tts = Some(v);
+                    // A conversation has its output open all along.
+                    if self.conversation {
+                        self.open_player();
+                    }
+                }
+                Err(e) => {
+                    went_wrong(Problem::Voice);
+                    eprintln!("fsc: TTS unavailable: {e:#}");
+                    (self.emit)(AudioEvent::Voice { voice: self.voice.clone(), ok: false });
+                }
             }
-            Err(e) => {
-                went_wrong(Problem::Voice);
-                eprintln!("fsc: TTS unavailable: {e:#}");
-                None
-            }
+        }
+        if std::mem::take(&mut self.starting) && self.stt.is_some() {
+            timings::ready();
         }
     }
 
@@ -683,6 +738,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 || self.learning.is_some()
                 || self.watching.is_some()
                 || self.held.is_some()
+                || self.voice_loading.is_some()
                 || self.speaking.as_ref().is_some_and(|s| s.active || s.more());
             let wait = if busy { Duration::from_millis(15) } else { Duration::from_millis(250) };
             match rx.recv_timeout(wait) {
@@ -690,6 +746,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => break,
             }
+            self.take_voice(false);
             self.step_watch();
             self.step_listen();
             self.step_learn();
@@ -897,11 +954,12 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 if let Some(l) = self.listening.as_mut() {
                     l.ahead = None;
                 }
-                if voice != self.voice || self.tts.is_none() {
+                if voice != self.voice || (self.tts.is_none() && self.voice_loading.is_none()) {
                     self.stop_speaking();
                     self.voice = voice;
                     self.load_voice();
                 }
+                self.take_voice(true);
                 (self.emit)(AudioEvent::Voice { voice: self.voice.clone(), ok: self.tts.is_some() });
             }
             Cmd::InputDevice(name) => {
@@ -1370,7 +1428,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 Ok(mic) => {
                     eprintln!("fsc: watching for the wake phrase");
                     if std::mem::take(&mut self.first_watch) {
-                        timings::listening();
+                        timings::since_start(Step::Listening);
                     }
                     self.watch_failed_at = None;
                     if let Some(v) = self.vad.as_mut() {

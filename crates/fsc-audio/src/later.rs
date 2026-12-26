@@ -30,8 +30,7 @@ impl<T: Send + 'static> Later<T> {
         Ok(Self { rx, held: 0 })
     }
 
-    /// One already in, for tests that make their own.
-    #[cfg(test)]
+    /// One already in.
     pub(crate) fn ready(answer: T) -> Self {
         let (tx, rx) = mpsc::channel();
         let _ = tx.send(answer);

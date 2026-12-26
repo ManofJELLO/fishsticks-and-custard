@@ -1315,6 +1315,36 @@ fn reply_without_pauses() {
     }
 }
 
+/// It loads in the background: what's to be said meanwhile waits for it, and
+/// the UI isn't left waiting if it never comes.
+#[test]
+fn speech_waits_for_the_voice() {
+    let (tx, events) = mpsc::channel();
+    let mut e = Engine::new(VoiceConfig::default(), move |ev| {
+        let _ = tx.send(ev);
+    });
+    let (go, gone) = mpsc::channel::<()>();
+    let slow = move || {
+        let _ = gone.recv();
+        Err(anyhow::anyhow!("no such voice"))
+    };
+    e.voice_loading = Some(Later::spawn("test", slow).unwrap());
+    e.starting = true;
+    // Looked for in passing: nothing waits.
+    e.take_voice(false);
+    e.queue_speech("  ".into());
+    assert!(e.voice_loading.is_some() && e.starting);
+    assert!(matches!(events.try_recv(), Ok(AudioEvent::SpeakingDone)) && events.try_recv().is_err());
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(50));
+        let _ = go.send(());
+    });
+    e.queue_speech("Hello.".into());
+    assert!(e.voice_loading.is_none() && e.tts.is_none() && !e.starting);
+    assert!(matches!(events.try_recv(), Ok(AudioEvent::Voice { ok: false, .. })));
+    assert!(matches!(events.try_recv(), Ok(AudioEvent::SpeakingDone)));
+}
+
 #[test]
 fn own_voice_covers_every_mention() {
     let mut e = Engine::new(VoiceConfig::default(), |_| {});

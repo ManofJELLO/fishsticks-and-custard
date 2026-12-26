@@ -39,13 +39,22 @@ named! {
     /// A step that's timed. The service knows these names too
     /// (server/reports/service.js).
     Step {
+        /// From fscd starting to the first of the below.
+        StartApp = "start: the app itself",
+        StartFiles = "start: checking the models' files",
+        StartOnnx = "start: ONNX Runtime",
         StartPauses = "start: speech detector",
         StartEndOfTurn = "start: end-of-turn model",
-        StartVoice = "start: reply voice",
+        /// The user's voice, if it was learned, and the model that knows it.
+        StartKnown = "start: model that knows your voice",
+        /// And the graphics driver with it.
+        StartGpu = "start: finding the GPU",
         StartWakeModel = "start: wake phrase model",
         StartWakeTest = "start: wake phrase model's speed test",
         StartMainModel = "start: main speech model",
         StartMainTest = "start: main speech model's speed test",
+        /// In the background, once the wake phrase can be heard.
+        StartVoice = "start: reply voice",
         /// All of the above, from fscd starting.
         Ready = "start: ready",
         /// The same, the first time this version is started: what's too slow
@@ -336,10 +345,10 @@ pub fn ready() {
     }
 }
 
-/// The wake phrase is listened for, for the first time.
-pub fn listening() {
+/// `step` is reached now: it took from fscd starting.
+pub fn since_start(step: Step) {
     if let Some(k) = keeper().as_mut() {
-        k.took(Step::Listening, k.began.elapsed());
+        k.took(step, k.began.elapsed());
     }
 }
 

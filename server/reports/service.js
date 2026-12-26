@@ -23,13 +23,18 @@ const list = (max, item) => (v) => Array.isArray(v) && v.length <= max && v.ever
 // The steps and problems there are (`Step` and `Problem` in timings.rs): no
 // other words are taken.
 export const STEPS = [
+  "start: the app itself",
+  "start: checking the models' files",
+  "start: ONNX Runtime",
   "start: speech detector",
   "start: end-of-turn model",
-  "start: reply voice",
+  "start: model that knows your voice",
+  "start: finding the GPU",
   "start: wake phrase model",
   "start: wake phrase model's speed test",
   "start: main speech model",
   "start: main speech model's speed test",
+  "start: reply voice",
   "start: ready",
   "start: ready, first time on a version",
   "start: listening for the wake phrase",
