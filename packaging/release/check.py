@@ -414,7 +414,7 @@ def main():
     args = ap.parse_args()
 
     tested = json.loads(TESTED.read_text()) if TESTED.exists() else {}
-    now = {"date": str(date.today()), "agents": {}, "models": {}}
+    now = {"date": str(date.today()), "agents": {}, "models": {}, "style": {}}
     t0 = time.time()
     check_build()
     check_agents(tested, args.live, now)

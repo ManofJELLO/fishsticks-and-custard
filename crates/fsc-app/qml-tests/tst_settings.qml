@@ -274,6 +274,15 @@ Item {
                 compare(at(), was, style)
                 if (style === "acrylic") verify(pick.mapToItem(null, 0, 0).y !== button.y)
             }
+            // The window is made wider: the list goes with its button, and
+            // stays there.
+            maker.window.width += 100
+            tryVerify(() => at().x === was.x + 100)
+            wait(50)
+            Backend.style = "acrylic"
+            wait(50)
+            compare(at().x, was.x + 100)
+            maker.window.width -= 100
             menu.close()
         }
 

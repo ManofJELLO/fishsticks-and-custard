@@ -349,7 +349,15 @@ Item {
                 // A Style chosen in it lays the window out anew: the list
                 // stays where it is on the screen, to try the next one.
                 property point spot
-                onOpened: menu.spot = pick.mapToItem(null, menu.x, menu.y)
+                function mark() { menu.spot = pick.mapToItem(null, menu.x, menu.y) }
+                onOpened: menu.mark()
+                // The window made another size: the list went with its button.
+                Connections {
+                    target: pick.Window.window
+                    enabled: menu.opened
+                    function onWidthChanged() { Qt.callLater(menu.mark) }
+                    function onHeightChanged() { Qt.callLater(menu.mark) }
+                }
                 Connections {
                     target: Look
                     enabled: menu.opened
