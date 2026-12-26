@@ -343,6 +343,8 @@ know it by keeps the old name, because changing that would break what people hav
   permissions), the tray's ID, and on Windows the installer's `AppId` and its folder
 - the apt repositories' Origin and Label (`apt update` stops when they change)
 - files with the old mark in `memory.rs` and `conversations.rs`, which are still read
+- `packaging/arch/fishsticks-and-custard.asc`, a copy of the signing key: HyprCustard and the
+  README up to 0.31 fetch it from there
 
 And for updates from those versions, a release also has the Windows zip, the pacman database
 and an empty `.deb` under the old name, the Scoop bucket has both manifests, the tap a
