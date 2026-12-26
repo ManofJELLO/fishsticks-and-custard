@@ -231,6 +231,13 @@
 "Couldn't open the settings ({e}). They are in {path}" = "Không mở được cài đặt ({e}). Cài đặt nằm ở {path}"
 "Couldn't download the voice {voice}: {e}" = "Không tải được giọng {voice}: {e}"
 
+# The tray's Analyze PC: which speech models it's fast enough for
+"Analyze PC" = "Phân tích PC"
+"Analyzing PC…" = "Đang phân tích PC…"
+"ANALYZING YOUR PC · ONE MOMENT" = "ĐANG PHÂN TÍCH PC · CHỜ MỘT CHÚT"
+"ANALYZED · SPEECH RUNS ON THE GPU" = "XONG · GIỌNG NÓI CHẠY TRÊN GPU"
+"ANALYZED · SPEECH RUNS ON THE PROCESSOR" = "XONG · GIỌNG NÓI CHẠY TRÊN BỘ XỬ LÝ"
+
 # The performance report: the tray's item, and its card in the popup
 "Send performance report…" = "Gửi báo cáo hiệu năng…"
 "Performance report: limit reached today" = "Báo cáo hiệu năng: đã đạt giới hạn hôm nay"

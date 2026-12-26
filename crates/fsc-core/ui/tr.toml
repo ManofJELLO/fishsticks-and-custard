@@ -230,6 +230,13 @@
 "Couldn't open the settings ({e}). They are in {path}" = "Ayarlar açılamadı ({e}). Ayarlar şurada: {path}"
 "Couldn't download the voice {voice}: {e}" = "{voice} sesi indirilemedi: {e}"
 
+# The tray's Analyze PC: which speech models it's fast enough for
+"Analyze PC" = "Bilgisayarı analiz et"
+"Analyzing PC…" = "Bilgisayar analiz ediliyor…"
+"ANALYZING YOUR PC · ONE MOMENT" = "BİLGİSAYARINIZ ANALİZ EDİLİYOR · BİR SANİYE"
+"ANALYZED · SPEECH RUNS ON THE GPU" = "TAMAM · KONUŞMA GPU'DA ÇALIŞIYOR"
+"ANALYZED · SPEECH RUNS ON THE PROCESSOR" = "TAMAM · KONUŞMA İŞLEMCİDE ÇALIŞIYOR"
+
 # The performance report: the tray's item, and its card in the popup
 "Send performance report…" = "Performans raporu gönder…"
 "Performance report: limit reached today" = "Performans raporu: bugünkü sınıra ulaşıldı"

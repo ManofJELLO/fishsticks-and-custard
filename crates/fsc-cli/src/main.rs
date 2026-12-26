@@ -182,6 +182,9 @@ enum Cmd {
     /// Time how well this computer hears and speaks (it speaks out loud for
     /// half a minute), and save that in a file. Quit the assistant first
     Report,
+    /// Find out again which speech models this PC is fast enough for, and use
+    /// those (it does so by itself when first started)
+    Analyze,
     /// Start fscd when you log in (on), or stop doing that (off), the way
     /// this desktop does it. Shows the changes and asks first.
     Autostart {
@@ -310,6 +313,7 @@ fn main() -> ExitCode {
         Cmd::Log { path } => return log(path),
         Cmd::Report => return report::run(),
         Cmd::Look => Command::Look,
+        Cmd::Analyze => Command::Analyze,
         Cmd::Mcp => return mcp::run(),
         Cmd::Update { check: true } => return check_update(),
         Cmd::Update { check: false } => Command::Update { install: true },

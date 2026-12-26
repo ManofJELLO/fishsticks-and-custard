@@ -1329,6 +1329,26 @@ fn an_aside_thats_over_asks_nothing() {
 }
 
 #[test]
+fn analyzing_the_pc_is_asked_for_once_at_a_time() {
+    let mut r = Rig::new(|_| {});
+    r.c.st.voice = Voice { stt: true, tts: true, loaded: false };
+    assert!(!r.with(|c| c.command(Command::Analyze)).ok, "still loading");
+    r.c.st.voice.loaded = true;
+    r.with(|c| c.command(Command::Listen));
+    r.told();
+    assert!(r.with(|c| c.command(Command::Analyze)).ok);
+    assert!(r.c.st.analyzing && r.c.st.listening.is_none() && r.c.is_open());
+    r.with(|c| c.command(Command::Analyze));
+    assert_eq!(r.told().1.iter().filter(|t| **t == "analyze").count(), 1);
+    r.audio(AudioEvent::Analyzed(Some(false)));
+    assert!(!r.c.st.analyzing && r.c.st.voice.stt);
+    assert_eq!(r.c.meta(), "ANALYZED · SPEECH RUNS ON THE PROCESSOR");
+    r.with(|c| c.command(Command::Analyze));
+    r.audio(AudioEvent::Analyzed(None));
+    assert!(!r.c.st.voice.stt);
+}
+
+#[test]
 fn a_report_goes_only_with_a_click_on_send() {
     let gathered = || ReportEvent::Gathered(r#"{"format":1,"system":"Test OS"}"#.into());
     let card = |r: &Rig| r.c.history.get(r.c.history.last(Kind::Ask).unwrap()).unwrap().card.clone();

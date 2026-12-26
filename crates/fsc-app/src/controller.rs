@@ -321,6 +321,8 @@ struct State {
     updates: updates::Updates,
     /// The performance report being shown or sent, and how many today.
     reports: reports::Reports,
+    /// The audio engine is finding out how fast this PC is.
+    analyzing: bool,
     /// Every voice download running (one per voice: two would write the
     /// same file).
     downloads: Vec<String>,
@@ -626,6 +628,7 @@ impl Controller {
                 live_fetching: None,
                 updates: updates::Updates::default(),
                 reports: reports::Reports::new(),
+                analyzing: false,
                 wanted: None,
                 unsaved: None,
                 downloads: Vec::new(),
@@ -965,6 +968,7 @@ impl Controller {
             Command::MyVoice { action } => return self.my_voice(action.as_deref()),
             Command::Update { install } => return self.update_command(install),
             Command::SendReport => return self.send_report(),
+            Command::Analyze => return self.analyze(),
             Command::Quit => self.quit(),
         }
         Reply::ok()
@@ -1224,6 +1228,17 @@ impl Controller {
                 } else if cpu_fallback {
                     self.flash_meta_for(tr("NO FAST GPU · USING A SMALLER SPEECH MODEL"), Duration::from_secs(10));
                 }
+            }
+            AudioEvent::Analyzed(on_gpu) => {
+                self.st.analyzing = false;
+                self.st.voice.stt = on_gpu.is_some();
+                let said = match on_gpu {
+                    Some(true) => tr("ANALYZED · SPEECH RUNS ON THE GPU"),
+                    Some(false) => tr("ANALYZED · SPEECH RUNS ON THE PROCESSOR"),
+                    None => tr("MODELS MISSING · FSC FETCH-MODELS"),
+                };
+                self.flash_meta_for(said, Duration::from_secs(10));
+                self.push_tray();
             }
             AudioEvent::Voice { voice, ok } => {
                 let st = &mut self.st;
@@ -2769,6 +2784,28 @@ impl Controller {
         }
     }
 
+    /// `fsc analyze` and the tray's Analyze PC: find out afresh which speech
+    /// models this PC is fast enough for. It can't hear anyone meanwhile.
+    fn analyze(&mut self) -> Reply {
+        if !self.st.voice.loaded {
+            return Reply::err("the voice models are still loading: try again in a moment");
+        }
+        if self.st.analyzing {
+            return Reply::state("already analyzing this PC");
+        }
+        self.cancel_listen();
+        self.end_conversation();
+        self.stop_speaking();
+        self.st.analyzing = true;
+        self.audio.analyze();
+        if !self.headless() {
+            self.show(false);
+        }
+        self.flash_meta_for(tr("ANALYZING YOUR PC · ONE MOMENT"), Duration::from_secs(120));
+        self.push_tray();
+        Reply::state("analyzing this PC: it can't hear you for up to half a minute (`fsc log` says what it chose)")
+    }
+
     fn stop_learning(&mut self) {
         if let Some(l) = self.st.learning.take() {
             self.history.set_text(l.item, tr("Stopped learning your voice."));
@@ -4237,6 +4274,7 @@ impl Controller {
             live_fetching: st.live_fetching,
             update: st.updates.shown.clone(),
             report: st.reports.shown(),
+            analyzing: st.analyzing,
         };
         if st.menu_sent.as_ref() != Some(&menu) {
             st.menu_sent = Some(menu.clone());

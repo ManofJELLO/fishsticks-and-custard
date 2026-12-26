@@ -230,6 +230,13 @@
 "Couldn't open the settings ({e}). They are in {path}" = "Nem sikerült megnyitni a beállításokat ({e}). Itt vannak: {path}"
 "Couldn't download the voice {voice}: {e}" = "Nem sikerült letölteni a(z) {voice} hangot: {e}"
 
+# The tray's Analyze PC: which speech models it's fast enough for
+"Analyze PC" = "PC elemzése"
+"Analyzing PC…" = "PC elemzése folyamatban…"
+"ANALYZING YOUR PC · ONE MOMENT" = "A PC ELEMZÉSE · EGY PILLANAT"
+"ANALYZED · SPEECH RUNS ON THE GPU" = "KÉSZ · A BESZÉD A GPU-N FUT"
+"ANALYZED · SPEECH RUNS ON THE PROCESSOR" = "KÉSZ · A BESZÉD A PROCESSZORON FUT"
+
 # The performance report: the tray's item, and its card in the popup
 "Send performance report…" = "Teljesítményjelentés küldése…"
 "Performance report: limit reached today" = "Teljesítményjelentés: a mai keret betelt"

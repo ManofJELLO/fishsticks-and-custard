@@ -230,6 +230,13 @@
 "Couldn't open the settings ({e}). They are in {path}" = "Не вдалося відкрити налаштування ({e}). Вони в {path}"
 "Couldn't download the voice {voice}: {e}" = "Не вдалося завантажити голос {voice}: {e}"
 
+# The tray's Analyze PC: which speech models it's fast enough for
+"Analyze PC" = "Проаналізувати ПК"
+"Analyzing PC…" = "Аналіз ПК…"
+"ANALYZING YOUR PC · ONE MOMENT" = "АНАЛІЗ ПК · ХВИЛИНКУ"
+"ANALYZED · SPEECH RUNS ON THE GPU" = "ГОТОВО · МОВЛЕННЯ ПРАЦЮЄ НА GPU"
+"ANALYZED · SPEECH RUNS ON THE PROCESSOR" = "ГОТОВО · МОВЛЕННЯ ПРАЦЮЄ НА ПРОЦЕСОРІ"
+
 # The performance report: the tray's item, and its card in the popup
 "Send performance report…" = "Надіслати звіт про швидкодію…"
 "Performance report: limit reached today" = "Звіт про швидкодію: ліміт на сьогодні вичерпано"

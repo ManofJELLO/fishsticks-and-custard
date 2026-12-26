@@ -231,6 +231,13 @@
 "Couldn't open the settings ({e}). They are in {path}" = "无法打开设置（{e}）。设置文件在 {path}"
 "Couldn't download the voice {voice}: {e}" = "无法下载声音 {voice}：{e}"
 
+# The tray's Analyze PC: which speech models it's fast enough for
+"Analyze PC" = "分析电脑"
+"Analyzing PC…" = "正在分析电脑…"
+"ANALYZING YOUR PC · ONE MOMENT" = "正在分析您的电脑 · 请稍候"
+"ANALYZED · SPEECH RUNS ON THE GPU" = "分析完成 · 语音识别使用 GPU"
+"ANALYZED · SPEECH RUNS ON THE PROCESSOR" = "分析完成 · 语音识别使用处理器"
+
 # The performance report: the tray's item, and its card in the popup
 "Send performance report…" = "发送性能报告…"
 "Performance report: limit reached today" = "性能报告：今日已达上限"

@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 use fsc_core::models::SpeechModels;
 use fsc_core::timings::{self, Problem, Step, took, went_wrong};
-use crate::speeds::{self, SlowCpu, Speeds};
+use crate::speeds::{self, FineCpu, SlowCpu, SlowGpu, Speeds};
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState};
 
 /// Shared between the audio thread and wake-phrase transcriptions. One
@@ -33,6 +33,17 @@ pub struct Stt {
     pub wants: Option<PathBuf>,
     /// See `speech_first`.
     speech_first: AtomicBool,
+    /// Where what's known of this PC's speed is kept, and as what.
+    kept: Option<(PathBuf, String)>,
+    /// This version hasn't checked that yet: see `check`.
+    pub unchecked: bool,
+    /// There's something to hear, so `check` gives way.
+    wanted: AtomicBool,
+    /// What it can turn to if these are slow (`voice.slow_cpu_model` on the
+    /// CPU, the CPU's models on the GPU) is there.
+    has_smaller: bool,
+    /// The one to try the GPU with.
+    gpu_try: Option<PathBuf>,
 }
 
 /// A whisper model, ready to run.
@@ -239,18 +250,25 @@ enum NoGpu {
     Other(String),
 }
 
+thread_local! {
+    /// This thread is analyzing, not starting: its steps aren't the start's.
+    static ANALYZING: Cell<bool> = const { Cell::new(false) };
+}
+
 /// Do `f`, a step of the start.
 fn timed<T>(step: Step, f: impl FnOnce() -> T) -> T {
     let t = Instant::now();
     let done = f();
-    took(step, t.elapsed());
+    if !ANALYZING.get() {
+        took(step, t.elapsed());
+    }
     done
 }
 
 /// The usual models on the GPU. `Err` says why the CPU should do it: the GPU
 /// didn't start or, when there are smaller models to turn to, is too slow or
-/// can't hold them.
-fn load_on_gpu(m: &SpeechModels) -> Result<std::result::Result<(Model, Option<Model>), NoGpu>> {
+/// can't hold them. `known`: it was fast enough before.
+fn load_on_gpu(m: &SpeechModels, known: bool) -> Result<std::result::Result<(Model, Option<Model>), NoGpu>> {
     let didnt_start = || Ok(Err(NoGpu::Other(format!("{} didn't start (whisper's error is above)", gpu_name()))));
     let too_slow = |t: Duration| match t {
         FAILED => Ok(Err(NoGpu::Other(format!("whisper's first run failed on {}", gpu_name())))),
@@ -271,7 +289,7 @@ fn load_on_gpu(m: &SpeechModels) -> Result<std::result::Result<(Model, Option<Mo
         return didnt_start();
     }
     if let Some(w) = &wake {
-        let t = timed(Step::StartWakeTest, || w.time(SLOW_SMALL_ON_GPU));
+        let t = timed(Step::StartWakeTest, || w.time(SLOW_SMALL_ON_GPU, known, &AtomicBool::new(false)));
         if has_smaller && t > SLOW_SMALL_ON_GPU {
             return too_slow(t);
         }
@@ -284,7 +302,7 @@ fn load_on_gpu(m: &SpeechModels) -> Result<std::result::Result<(Model, Option<Mo
     if gpu_failed() {
         return didnt_start();
     }
-    let t = timed(Step::StartMainTest, || main.time(SLOW_ON_GPU));
+    let t = timed(Step::StartMainTest, || main.time(SLOW_ON_GPU, known, &AtomicBool::new(false)));
     if has_smaller && t > SLOW_ON_GPU {
         return too_slow(t);
     }
@@ -294,21 +312,35 @@ fn load_on_gpu(m: &SpeechModels) -> Result<std::result::Result<(Model, Option<Mo
 /// The CPU's models: the smaller pair if it's downloaded, or the slow PC's
 /// one if that's still slow. The paths are the main one's, and the slow PC's
 /// if it's called for but isn't there (`Stt::wants`). `speeds`: what's known
-/// from before, and what's found out now.
+/// from before, which is gone by, and what's found out now.
 fn load_on_cpu(m: &SpeechModels, speeds: &mut Speeds) -> Result<(Model, Option<Model>, PathBuf, Option<PathBuf>)> {
+    let slow = m.slow.as_ref().filter(|p| p.exists());
     if let Some(known) = speeds.cpu
-        && let Some(p) = m.slow.as_ref().filter(|p| p.exists())
+        && let Some(p) = slow
         && let Ok(mut smaller) = timed(Step::StartMainModel, || Model::load(p, false))
     {
-        let t = timed(Step::StartMainTest, || smaller.time(Duration::MAX / 4));
-        if known.holds(t) {
-            smaller.fit(t);
-            eprintln!("fsc: using {} ({:.1}s for a word; the bigger one was too slow here: voice.slow_cpu_model)", file_name(p), t.as_secs_f32());
-            return Ok((smaller, None, p.clone(), None));
-        }
-        eprintln!("fsc: this CPU is quicker than it was; trying the bigger model again");
+        smaller.fit(known.smaller);
+        eprintln!("fsc: using {} ({:.1}s for a word when last timed; the bigger one is too slow here: voice.slow_cpu_model)", file_name(p), known.smaller.as_secs_f32());
+        return Ok((smaller, None, p.clone(), None));
     }
     speeds.cpu = None;
+    // Nothing's known: the smallest first. Where that's slow the next one up
+    // needn't be tried, which could take ten seconds.
+    if speeds.cpu_fine.is_none()
+        && let Some(p) = slow
+        && let Some((bigger, _)) = m.cpu.as_ref().filter(|(p, _)| p.exists())
+        && let Ok(mut smaller) = timed(Step::StartMainModel, || Model::load(p, false))
+    {
+        let t = timed(Step::StartMainTest, || smaller.time(SLOW_ON_CPU.div_f32(speeds::SMALL_TO_BASE), false, &AtomicBool::new(false)));
+        if t < FAILED
+            && let Some(plainly) = SlowCpu::plainly(bigger, p, t)
+        {
+            smaller.fit(t);
+            speeds.cpu = Some(plainly);
+            eprintln!("fsc: {} takes {:.1}s here for a word, so the bigger one would be too slow (voice.slow_cpu_model)", file_name(p), t.as_secs_f32());
+            return Ok((smaller, None, p.clone(), None));
+        }
+    }
     let small = m.cpu.as_ref().filter(|(p, _)| p.exists()).and_then(|(p, wake)| match timed(Step::StartMainModel, || Model::load(p, false)) {
         Ok(model) => Some((model, p.clone(), wake.as_deref())),
         Err(e) => {
@@ -320,17 +352,21 @@ fn load_on_cpu(m: &SpeechModels, speeds: &mut Speeds) -> Result<(Model, Option<M
         Some(s) => s,
         None => (timed(Step::StartMainModel, || Model::load(&m.main, false))?, m.main.clone(), m.wake.as_deref()),
     };
-    let t = timed(Step::StartMainTest, || main.time(SLOW_ON_CPU));
+    let known = speeds.cpu_fine.take();
+    let time = |model: &Model, step, limit| timed(step, || model.time(limit, false, &AtomicBool::new(false)));
+    let t = known.map_or_else(|| time(&main, Step::StartMainTest, SLOW_ON_CPU), |k| k.main);
     main.fit(t);
-    if t > SLOW_ON_CPU
-        && let Some(p) = m.slow.as_ref().filter(|p| p.exists())
+    if known.is_none()
+        && t > SLOW_ON_CPU
+        && let Some(p) = slow
     {
         // Two at once would take the memory of both.
         drop(main);
         match timed(Step::StartMainModel, || Model::load(p, false)) {
             Ok(mut smaller) => {
                 // The better of two, as it's what later starts go by.
-                let smaller_t = timed(Step::StartMainTest, || smaller.time(Duration::MAX / 4).min(smaller.time(Duration::MAX / 4)));
+                let twice = [(); 2].map(|()| time(&smaller, Step::StartMainTest, Duration::MAX / 4));
+                let smaller_t = twice[0].min(twice[1]);
                 smaller.fit(smaller_t);
                 speeds.cpu = (t < FAILED && smaller_t < FAILED).then_some(SlowCpu { bigger: t, smaller: smaller_t });
                 eprintln!(
@@ -347,9 +383,12 @@ fn load_on_cpu(m: &SpeechModels, speeds: &mut Speeds) -> Result<(Model, Option<M
         main = timed(Step::StartMainModel, || Model::load(&path, false))?;
         main.fit(t);
     }
+    let mut wake_t = None;
     let wake = wake.and_then(|p| match timed(Step::StartWakeModel, || Model::load(p, false)) {
         Ok(mut w) => {
-            w.fit(timed(Step::StartWakeTest, || w.time(Duration::MAX / 4)));
+            let t = known.and_then(|k| k.wake).unwrap_or_else(|| time(&w, Step::StartWakeTest, Duration::MAX / 4));
+            w.fit(t);
+            wake_t = Some(t);
             Some(w)
         }
         Err(e) => {
@@ -359,6 +398,9 @@ fn load_on_cpu(m: &SpeechModels, speeds: &mut Speeds) -> Result<(Model, Option<M
         }
     });
     let wants = m.slow.clone().filter(|p| t > SLOW_ON_CPU && !p.exists());
+    if wants.is_none() && t < FAILED && wake_t.is_none_or(|t| t < FAILED) {
+        speeds.cpu_fine = Some(FineCpu { main: t, wake: wake_t });
+    }
     Ok((main, wake, path, wants))
 }
 
@@ -393,7 +435,7 @@ impl Stt {
         } else if let Some(g) = known.gpu.filter(|g| g.sure) {
             Err((format!("{} was too slow for it ({:.1}s) when last tried", gpu_name(), g.took.as_secs_f32()), "too slow"))
         } else {
-            load_on_gpu(m)?.map_err(|why| match why {
+            load_on_gpu(m, known.gpu_fine)?.map_err(|why| match why {
                 NoGpu::Other(why) => (why, "didn't start"),
                 NoGpu::Slow(t) => {
                     speeds.gpu_was_slow(t);
@@ -405,7 +447,7 @@ impl Stt {
         let (main, wake, path, wants) = match on_gpu {
             Ok((main, wake)) => {
                 // It was only busy last time, if it was slow.
-                speeds = Speeds::default();
+                (speeds.gpu, speeds.gpu_fine) = (None, true);
                 eprintln!("fsc: speech recognition runs on the GPU: {}", gpu_name());
                 (main, wake, m.main.clone(), None)
             }
@@ -421,11 +463,14 @@ impl Stt {
                 (main, wake, path, wants)
             }
         };
+        let unchecked = file.is_some() && !speeds.is_checked();
         if let Some(f) = file
             && speeds != known
         {
             speeds.write(f, &key);
         }
+        let there = |p: &Option<PathBuf>| p.as_ref().is_some_and(|p| p.exists());
+        let has_smaller = if main.on_cpu { there(&m.slow) } else { m.cpu.as_ref().is_some_and(|(p, _)| p.exists()) };
         timings::hearing(timings::Hearing {
             gpu: (!gpus.is_empty()).then(gpu_name),
             gpu_problem,
@@ -442,7 +487,81 @@ impl Stt {
             model: file_name(&path),
             wants,
             speech_first: AtomicBool::new(false),
+            kept: file.map(|f| (f.to_path_buf(), key)),
+            unchecked,
+            wanted: AtomicBool::new(false),
+            has_smaller,
+            gpu_try: m.wake.clone(),
         })
+    }
+
+    /// `load_knowing`, with everything found out afresh, and that kept in
+    /// `file`: the user asked, so the PC isn't busy with something else.
+    pub fn analyze(m: &SpeechModels, language: &str, gpu: bool, wake_phrase: &str, file: Option<&Path>) -> Result<Self> {
+        if let Some(f) = file {
+            let _ = std::fs::remove_file(f);
+        }
+        ANALYZING.set(true);
+        let done = Self::load_knowing(m, language, gpu, wake_phrase, file);
+        ANALYZING.set(false);
+        let mut stt = done?;
+        if let Some((file, key)) = &stt.kept {
+            let mut found = Speeds::read(file, key);
+            found.gpu = found.gpu.map(|g| SlowGpu { sure: true, ..g });
+            found.checked();
+            found.write(file, key);
+        }
+        stt.unchecked = false;
+        Ok(stt)
+    }
+
+    /// Whether what's known of this PC's speed is still so, timing the models
+    /// in use again: once for each version (`unchecked`), in the background.
+    /// If it isn't, it's forgotten, so the next start finds it out. `false`:
+    /// there was something to hear, so it isn't done.
+    pub fn check(&self) -> bool {
+        let Some((file, key)) = &self.kept else { return true };
+        self.wanted.store(false, Ordering::Relaxed);
+        GPU_FAILED.store(false, Ordering::Relaxed);
+        let mut known = Speeds::read(file, key);
+        let before = known.clone();
+        let time = |model: &Model, limit| {
+            let t = model.time(limit, false, &self.wanted);
+            (!self.wanted.load(Ordering::Relaxed)).then_some(t)
+        };
+        if self.main.on_cpu {
+            let Some(t) = time(&self.main, SLOW_ON_CPU) else { return false };
+            match known.cpu {
+                Some(slow) if !slow.holds(t) => known.cpu = None,
+                None if t > SLOW_ON_CPU && self.has_smaller => known.cpu_fine = None,
+                _ => {}
+            }
+            // The driver may have been updated too.
+            if known.gpu.is_some_and(|g| g.sure)
+                && let Some(p) = self.gpu_try.as_ref().filter(|p| p.exists())
+                && let Ok(small) = Model::load(p, true)
+                && !gpu_failed()
+            {
+                let Some(t) = time(&small, SLOW_SMALL_ON_GPU) else { return false };
+                if t <= SLOW_SMALL_ON_GPU {
+                    known.gpu = None;
+                }
+            }
+        } else {
+            let mut slow = false;
+            for (model, limit) in self.wake.iter().map(|w| (w, SLOW_SMALL_ON_GPU)).chain([(&self.main, SLOW_ON_GPU)]) {
+                let Some(t) = time(model, limit) else { return false };
+                slow |= t > limit;
+            }
+            if slow && self.has_smaller {
+                known.gpu_fine = false;
+            }
+        }
+        let same = known == before;
+        known.checked();
+        known.write(file, key);
+        eprintln!("fsc: checked how fast speech recognition is here: {}", if same { "as before" } else { "not as before, so the next start finds out what's best" });
+        true
     }
 
     /// The voice is about to run out of things to say: on the CPU, which
@@ -498,6 +617,7 @@ impl Stt {
 
     /// Transcribe `pcm`, unless `stop` is set first (an error).
     pub fn hear(&self, what: Listen, pcm: &[f32], stop: &AtomicBool) -> Result<String> {
+        self.wanted.store(true, Ordering::Relaxed);
         let (language, phrase) = self.languages();
         match what {
             Listen::Said => self.main.run(pcm, &language, &prompt_for(&language, &phrase), stop),
@@ -526,6 +646,7 @@ impl Stt {
     /// `wake::nearly` the phrase, hear it properly. `None` where it wouldn't
     /// save anything, or hasn't been tried: on the GPU, or without a prompt.
     pub fn glance(&self, pcm: &[f32], stop: &AtomicBool) -> Option<Result<String>> {
+        self.wanted.store(true, Ordering::Relaxed);
         let (language, phrase) = self.languages();
         let language = wake_language(&phrase, &language);
         let prompt = prompt_for(&language, &phrase);
@@ -550,6 +671,10 @@ impl Stt {
         self.main.short_window = brief;
     }
 
+    pub fn on_gpu(&self) -> bool {
+        !self.main.on_cpu
+    }
+
     /// The wake phrase has a (smaller) model of its own: what's said after
     /// it is heard again with the main one.
     pub fn separate_wake(&self) -> bool {
@@ -572,12 +697,15 @@ impl Model {
 
     /// How long it takes over a second of silence, after a first run to warm
     /// up. Over `limit`, the best of a few: the PC may be busy, as it is
-    /// when you've just signed in.
-    fn time(&self, limit: Duration) -> Duration {
+    /// when you've just signed in. `known`: it's been under it before, so if
+    /// the first run is too, that will do. Setting `stop` ends it, and what it
+    /// says then is of no use.
+    fn time(&self, limit: Duration, known: bool, stop: &AtomicBool) -> Duration {
         let once = || {
             let t = Instant::now();
-            match self.run(&[0.0; 16_000], "en", "", &AtomicBool::new(false)) {
+            match self.run(&[0.0; 16_000], "en", "", stop) {
                 Ok(_) => t.elapsed(),
+                Err(_) if stop.load(Ordering::Relaxed) => FAILED,
                 Err(e) => {
                     eprintln!("fsc: whisper's first run failed: {e:#}");
                     FAILED
@@ -587,7 +715,7 @@ impl Model {
         let first = once();
         // On the CPU there's nothing to warm up; and when it's nowhere near,
         // another go would only hold up the start.
-        if self.on_cpu && (first <= limit || first > limit * 2) {
+        if (self.on_cpu && (first <= limit || first > limit * 2)) || (known && first <= limit) {
             return first;
         }
         let mut best = once();
@@ -598,8 +726,9 @@ impl Model {
     }
 
     /// Use as much of the window for brief clips as there's time for, `t`
-    /// being what `time` said.
+    /// being what `time` said, now or at an earlier start.
     fn fit(&mut self, t: Duration) {
+        self.took.store(t.as_millis().try_into().unwrap_or(u32::MAX), Ordering::Relaxed);
         if let Some(brief) = &mut self.short_window {
             *brief = brief_window(t);
         }
@@ -915,7 +1044,8 @@ mod tests {
             known.write(&file, &key);
             let stt = super::Stt::load_knowing(&m, "en", true, &cfg.wake_phrase, Some(&file)).unwrap();
             assert_eq!(stt.main.on_cpu, sure);
-            assert_eq!(Speeds::read(&file, &key).gpu.is_some(), sure);
+            let kept = Speeds::read(&file, &key);
+            assert_eq!((kept.gpu.is_some(), kept.gpu_fine), (sure, !sure));
         }
         std::fs::remove_file(&file).unwrap();
     }

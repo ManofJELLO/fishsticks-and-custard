@@ -132,6 +132,9 @@ pub enum AudioEvent {
     /// After `set_language`: whether `voice` loaded (`false`: it isn't
     /// downloaded, or is broken; replies aren't spoken meanwhile).
     Voice { voice: String, ok: bool },
+    /// After `analyze`: whether speech is now heard on the GPU (`false`: on
+    /// the processor). `None`: the models didn't load.
+    Analyzed(Option<bool>),
     /// The wake phrase was heard at the start of what's still being said:
     /// show that it's listening. `Wake` follows once it's all been heard
     /// (or `WakeDropped`, if the whole of it turns out not to start with
@@ -194,6 +197,8 @@ enum Cmd {
     Speed(f32),
     /// Show what's being said as it's said (`[voice] live_text`).
     LiveText(bool),
+    /// Find out afresh what this PC is fast enough for.
+    Analyze,
 }
 
 #[derive(Clone)]
@@ -221,6 +226,7 @@ impl AudioHandle {
             Cmd::Speak(_) => "speak",
             Cmd::StopSpeaking => "stop speaking",
             Cmd::ReleaseMic => "release mic",
+            Cmd::Analyze => "analyze",
             _ => "other",
         };
         (Self { tx, saying: Saying::default() }, move || rx.try_iter().map(name).collect())
@@ -317,6 +323,13 @@ impl AudioHandle {
     pub fn set_speed(&self, speed: f32) {
         let _ = self.tx.send(Cmd::Speed(speed));
     }
+    /// Find out afresh which speech models this PC is fast enough for, and
+    /// use those from now on. Nothing is heard meanwhile. Answered with
+    /// `Analyzed`.
+    pub fn analyze(&self) {
+        let _ = self.tx.send(Cmd::Analyze);
+    }
+
     /// Show what's being said as it's said, where the language's model is
     /// downloaded. Answered with `Live` while listening.
     pub fn set_live_text(&self, on: bool) {
@@ -406,6 +419,17 @@ const HELD_MAX: Duration = Duration::from_secs(300);
 /// matching what's played with what's heard.
 const ECHO_AWAY: Duration = Duration::from_millis(500);
 
+/// How long after starting (or being interrupted) this PC's speed is checked:
+/// signing in has it busy with other things.
+const CHECK_AFTER: Duration = Duration::from_secs(60);
+/// It's tried this often, and then left to the next start.
+const CHECKS: u32 = 5;
+
+/// What's known of this PC's speed (`speeds`).
+fn speeds_file() -> Option<std::path::PathBuf> {
+    fsc_core::paths::state_dir().map(|d| d.join("speech-speeds.json"))
+}
+
 /// A voice, how many times as fast as it's said it makes speech, and how long
 /// it took to load.
 type LoadedVoice = (Voice, f32, Duration);
@@ -418,6 +442,16 @@ struct Engine<F> {
     tts: Option<Voice>,
     /// The Piper voice `tts` is (or was meant to be).
     voice: String,
+    /// What's to be recognised: `stt`'s language, kept while there's none.
+    language: String,
+    /// The user asked for this PC to be analyzed: `stt`'s next one, on its
+    /// way. There's none meanwhile, so nothing else keeps the PC busy.
+    analyzing: Option<Later<anyhow::Result<Stt>>>,
+    /// When to check how fast this PC is, how often that was put off, and it
+    /// being done.
+    check_at: Option<Instant>,
+    checks: u32,
+    checking: Option<Later<bool>>,
     /// `voice`, on its way (`take_voice`).
     voice_loading: Option<Later<anyhow::Result<LoadedVoice>>>,
     /// What there is to say once it's in.
@@ -551,6 +585,11 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             speaker: None,
             turn: None,
             live: LiveModel::default(),
+            language: String::new(),
+            analyzing: None,
+            check_at: None,
+            checks: 0,
+            checking: None,
             voice_loading: None,
             unsaid: Vec::new(),
             starting: false,
@@ -627,9 +666,9 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         }
         let t0 = Instant::now();
         let mut cpu_fallback = false;
-        let speeds = fsc_core::paths::state_dir().map(|d| d.join("speech-speeds.json"));
         let models = models::speech_models(&self.cfg);
-        match Stt::load_knowing(&models, &self.cfg.spoken().whisper, self.cfg.gpu, &self.cfg.wake_phrase, speeds.as_deref()) {
+        self.language = self.cfg.spoken().whisper;
+        match Stt::load_knowing(&models, &self.language, self.cfg.gpu, &self.cfg.wake_phrase, speeds_file().as_deref()) {
             Ok(s) => {
                 if s.separate_wake() {
                     eprintln!("fsc: the wake phrase is heard by {}", self.cfg.wake_model.trim());
@@ -639,6 +678,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 if let Some(path) = &s.wants {
                     self.fetch_slow_cpu_model(path);
                 }
+                self.check_at = s.unchecked.then(|| Instant::now() + CHECK_AFTER);
                 self.stt = Some(Arc::new(s));
             }
             Err(e) => {
@@ -670,6 +710,86 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             Ok(_) => eprintln!("fsc: {name} downloaded: used from the next start"),
             Err(e) => eprintln!("fsc: {name} wasn't downloaded ({e:#}); `fsc fetch-models` tries again"),
         });
+    }
+
+    /// This version's first start went by how fast the last one found this PC
+    /// (or by what it found itself, with everything else starting too): see
+    /// whether that's so, once nobody needs the PC.
+    fn step_check(&mut self) {
+        if let Some(checking) = self.checking.as_mut() {
+            match checking.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => return,
+                // Someone spoke. (With a TV on that's always so.)
+                Ok(false) if self.checks < CHECKS => self.check_at = Some(Instant::now() + CHECK_AFTER),
+                _ => {}
+            }
+            self.checking = None;
+        }
+        let talking = self.conversation || self.listening.is_some() || self.held.is_some() || self.learning.is_some();
+        let speaking = self.voice_loading.is_some() || self.speaking.as_ref().is_some_and(|s| s.active || s.more());
+        if talking || speaking || self.spotted || self.check_at.is_none_or(|t| Instant::now() < t) {
+            return;
+        }
+        self.check_at = None;
+        self.checks += 1;
+        if let Some(stt) = self.stt.clone() {
+            self.checking = Later::spawn("fsc-speed-check", move || stt.check()).ok();
+        }
+    }
+
+    /// Find out afresh what this PC is fast enough for.
+    fn analyze(&mut self) {
+        if self.analyzing.is_some() {
+            return;
+        }
+        eprintln!("fsc: analyzing how fast speech recognition is here");
+        self.stop_speaking();
+        // It can't be heard now.
+        (self.listening, self.held, self.watching) = (None, None, None);
+        (self.check_at, self.checking) = (None, None);
+        let before = self.stt.take();
+        let (models, language) = (models::speech_models(&self.cfg), self.language.clone());
+        let (gpu, phrase) = (self.cfg.gpu, self.cfg.wake_phrase.clone());
+        let work = move || {
+            // The models now in use go first, for their memory: once what's
+            // still being heard with them is done.
+            if let Some(before) = before {
+                let t = Instant::now();
+                while Arc::strong_count(&before) > 1 && t.elapsed() < Duration::from_secs(20) {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
+            Stt::analyze(&models, &language, gpu, &phrase, speeds_file().as_deref())
+        };
+        self.analyzing = Some(Later::spawn("fsc-analyze", work).unwrap_or_else(|e| Later::ready(Err(e.into()))));
+    }
+
+    fn take_analysis(&mut self) {
+        let Some(coming) = self.analyzing.as_mut() else { return };
+        let found = match coming.try_recv() {
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Disconnected) => Err(anyhow::anyhow!("it stopped")),
+            Ok(found) => found,
+        };
+        self.analyzing = None;
+        match found {
+            Ok(stt) => {
+                eprintln!("fsc: analyzed: speech is heard with {}, on the {}", stt.model, if stt.on_gpu() { "GPU" } else { "CPU" });
+                if let Some(path) = &stt.wants {
+                    self.fetch_slow_cpu_model(path);
+                }
+                // They may have been changed meanwhile.
+                stt.set_language(&self.language);
+                stt.set_wake_phrase(&self.cfg.wake_phrase);
+                (self.emit)(AudioEvent::Analyzed(Some(stt.on_gpu())));
+                self.stt = Some(Arc::new(stt));
+            }
+            Err(e) => {
+                went_wrong(Problem::SpeechModel);
+                eprintln!("fsc: speech recognition unavailable: {e:#}");
+                (self.emit)(AudioEvent::Analyzed(None));
+            }
+        }
     }
 
     /// Start loading `self.voice`, unless it isn't downloaded. `take_voice`
@@ -747,6 +867,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 || self.watching.is_some()
                 || self.held.is_some()
                 || self.voice_loading.is_some()
+                || self.analyzing.is_some()
                 || self.speaking.as_ref().is_some_and(|s| s.active || s.more());
             let wait = if busy { Duration::from_millis(15) } else { Duration::from_millis(250) };
             match rx.recv_timeout(wait) {
@@ -755,6 +876,8 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 Err(RecvTimeoutError::Disconnected) => break,
             }
             self.take_voice();
+            self.take_analysis();
+            self.step_check();
             self.step_watch();
             self.step_listen();
             self.step_learn();
@@ -824,6 +947,11 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                     return;
                 }
                 let nothing = || answer(dictate, String::new());
+                if self.analyzing.is_some() {
+                    (self.emit)(AudioEvent::Error("analyzing your PC: try again in a moment".into()));
+                    (self.emit)(nothing());
+                    return;
+                }
                 if self.vad.is_none() || self.stt.is_none() {
                     (self.emit)(AudioEvent::Error("speech models not loaded (run `fsc fetch-models`)".into()));
                     (self.emit)(nothing());
@@ -908,6 +1036,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                     l.live_text = None;
                 }
             }
+            Cmd::Analyze => self.analyze(),
             Cmd::ForgetVoice => {
                 if let Some(path) = speaker::print_path() {
                     match std::fs::remove_file(&path) {
@@ -958,6 +1087,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 if let Some(stt) = &self.stt {
                     stt.set_language(&whisper);
                 }
+                self.language = whisper;
                 // It was begun in the language before.
                 if let Some(l) = self.listening.as_mut() {
                     l.ahead = None;

@@ -230,6 +230,13 @@
 "Couldn't open the settings ({e}). They are in {path}" = "Tidak bisa membuka pengaturan ({e}). Letaknya di {path}"
 "Couldn't download the voice {voice}: {e}" = "Tidak bisa mengunduh suara {voice}: {e}"
 
+# The tray's Analyze PC: which speech models it's fast enough for
+"Analyze PC" = "Analisis PC"
+"Analyzing PC…" = "Menganalisis PC…"
+"ANALYZING YOUR PC · ONE MOMENT" = "MENGANALISIS PC ANDA · SEBENTAR"
+"ANALYZED · SPEECH RUNS ON THE GPU" = "SELESAI · UCAPAN BERJALAN DI GPU"
+"ANALYZED · SPEECH RUNS ON THE PROCESSOR" = "SELESAI · UCAPAN BERJALAN DI PROSESOR"
+
 # The performance report: the tray's item, and its card in the popup
 "Send performance report…" = "Kirim laporan kinerja…"
 "Performance report: limit reached today" = "Laporan kinerja: batas hari ini tercapai"

@@ -107,6 +107,8 @@ pub enum Command {
     /// Gather the performance report (`perf`) and show it in the popup, which
     /// asks whether to send it.
     SendReport,
+    /// Find out afresh which speech models this PC is fast enough for.
+    Analyze,
     Quit,
 }
 

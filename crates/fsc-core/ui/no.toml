@@ -230,6 +230,13 @@
 "Couldn't open the settings ({e}). They are in {path}" = "Kunne ikke åpne innstillingene ({e}). De ligger i {path}"
 "Couldn't download the voice {voice}: {e}" = "Kunne ikke laste ned stemmen {voice}: {e}"
 
+# The tray's Analyze PC: which speech models it's fast enough for
+"Analyze PC" = "Analyser PC-en"
+"Analyzing PC…" = "Analyserer PC-en…"
+"ANALYZING YOUR PC · ONE MOMENT" = "ANALYSERER PC-EN · ET ØYEBLIKK"
+"ANALYZED · SPEECH RUNS ON THE GPU" = "FERDIG · TALE KJØRER PÅ GPU-EN"
+"ANALYZED · SPEECH RUNS ON THE PROCESSOR" = "FERDIG · TALE KJØRER PÅ PROSESSOREN"
+
 # The performance report: the tray's item, and its card in the popup
 "Send performance report…" = "Send ytelsesrapport…"
 "Performance report: limit reached today" = "Ytelsesrapport: dagens grense er nådd"

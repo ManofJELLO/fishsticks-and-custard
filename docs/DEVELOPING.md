@@ -108,12 +108,16 @@ packaging/        Hyprland snippet, example config, Arch PKGBUILD + signing key,
   retries), and the usual check only if the glance is `wake::nearly` the phrase or stopped
   after a word or two. Judge changes to it by a few hundred calls over real talk: single
   ones come and go.
-- **Slow PCs:** what turned out too slow (the GPU, or the bigger model on the CPU) is kept
-  for a week in `speech-speeds.json` beside the log (`fsc-audio/src/speeds.rs`), so it isn't
-  timed again at every start. It's forgotten with a new version, or other models or
-  hardware, and once the smaller model runs faster than it did. A GPU has to be slow at two
-  starts, hours apart: the first time it may only be busy. Delete the file to have it
-  timed afresh; `fsc report` always does.
+- **Starting:** what hearing the wake phrase takes loads first, and the reply voice after it
+  in the background (`Engine::load`). What's to be said before it's in waits (`unsaid`).
+- **Slow PCs:** how fast speech recognition is on this PC, and so which models it uses, is
+  kept in `speech-speeds.json` beside the log (`fsc-audio/src/speeds.rs`). It's timed at the
+  first start, with other models or hardware, and by **Analyze PC** (`Stt::analyze`); on the
+  CPU the smallest model goes first, and where that's slow the bigger one isn't tried. Other
+  starts go by what's kept, those after an update too: a minute into a version's first run
+  `Stt::check` times the models in use again, gives way to anything there is to hear, and
+  if things have changed forgets them, for the next start to find out. A GPU has to be slow
+  at two starts, hours apart: the first time it may only be busy.
 - **Drawing:** the popup draws frames only while `Backend.moving`: from anything happening
   (`with_ctl`) until the visualiser is still. Something new that moves by itself must count
   in `Controller::still`.

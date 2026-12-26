@@ -183,6 +183,7 @@ mod tests {
                 live_fetching: None,
                 update: Default::default(),
                 report: Default::default(),
+                analyzing: false,
             }),
             ..Default::default()
         };

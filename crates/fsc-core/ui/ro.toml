@@ -230,6 +230,13 @@
 "Couldn't open the settings ({e}). They are in {path}" = "Nu am putut deschide setările ({e}). Sunt în {path}"
 "Couldn't download the voice {voice}: {e}" = "Nu am putut descărca vocea {voice}: {e}"
 
+# The tray's Analyze PC: which speech models it's fast enough for
+"Analyze PC" = "Analizează PC-ul"
+"Analyzing PC…" = "Se analizează PC-ul…"
+"ANALYZING YOUR PC · ONE MOMENT" = "SE ANALIZEAZĂ PC-UL · O CLIPĂ"
+"ANALYZED · SPEECH RUNS ON THE GPU" = "GATA · VORBIREA RULEAZĂ PE GPU"
+"ANALYZED · SPEECH RUNS ON THE PROCESSOR" = "GATA · VORBIREA RULEAZĂ PE PROCESOR"
+
 # The performance report: the tray's item, and its card in the popup
 "Send performance report…" = "Trimite raportul de performanță…"
 "Performance report: limit reached today" = "Raport de performanță: limita de azi a fost atinsă"

@@ -231,6 +231,13 @@
 "Couldn't open the settings ({e}). They are in {path}" = "설정을 열지 못했어요({e}). 설정 위치: {path}"
 "Couldn't download the voice {voice}: {e}" = "음성 {voice}을(를) 다운로드하지 못했어요: {e}"
 
+# The tray's Analyze PC: which speech models it's fast enough for
+"Analyze PC" = "PC 분석"
+"Analyzing PC…" = "PC 분석 중…"
+"ANALYZING YOUR PC · ONE MOMENT" = "PC 분석 중 · 잠시만요"
+"ANALYZED · SPEECH RUNS ON THE GPU" = "분석 완료 · 음성 인식에 GPU 사용"
+"ANALYZED · SPEECH RUNS ON THE PROCESSOR" = "분석 완료 · 음성 인식에 프로세서 사용"
+
 # The performance report: the tray's item, and its card in the popup
 "Send performance report…" = "성능 보고서 보내기…"
 "Performance report: limit reached today" = "성능 보고서: 오늘 한도에 도달함"

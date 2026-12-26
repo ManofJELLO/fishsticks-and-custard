@@ -230,6 +230,13 @@
 "Couldn't open the settings ({e}). They are in {path}" = "Kon de instellingen niet openen ({e}). Ze staan in {path}"
 "Couldn't download the voice {voice}: {e}" = "Kon de stem {voice} niet downloaden: {e}"
 
+# The tray's Analyze PC: which speech models it's fast enough for
+"Analyze PC" = "Pc analyseren"
+"Analyzing PC…" = "Pc wordt geanalyseerd…"
+"ANALYZING YOUR PC · ONE MOMENT" = "PC WORDT GEANALYSEERD · EEN MOMENT"
+"ANALYZED · SPEECH RUNS ON THE GPU" = "KLAAR · SPRAAK DRAAIT OP DE GPU"
+"ANALYZED · SPEECH RUNS ON THE PROCESSOR" = "KLAAR · SPRAAK DRAAIT OP DE PROCESSOR"
+
 # The performance report: the tray's item, and its card in the popup
 "Send performance report…" = "Prestatierapport verzenden…"
 "Performance report: limit reached today" = "Prestatierapport: limiet van vandaag bereikt"

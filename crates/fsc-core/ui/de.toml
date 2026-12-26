@@ -230,6 +230,13 @@
 "Couldn't open the settings ({e}). They are in {path}" = "Die Einstellungen ließen sich nicht öffnen ({e}). Sie liegen in {path}"
 "Couldn't download the voice {voice}: {e}" = "Die Stimme {voice} konnte nicht geladen werden: {e}"
 
+# The tray's Analyze PC: which speech models it's fast enough for
+"Analyze PC" = "PC analysieren"
+"Analyzing PC…" = "PC wird analysiert…"
+"ANALYZING YOUR PC · ONE MOMENT" = "PC WIRD ANALYSIERT · EINEN MOMENT"
+"ANALYZED · SPEECH RUNS ON THE GPU" = "ANALYSIERT · SPRACHE LÄUFT AUF DER GPU"
+"ANALYZED · SPEECH RUNS ON THE PROCESSOR" = "ANALYSIERT · SPRACHE LÄUFT AUF DEM PROZESSOR"
+
 # The performance report: the tray's item, and its card in the popup
 "Send performance report…" = "Leistungsbericht senden…"
 "Performance report: limit reached today" = "Leistungsbericht: Tageslimit erreicht"

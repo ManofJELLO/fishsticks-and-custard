@@ -230,6 +230,13 @@
 "Couldn't open the settings ({e}). They are in {path}" = "Nastavení se nepodařilo otevřít ({e}). Je v {path}"
 "Couldn't download the voice {voice}: {e}" = "Hlas {voice} se nepodařilo stáhnout: {e}"
 
+# The tray's Analyze PC: which speech models it's fast enough for
+"Analyze PC" = "Analyzovat PC"
+"Analyzing PC…" = "Analyzuje se PC…"
+"ANALYZING YOUR PC · ONE MOMENT" = "ANALÝZA PC · OKAMŽIK"
+"ANALYZED · SPEECH RUNS ON THE GPU" = "HOTOVO · ŘEČ BĚŽÍ NA GPU"
+"ANALYZED · SPEECH RUNS ON THE PROCESSOR" = "HOTOVO · ŘEČ BĚŽÍ NA PROCESORU"
+
 # The performance report: the tray's item, and its card in the popup
 "Send performance report…" = "Odeslat zprávu o výkonu…"
 "Performance report: limit reached today" = "Zpráva o výkonu: dnešní limit vyčerpán"

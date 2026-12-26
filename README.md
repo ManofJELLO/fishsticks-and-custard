@@ -69,7 +69,7 @@ you spoke, reads the reply aloud.
   with the open driver). On Debian and Ubuntu, AMD and Intel's come in
   `mesa-vulkan-drivers`, and NVIDIA's driver packages include theirs.
 - **Without a fast graphics card** speech is heard on the CPU, by a smaller and less
-  accurate model (`cpu_model`). The app times this as it starts: if the graphics built
+  accurate model (`cpu_model`). The app times this the first time it starts: if the graphics built
   into a laptop are too slow it uses the CPU too, and on a slow CPU it goes down to a
   smaller model again (`slow_cpu_model`). `fsc log` says what it chose, and why.
 
@@ -545,6 +545,7 @@ The menu:
 | **Colours** | Linux: takes the popup's colours from your Qt theme, your GTK theme, or its own black and white. |
 | **Settings…** | Opens your settings (see [Settings](#settings)). |
 | **Send performance report…** | Shows how quick FSC is on your computer, and sends that to its developer if you click **SEND** (see [Privacy](#privacy)). Up to 3 a day. |
+| **Analyze PC** | Finds out again which speech models your PC is fast enough for, and uses those. It does this by itself the first time it starts; do it yourself after changing hardware or a driver, or if it chose while the PC was busy. It can't hear you meanwhile (up to half a minute on a slow PC). |
 | **Quit** | Closes the assistant. |
 
 Changes made from the menu take effect straight away and are saved.
@@ -598,6 +599,7 @@ full list.
 | `fsc history [n] [--open]` | Lists saved conversations, or prints one; `--open` shows them in the popup. |
 | `fsc settings` | Opens your settings. |
 | `fsc log [--path]` | Shows the log in your file manager and prints where it is; `--path` only prints. Works when the assistant isn't running. |
+| `fsc analyze` | Finds out again which speech models this PC is fast enough for (see **Analyze PC** above). |
 | `fsc report` | Quit the assistant first. Tests how fast this PC hears and speaks, then saves a report with that and with how quick it was in use: the popup coming up, the wake phrase, answers. Nothing you said is in it. |
 | `fsc setup-keys [--remove]` | Linux: puts the keys from `[keys]` in your desktop's shortcuts, or takes them out. |
 | `fsc autostart on\|off` | Linux: starts the assistant when you log in, or stops doing that. |

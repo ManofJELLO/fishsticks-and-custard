@@ -230,6 +230,13 @@
 "Couldn't open the settings ({e}). They are in {path}" = "Asetuksia ei voitu avata ({e}). Ne ovat täällä: {path}"
 "Couldn't download the voice {voice}: {e}" = "Äänen {voice} lataus ei onnistunut: {e}"
 
+# The tray's Analyze PC: which speech models it's fast enough for
+"Analyze PC" = "Analysoi tietokone"
+"Analyzing PC…" = "Analysoidaan tietokonetta…"
+"ANALYZING YOUR PC · ONE MOMENT" = "ANALYSOIDAAN TIETOKONETTA · HETKI"
+"ANALYZED · SPEECH RUNS ON THE GPU" = "VALMIS · PUHE KÄYTTÄÄ GPU:TA"
+"ANALYZED · SPEECH RUNS ON THE PROCESSOR" = "VALMIS · PUHE KÄYTTÄÄ SUORITINTA"
+
 # The performance report: the tray's item, and its card in the popup
 "Send performance report…" = "Lähetä suorituskykyraportti…"
 "Performance report: limit reached today" = "Suorituskykyraportti: päivän raja täynnä"

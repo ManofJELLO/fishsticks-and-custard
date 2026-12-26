@@ -231,6 +231,13 @@
 "Couldn't open the settings ({e}). They are in {path}" = "सेटिंग्स खुल नहीं सकीं ({e})। वे यहाँ हैं: {path}"
 "Couldn't download the voice {voice}: {e}" = "आवाज़ {voice} डाउनलोड नहीं हो सकी: {e}"
 
+# The tray's Analyze PC: which speech models it's fast enough for
+"Analyze PC" = "PC का विश्लेषण करें"
+"Analyzing PC…" = "PC का विश्लेषण हो रहा है…"
+"ANALYZING YOUR PC · ONE MOMENT" = "आपके PC का विश्लेषण · एक पल"
+"ANALYZED · SPEECH RUNS ON THE GPU" = "विश्लेषण पूरा · स्पीच GPU पर चलती है"
+"ANALYZED · SPEECH RUNS ON THE PROCESSOR" = "विश्लेषण पूरा · स्पीच प्रोसेसर पर चलती है"
+
 # The performance report: the tray's item, and its card in the popup
 "Send performance report…" = "प्रदर्शन रिपोर्ट भेजें…"
 "Performance report: limit reached today" = "प्रदर्शन रिपोर्ट: आज की सीमा पूरी"

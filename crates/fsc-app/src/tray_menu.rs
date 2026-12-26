@@ -54,6 +54,8 @@ pub struct MenuState {
     pub update: UpdateShown,
     /// Whether a performance report can be sent now.
     pub report: ReportShown,
+    /// It's finding out how fast this PC is.
+    pub analyzing: bool,
 }
 
 /// The performance report item's state (`report_item`).
@@ -110,6 +112,7 @@ impl MenuState {
             live_fetching: None,
             update: UpdateShown::default(),
             report: if fsc_core::perf::Sent::read().enough() { ReportShown::Enough } else { ReportShown::Ready },
+            analyzing: false,
         }
     }
 }
@@ -204,11 +207,12 @@ pub fn items(muted: bool, m: &MenuState, mics: &Mics) -> Vec<Item> {
         style_menu(m),
         action(tr("Settings…"), "preferences-system-symbolic", Command::Settings),
         report_item(m.report),
+        analyze_item(m.analyzing),
         action(tr("Quit"), "", Command::Quit),
     ];
     // macOS and Windows: the popup follows the system's colours.
     if cfg!(target_os = "linux") {
-        let settings = items.len() - 3;
+        let settings = items.len() - 4;
         items.insert(settings, palette_menu(m));
     }
     // Windows: no package manager updates the zip (see `fsc_core::update`).
@@ -224,6 +228,12 @@ pub fn items(muted: bool, m: &MenuState, mics: &Mics) -> Vec<Item> {
 fn report_item(r: ReportShown) -> Item {
     let label = if r == ReportShown::Enough { tr("Performance report: limit reached today") } else { tr("Send performance report…") };
     Item::Action { label: label.into(), icon: "document-send-symbolic", enabled: r == ReportShown::Ready, cmd: Command::SendReport }
+}
+
+/// "Analyze PC", greyed out while it does.
+fn analyze_item(busy: bool) -> Item {
+    let label = if busy { tr("Analyzing PC…") } else { tr("Analyze PC") };
+    Item::Action { label: label.into(), icon: "computer-symbolic", enabled: !busy, cmd: Command::Analyze }
 }
 
 /// Windows: "Update to 0.16.6…" when there's a newer version, else greyed
@@ -436,6 +446,7 @@ mod tests {
             live_fetching: None,
             update: UpdateShown::Unchecked,
             report: ReportShown::Ready,
+            analyzing: false,
         }
     }
 
@@ -479,6 +490,7 @@ mod tests {
         let all = items(false, &state(), &Mics::default());
         let at = all.iter().position(|i| matches!(i, Item::Action { cmd: Command::Settings, .. })).unwrap();
         assert_eq!(all[at + 1], report_item(ReportShown::Ready));
+        assert_eq!(all[at + 2], analyze_item(false));
     }
 
     #[test]
@@ -497,6 +509,7 @@ mod tests {
         m.agents = [true; AgentKind::ALL.len()];
         let mics = Mics { now: vec![Microphone { id: "7".into(), name: "USB".into() }], ..Default::default() };
         m.report = ReportShown::Enough;
+        m.analyzing = true;
         assert_eq!(items(true, &m, &mics).len(), before);
     }
 
