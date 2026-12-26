@@ -362,6 +362,8 @@ pub fn went_wrong(p: Problem) {
 
 pub fn hearing(h: Hearing) {
     if let Some(k) = keeper().as_mut() {
+        // Those so far go with the models there were.
+        k.gather(today());
         k.hearing = Some(h);
     }
 }

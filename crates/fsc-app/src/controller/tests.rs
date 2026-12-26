@@ -1340,10 +1340,19 @@ fn analyzing_the_pc_is_asked_for_once_at_a_time() {
     assert!(r.c.st.analyzing && r.c.st.listening.is_none() && r.c.is_open());
     r.with(|c| c.command(Command::Analyze));
     assert_eq!(r.told().1.iter().filter(|t| **t == "analyze").count(), 1);
+    // Nothing is heard meanwhile, and the talk key says why.
+    r.with(|c| c.command(Command::Listen));
+    r.with(|c| c.command(Command::Dictate));
+    assert!(r.c.st.listening.is_none() && r.c.st.dictating.is_none());
+    assert_eq!(r.c.meta(), "ANALYZING YOUR PC · ONE MOMENT");
     r.audio(AudioEvent::Analyzed(Some(false)));
     assert!(!r.c.st.analyzing && r.c.st.voice.stt);
     assert_eq!(r.c.meta(), "ANALYZED · SPEECH RUNS ON THE PROCESSOR");
+    // A dictation ends with it.
+    r.with(|c| c.command(Command::Dictate));
+    assert!(r.c.st.dictating.is_some());
     r.with(|c| c.command(Command::Analyze));
+    assert!(r.c.st.dictating.is_none());
     r.audio(AudioEvent::Analyzed(None));
     assert!(!r.c.st.voice.stt);
 }

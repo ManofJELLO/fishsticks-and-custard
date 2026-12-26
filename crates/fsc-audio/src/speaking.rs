@@ -100,7 +100,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     }
 
     pub(crate) fn queue_speech(&mut self, text: String) {
-        if self.voice_loading.is_some() && !text.trim().is_empty() {
+        if (self.voice_loading.is_some() || self.being_analyzed()) && !text.trim().is_empty() {
             self.unsaid.push(text);
             return;
         }

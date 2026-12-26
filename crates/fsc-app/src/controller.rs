@@ -1544,6 +1544,9 @@ impl Controller {
             return;
         }
         let voice = self.st.voice;
+        if self.st.analyzing {
+            return self.marker_for(tr("ANALYZING YOUR PC · ONE MOMENT"), MARKER_NOTE);
+        }
         if !voice.loaded {
             return self.marker_for(tr("VOICE MODELS STILL LOADING"), MARKER_NOTE);
         }
@@ -2747,7 +2750,7 @@ impl Controller {
                 if self.st.learning.is_some() {
                     return Reply::state("already learning your voice: read the passage in the popup aloud");
                 }
-                if !self.st.voice.loaded {
+                if !self.st.voice.loaded || self.st.analyzing {
                     return Reply::err("the voice models are still loading: try again in a moment");
                 }
                 if !self.st.voice.stt {
@@ -2793,9 +2796,14 @@ impl Controller {
         if self.st.analyzing {
             return Reply::state("already analyzing this PC");
         }
+        if self.st.dictating.is_some() {
+            self.stop();
+        }
         self.cancel_listen();
         self.end_conversation();
-        self.stop_speaking();
+        // A reply on its way still arrives, as text.
+        self.hush();
+        self.st.voice_turn = false;
         self.st.analyzing = true;
         self.audio.analyze();
         if !self.headless() {
@@ -3640,6 +3648,9 @@ impl Controller {
         }
         let voice = self.st.voice;
         self.show(false);
+        if self.st.analyzing {
+            return self.flash_meta(tr("ANALYZING YOUR PC · ONE MOMENT"));
+        }
         if !voice.loaded {
             self.flash_meta(tr("VOICE MODELS STILL LOADING"));
             return;

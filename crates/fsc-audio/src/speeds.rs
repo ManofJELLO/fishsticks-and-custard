@@ -53,6 +53,9 @@ pub struct SlowGpu {
     /// It was at two starts some time apart, so not just busy (with a game,
     /// say). Until then it's tried at every start.
     pub sure: bool,
+    /// It was with the wake phrase's small model already.
+    #[serde(default)]
+    pub with_small: bool,
 }
 
 /// The bigger model was too slow for the CPU: how long each took.
@@ -75,13 +78,22 @@ impl SlowCpu {
         (guess > SLOW_ON_CPU).then_some(Self { bigger: guess, smaller: took })
     }
 
-    /// Still so, the smaller one taking `now`? Not if the CPU had been busy
-    /// with something else while the bigger one was timed.
-    pub fn holds(&self, now: Duration) -> bool {
+    /// Timed again, the smaller one takes `now`: `None` if the bigger one
+    /// would do after all, as when the CPU had been busy with something else
+    /// while that was timed.
+    pub fn again(&self, now: Duration) -> Option<Self> {
+        self.holds(now).then(|| Self { bigger: now.mul_f32(self.times()), smaller: now })
+    }
+
+    /// How many times as long the bigger one takes.
+    fn times(&self) -> f32 {
         // `SMALL_TO_BASE`. Much more than that, and it was only the bigger one that was held up.
-        let times = (self.bigger.as_secs_f32() / self.smaller.as_secs_f32().max(0.001)).min(4.0);
+        (self.bigger.as_secs_f32() / self.smaller.as_secs_f32().max(0.001)).min(4.0)
+    }
+
+    fn holds(&self, now: Duration) -> bool {
         // 0.9: near the limit, don't go back and forth.
-        now.as_secs_f32() * times > SLOW_ON_CPU.as_secs_f32() * 0.9
+        now.as_secs_f32() * self.times() > SLOW_ON_CPU.as_secs_f32() * 0.9
     }
 }
 
@@ -116,14 +128,17 @@ impl Speeds {
         self.version = env!("CARGO_PKG_VERSION").into();
     }
 
-    /// The GPU was too slow at this start: it took this long.
-    pub fn gpu_was_slow(&mut self, took: Duration) {
+    /// The GPU was too slow at this start: it took this long, with the small
+    /// model or the big one.
+    pub fn gpu_was_slow(&mut self, took: Duration, with_small: bool) {
         if self.gpu.is_none() {
             self.since = now();
         }
         let sure = now().saturating_sub(self.since) >= APART.as_secs();
-        self.gpu = Some(SlowGpu { took, sure });
+        self.gpu = Some(SlowGpu { took, sure, with_small });
         self.gpu_fine = false;
+        // To be checked, now that starts go by it.
+        self.version.clear();
     }
 
     pub fn write(mut self, file: &Path, key: &str) {
@@ -153,6 +168,10 @@ mod tests {
         assert!(known.holds(ms(5000)));
         // Both were held up then.
         assert!(!known.holds(ms(300)));
+        // The new time is kept, and they compare as before.
+        let again = known.again(ms(3400)).unwrap();
+        assert!(again.smaller == ms(3400) && again.bigger > ms(11_900) && again.bigger < ms(12_100));
+        assert_eq!(known.again(ms(300)), None);
         // Right at the limit: it stays as it is.
         assert!(SlowCpu { bigger: ms(2100), smaller: ms(600) }.holds(ms(570)));
         // Only the bigger one was held up.
@@ -173,10 +192,10 @@ mod tests {
     fn a_gpu_slow_once_may_only_be_busy() {
         let again = |ago: u64, gpu: Option<SlowGpu>| {
             let mut s = Speeds { since: now() - ago, gpu, ..Default::default() };
-            s.gpu_was_slow(ms(900));
+            s.gpu_was_slow(ms(900), true);
             s.gpu.unwrap().sure
         };
-        let once = Some(SlowGpu { took: ms(900), sure: false });
+        let once = Some(SlowGpu { took: ms(900), sure: false, with_small: true });
         assert!(!again(10 * 60, once));
         assert!(again(24 * 60 * 60, once));
         // The first time, whenever the CPU was found slow.

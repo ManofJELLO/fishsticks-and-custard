@@ -1352,6 +1352,38 @@ fn speech_waits_for_the_voice() {
     assert!(events.try_recv().is_err());
 }
 
+/// This PC's speed is timed with nothing else going on: not the voice, whether
+/// it's loading or speaking.
+#[test]
+fn nothing_is_said_while_the_pc_is_analyzed() {
+    let (tx, events) = mpsc::channel();
+    let mut e = Engine::new(VoiceConfig::default(), move |ev| {
+        let _ = tx.send(ev);
+    });
+    let (go, gone) = mpsc::channel::<()>();
+    let slow = move || {
+        let _ = gone.recv();
+        Err(anyhow::anyhow!("no such voice"))
+    };
+    e.voice_loading = Some(Later::spawn("test", slow).unwrap());
+    e.command(Cmd::Analyze);
+    e.step_analyze();
+    assert!(e.being_analyzed() && e.analyzing.is_none(), "it waits for the voice");
+    go.send(()).unwrap();
+    while e.voice_loading.is_some() {
+        e.take_voice();
+        std::thread::yield_now();
+    }
+    assert!(matches!(events.try_recv(), Ok(AudioEvent::Voice { ok: false, .. })));
+    e.queue_speech("Hello.".into());
+    assert!(e.unsaid == ["Hello."] && events.try_recv().is_err());
+    (e.analyze_next, e.analyzing) = (false, Some(Later::ready(Err(anyhow::anyhow!("no models")))));
+    e.take_analysis();
+    assert!(!e.being_analyzed() && e.unsaid.is_empty());
+    assert!(matches!(events.try_recv(), Ok(AudioEvent::Analyzed(None))));
+    assert!(matches!(events.try_recv(), Ok(AudioEvent::SpeakingDone)));
+}
+
 #[test]
 fn own_voice_covers_every_mention() {
     let mut e = Engine::new(VoiceConfig::default(), |_| {});

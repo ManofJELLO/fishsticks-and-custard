@@ -447,6 +447,11 @@ struct Engine<F> {
     /// The user asked for this PC to be analyzed: `stt`'s next one, on its
     /// way. There's none meanwhile, so nothing else keeps the PC busy.
     analyzing: Option<Later<anyhow::Result<Stt>>>,
+    /// That's asked for, but the voice is still loading: this PC's speed is
+    /// timed with nothing else going on.
+    analyze_next: bool,
+    /// The same, for what waits for it on another thread.
+    busy: Arc<std::sync::atomic::AtomicBool>,
     /// When to check how fast this PC is, how often that was put off, and it
     /// being done.
     check_at: Option<Instant>,
@@ -587,6 +592,8 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             live: LiveModel::default(),
             language: String::new(),
             analyzing: None,
+            analyze_next: false,
+            busy: Default::default(),
             check_at: None,
             checks: 0,
             checking: None,
@@ -704,11 +711,19 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     /// (it came with an update): download it, for the next start.
     fn fetch_slow_cpu_model(&self, path: &std::path::Path) {
         let Some(m) = models::required(&self.cfg).into_iter().find(|m| m.path == path) else { return };
+        // Once at a time: two would write to the same file.
+        static FETCHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if FETCHING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
         let name = self.cfg.slow_cpu_model.trim().to_string();
         eprintln!("fsc: this CPU is slow at hearing speech; downloading the quicker {name} (voice.slow_cpu_model)");
-        std::thread::spawn(move || match models::download(&m, |_, _| {}) {
-            Ok(_) => eprintln!("fsc: {name} downloaded: used from the next start"),
-            Err(e) => eprintln!("fsc: {name} wasn't downloaded ({e:#}); `fsc fetch-models` tries again"),
+        std::thread::spawn(move || {
+            match models::download(&m, |_, _| {}) {
+                Ok(_) => eprintln!("fsc: {name} downloaded: used from the next start"),
+                Err(e) => eprintln!("fsc: {name} wasn't downloaded ({e:#}); `fsc fetch-models` tries again"),
+            }
+            FETCHING.store(false, std::sync::atomic::Ordering::SeqCst);
         });
     }
 
@@ -726,7 +741,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             self.checking = None;
         }
         let talking = self.conversation || self.listening.is_some() || self.held.is_some() || self.learning.is_some();
-        let speaking = self.voice_loading.is_some() || self.speaking.as_ref().is_some_and(|s| s.active || s.more());
+        let speaking = self.voice_loading.is_some() || self.being_analyzed() || self.speaking.as_ref().is_some_and(|s| s.active || s.more());
         if talking || speaking || self.spotted || self.check_at.is_none_or(|t| Instant::now() < t) {
             return;
         }
@@ -737,17 +752,27 @@ impl<F: Fn(AudioEvent)> Engine<F> {
         }
     }
 
-    /// Find out afresh what this PC is fast enough for.
-    fn analyze(&mut self) {
-        if self.analyzing.is_some() {
+    /// It's being found out what this PC is fast enough for, or about to be:
+    /// nothing's heard or said meanwhile.
+    fn being_analyzed(&self) -> bool {
+        self.analyze_next || self.analyzing.is_some()
+    }
+
+    /// Find out afresh what this PC is fast enough for, if that's asked for.
+    fn step_analyze(&mut self) {
+        if !self.analyze_next || self.voice_loading.is_some() {
             return;
         }
+        self.analyze_next = false;
         eprintln!("fsc: analyzing how fast speech recognition is here");
-        self.stop_speaking();
+        self.busy.store(true, std::sync::atomic::Ordering::SeqCst);
         // It can't be heard now.
         (self.listening, self.held, self.watching) = (None, None, None);
         (self.check_at, self.checking) = (None, None);
         let before = self.stt.take();
+        if let Some(stt) = &before {
+            stt.retire();
+        }
         let (models, language) = (models::speech_models(&self.cfg), self.language.clone());
         let (gpu, phrase) = (self.cfg.gpu, self.cfg.wake_phrase.clone());
         let work = move || {
@@ -755,7 +780,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             // still being heard with them is done.
             if let Some(before) = before {
                 let t = Instant::now();
-                while Arc::strong_count(&before) > 1 && t.elapsed() < Duration::from_secs(20) {
+                while Arc::strong_count(&before) > 1 && t.elapsed() < Duration::from_secs(60) {
                     std::thread::sleep(Duration::from_millis(20));
                 }
             }
@@ -772,6 +797,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             Ok(found) => found,
         };
         self.analyzing = None;
+        self.busy.store(false, std::sync::atomic::Ordering::SeqCst);
         match found {
             Ok(stt) => {
                 eprintln!("fsc: analyzed: speech is heard with {}, on the {}", stt.model, if stt.on_gpu() { "GPU" } else { "CPU" });
@@ -790,6 +816,21 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 (self.emit)(AudioEvent::Analyzed(None));
             }
         }
+        self.say_unsaid();
+    }
+
+    /// Say what waited for the voice, or for this PC being analyzed.
+    fn say_unsaid(&mut self) {
+        if self.voice_loading.is_some() || self.being_analyzed() {
+            return;
+        }
+        for text in std::mem::take(&mut self.unsaid) {
+            self.queue_speech(text);
+        }
+        // Held before there was anything to hold.
+        if self.paused.is_none() && self.held_since.take().is_some() {
+            self.hold();
+        }
     }
 
     /// Start loading `self.voice`, unless it isn't downloaded. `take_voice`
@@ -802,11 +843,14 @@ impl<F: Fn(AudioEvent)> Engine<F> {
             eprintln!("fsc: voice {} isn't downloaded", self.voice);
             return;
         }
-        let (voice, rate) = (self.voice.clone(), self.cfg.speech_rate);
+        let (voice, rate, busy) = (self.voice.clone(), self.cfg.speech_rate, self.busy.clone());
         let load = move || {
             // espeak-ng, which every voice reads text with, can't be used by
             // two at once.
             before.map(Later::wait);
+            while busy.load(std::sync::atomic::Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(50));
+            }
             let t0 = Instant::now();
             let tts = Tts::load(&env, &models::piper_path(&voice), &models::piper_config_path(&voice), rate)?;
             let speed = tts.speed();
@@ -846,13 +890,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 }
             }
             (self.emit)(AudioEvent::Voice { voice: self.voice.clone(), ok: self.tts.is_some() });
-            for text in std::mem::take(&mut self.unsaid) {
-                self.queue_speech(text);
-            }
-            // Held before there was anything to hold.
-            if self.held_since.take().is_some() {
-                self.hold();
-            }
+            self.say_unsaid();
         }
         if std::mem::take(&mut self.starting) && self.stt.is_some() {
             timings::ready();
@@ -867,7 +905,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 || self.watching.is_some()
                 || self.held.is_some()
                 || self.voice_loading.is_some()
-                || self.analyzing.is_some()
+                || self.being_analyzed()
                 || self.speaking.as_ref().is_some_and(|s| s.active || s.more());
             let wait = if busy { Duration::from_millis(15) } else { Duration::from_millis(250) };
             match rx.recv_timeout(wait) {
@@ -876,6 +914,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                 Err(RecvTimeoutError::Disconnected) => break,
             }
             self.take_voice();
+            self.step_analyze();
             self.take_analysis();
             self.step_check();
             self.step_watch();
@@ -947,7 +986,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                     return;
                 }
                 let nothing = || answer(dictate, String::new());
-                if self.analyzing.is_some() {
+                if self.being_analyzed() {
                     (self.emit)(AudioEvent::Error("analyzing your PC: try again in a moment".into()));
                     (self.emit)(nothing());
                     return;
@@ -1036,7 +1075,12 @@ impl<F: Fn(AudioEvent)> Engine<F> {
                     l.live_text = None;
                 }
             }
-            Cmd::Analyze => self.analyze(),
+            Cmd::Analyze => {
+                if !self.being_analyzed() {
+                    self.stop_speaking();
+                    self.analyze_next = true;
+                }
+            }
             Cmd::ForgetVoice => {
                 if let Some(path) = speaker::print_path() {
                     match std::fs::remove_file(&path) {
@@ -1493,7 +1537,7 @@ impl<F: Fn(AudioEvent)> Engine<F> {
     }
 
     fn wake_active(&self) -> bool {
-        self.wake_enabled && self.vad.is_some() && self.stt.is_some()
+        self.wake_enabled && self.vad.is_some() && self.stt.is_some() && !self.being_analyzed()
     }
 
     /// Take the open mic from whoever is idling with it. With `early`, a
