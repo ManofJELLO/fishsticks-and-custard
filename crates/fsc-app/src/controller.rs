@@ -2807,6 +2807,11 @@ impl Controller {
         self.st.analyzing = true;
         self.st.analyze_waits = true;
         self.push_tray();
+        // Only now, at the click, not when it begins: it may have been closed
+        // since. (Nor over the app that a dictation is being typed into.)
+        if !self.headless() && !self.st.dictating.as_ref().is_some_and(|d| d.heard) {
+            self.show(false);
+        }
         self.begin_analysis();
         Reply::state("analyzing this PC: it can't hear you for up to half a minute (`fsc log` says what it chose)")
     }
@@ -2814,7 +2819,9 @@ impl Controller {
     /// Start the analysis that's asked for, once what's been said is written
     /// out: that isn't to be lost.
     fn begin_analysis(&mut self) {
-        if !self.st.analyze_waits || self.st.transcribing || self.st.dictating.as_ref().is_some_and(|d| d.heard) {
+        let st = &self.st;
+        let hearing = st.transcribing || matches!(st.spot, Spot::Hearing | Spot::Finishing);
+        if !st.analyze_waits || hearing || st.dictating.as_ref().is_some_and(|d| d.heard) {
             return;
         }
         self.st.analyze_waits = false;
@@ -2827,9 +2834,6 @@ impl Controller {
         self.hush();
         self.st.voice_turn = false;
         self.audio.analyze();
-        if !self.headless() {
-            self.show(false);
-        }
         self.flash_meta_for(tr("ANALYZING YOUR PC · ONE MOMENT"), Duration::from_secs(120));
     }
 

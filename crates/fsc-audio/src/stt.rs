@@ -259,6 +259,9 @@ fn gpu_failed() -> bool {
 /// nothing to remember either.
 const FAILED: Duration = Duration::from_secs(999);
 
+/// This much memory, and the GPU's big model can be tried in the background.
+const ROOMY_GB: u32 = 12;
+
 /// Why whisper isn't on the GPU.
 enum NoGpu {
     /// It took this long over a moment of silence, with the wake phrase's
@@ -542,14 +545,14 @@ impl Stt {
     pub fn check(&self) -> bool {
         let Some((file, key)) = &self.kept else { return true };
         self.wanted.store(false, Ordering::SeqCst);
-        if self.hearing.load(Ordering::SeqCst) > 0 {
+        if self.hearing.load(Ordering::SeqCst) > 0 || self.ended() {
             return false;
         }
         let mut known = Speeds::read(file, key);
         // `None`: there's something to hear.
         let time = |model: &Model, limit| {
             let t = model.time(limit, false, &self.wanted);
-            (!self.wanted.load(Ordering::SeqCst)).then_some(t)
+            (!self.ended()).then_some(t)
         };
         // Starts go by these: the better of two, as the PC may be busy. (Over
         // the limit, it's the best of a few already.)
@@ -564,26 +567,39 @@ impl Stt {
                 return true; // says nothing about its speed
             }
             if let Some(slow) = known.cpu {
-                known.cpu = slow.again(t);
+                let slower = known.slower_again(speeds::much_slower(slow.smaller, t));
+                known.cpu = slow.again(t, slower);
                 same = known.cpu.is_some();
             } else if t > SLOW_ON_CPU && self.has_smaller {
                 known.cpu_fine = None;
                 same = false;
-            } else if let Some(fine) = &mut known.cpu_fine {
+            } else if let Some(fine) = known.cpu_fine {
                 let wake = match &self.wake {
                     Some(w) => match twice(w, Duration::MAX / 4) {
-                        Some(t) => Some(t),
+                        Some(t) => Some(t).filter(|t| *t < FAILED),
                         None => return false,
                     },
                     None => None,
                 };
-                *fine = fine.again(t, wake);
+                let slower = known.slower_again(fine.much_slower(t, wake));
+                known.cpu_fine = Some(fine.again(t, wake, slower));
             }
             // The driver may have been updated too.
             if let Some(slow) = known.gpu.filter(|g| g.sure) {
-                let Some(now) = self.try_gpu(slow, time) else { return false };
-                known.gpu = now;
-                same &= now.is_some();
+                match self.try_gpu(slow, time) {
+                    Some(now) => {
+                        known.gpu = now;
+                        same &= now.is_some();
+                    }
+                    None if self.retired.load(Ordering::SeqCst) => return false,
+                    // Loading its models again and again is too much to do
+                    // beside someone's work: after the next start, then.
+                    None => {
+                        known.write(file, key);
+                        eprintln!("fsc: checked how fast speech recognition is here, but not on the GPU, as there was something to hear");
+                        return true;
+                    }
+                }
             }
         } else {
             for (model, limit) in self.wake.iter().map(|w| (w, SLOW_SMALL_ON_GPU)).chain([(&self.main, SLOW_ON_GPU)]) {
@@ -597,23 +613,43 @@ impl Stt {
         if self.retired.load(Ordering::SeqCst) {
             return false;
         }
-        if same {
+        known.slower &= same; // if not, it's all found out afresh
+        // Slower for the first time: the next start's check says if it stays so.
+        if same && !known.slower {
             known.checked();
         }
+        let found = match same {
+            true if known.slower => "slower just now, so it's checked again after the next start",
+            true => "as before",
+            false => "not as before, so the next start finds out what's best",
+        };
         known.write(file, key);
-        eprintln!("fsc: checked how fast speech recognition is here: {}", if same { "as before" } else { "not as before, so the next start finds out what's best" });
+        eprintln!("fsc: checked how fast speech recognition is here: {found}");
         true
     }
 
+    /// `check` is to end.
+    fn ended(&self) -> bool {
+        self.wanted.load(Ordering::SeqCst) || self.retired.load(Ordering::SeqCst)
+    }
+
     /// Whether the GPU, once `slow`, still is (`Some(None)`: no). With both
-    /// models, as a start would use both. `None`: there's something to hear.
+    /// models at once, as a start has them. `None`: there's something to hear.
     fn try_gpu(&self, slow: SlowGpu, time: impl Fn(&Model, Duration) -> Option<Duration>) -> Option<Option<SlowGpu>> {
         let Some((small, main)) = &self.gpu_try else { return Some(Some(slow)) };
+        // The big model comes beside the CPU's, and a laptop's GPU has no
+        // memory of its own. Without it, being quick with the small one is
+        // enough to have the next start try both.
+        let roomy = fsc_core::system::memory_gb().is_some_and(|gb| gb >= ROOMY_GB);
+        if !roomy && !slow.with_small {
+            return Some(Some(slow));
+        }
         let small = small.iter().filter(|p| p.exists()).map(|p| (p, SLOW_SMALL_ON_GPU, true));
-        for (path, limit, with_small) in small.chain([(main, SLOW_ON_GPU, false)]) {
+        let mut loaded = Vec::new();
+        for (path, limit, with_small) in small.chain(roomy.then_some((main, SLOW_ON_GPU, false))) {
             GPU_FAILED.store(false, Ordering::Relaxed);
             let model = Model::load(path, true);
-            if self.wanted.load(Ordering::SeqCst) {
+            if self.ended() {
                 return None;
             }
             // It doesn't run there at all: as good as slow.
@@ -621,10 +657,11 @@ impl Stt {
             match time(&model, limit)? {
                 FAILED => return Some(Some(slow)),
                 took if took > limit => return Some(Some(SlowGpu { took, sure: true, with_small })),
-                _ => {}
+                _ => loaded.push(model),
             }
         }
-        Some(None)
+        // (Nothing tried: nothing learned.)
+        Some(loaded.is_empty().then_some(slow))
     }
 
     /// Another takes this one's place: end a `check` there is.

@@ -1371,6 +1371,11 @@ fn analyzing_waits_for_what_was_said() {
     assert!(r.c.st.dictating.is_none() && asked(&mut r));
     r.audio(AudioEvent::Analyzed(Some(true)));
     // A question.
+    let answer_cancels = |r: &mut Rig| {
+        while r.c.st.cancels_out > 0 {
+            r.audio(AudioEvent::Cancelled);
+        }
+    };
     r.with(|c| c.command(Command::Listen));
     r.audio(AudioEvent::Transcribing);
     r.with(|c| c.command(Command::Analyze));
@@ -1379,6 +1384,25 @@ fn analyzing_waits_for_what_was_said() {
     let (agent, audio) = r.told();
     assert!(agent.iter().any(|t| t.contains("what time is it")), "{agent:?}");
     assert!(audio.contains(&"analyze"));
+    r.audio(AudioEvent::Analyzed(Some(true)));
+    // One after the wake phrase.
+    r.with(Controller::hide);
+    answer_cancels(&mut r);
+    r.audio(AudioEvent::WakeSpotted);
+    r.audio(AudioEvent::Transcribing);
+    r.with(|c| c.command(Command::Analyze));
+    assert!(!asked(&mut r));
+    r.audio(AudioEvent::Wake { command: Some("and in Rome".into()) });
+    assert!(asked(&mut r));
+    r.audio(AudioEvent::Analyzed(Some(true)));
+    // Closed while it waits, the popup stays closed.
+    answer_cancels(&mut r);
+    r.with(|c| c.command(Command::Listen));
+    r.audio(AudioEvent::Transcribing);
+    r.with(|c| c.command(Command::Analyze));
+    r.with(Controller::hide);
+    answer_cancels(&mut r);
+    assert!(asked(&mut r) && !r.c.is_open());
     // Woken just before: no conversation without anyone listening.
     r.audio(AudioEvent::Wake { command: None });
     assert!(!r.c.st.conversation && r.c.st.listening.is_none());

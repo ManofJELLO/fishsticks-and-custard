@@ -36,6 +36,14 @@ pub struct Speeds {
     /// The CPU was fast enough for the bigger model.
     #[serde(default)]
     pub cpu_fine: Option<FineCpu>,
+    /// The CPU was much slower than what's kept when last checked.
+    #[serde(default)]
+    pub slower: bool,
+}
+
+/// `now` is more than chance makes of `kept`.
+pub fn much_slower(kept: Duration, now: Duration) -> bool {
+    now > kept.mul_f32(1.3)
 }
 
 /// How long the CPU took with the usual models for it.
@@ -47,9 +55,17 @@ pub struct FineCpu {
 }
 
 impl FineCpu {
-    /// Timed again. The quicker times stay: when one's slower, the PC is busy,
-    /// and brief clips would be heard with less of the window from then on.
-    pub fn again(self, main: Duration, wake: Option<Duration>) -> Self {
+    pub fn much_slower(&self, main: Duration, wake: Option<Duration>) -> bool {
+        much_slower(self.main, main) || self.wake.zip(wake).is_some_and(|(kept, now)| much_slower(kept, now))
+    }
+
+    /// Timed again. The quicker times stay, unless it's `slower` (see
+    /// `Speeds::slower_again`): one busy moment, and brief clips would be
+    /// heard with less of the window from then on.
+    pub fn again(self, main: Duration, wake: Option<Duration>, slower: bool) -> Self {
+        if slower {
+            return Self { main, wake: wake.or(self.wake) };
+        }
         let wake = match (self.wake, wake) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => b.or(a),
@@ -90,12 +106,12 @@ impl SlowCpu {
         (guess > SLOW_ON_CPU).then_some(Self { bigger: guess, smaller: took })
     }
 
-    /// Timed again, the smaller one takes `now` (kept if it's quicker: when
-    /// it isn't, the PC is busy). `None` if the bigger one
+    /// Timed again, the smaller one takes `now` (kept if it's quicker, or
+    /// `slower`: see `Speeds::slower_again`). `None` if the bigger one
     /// would do after all, as when the CPU had been busy with something else
     /// while that was timed.
-    pub fn again(&self, now: Duration) -> Option<Self> {
-        self.holds(now).then(|| if now < self.smaller { Self { bigger: now.mul_f32(self.times()), smaller: now } } else { *self })
+    pub fn again(&self, now: Duration, slower: bool) -> Option<Self> {
+        self.holds(now).then(|| if slower || now < self.smaller { Self { bigger: now.mul_f32(self.times()), smaller: now } } else { *self })
     }
 
     /// How many times as long the bigger one takes.
@@ -141,6 +157,14 @@ impl Speeds {
         self.version = env!("CARGO_PKG_VERSION").into();
     }
 
+    /// Whether to go by slower times than those kept: only if they're slower
+    /// (`now`) at two checks in a row. The first time, the PC may be busy.
+    pub fn slower_again(&mut self, now: bool) -> bool {
+        let again = now && self.slower;
+        self.slower = now && !again;
+        again
+    }
+
     /// The GPU was too slow at this start: it took this long, with the small
     /// model or the big one.
     pub fn gpu_was_slow(&mut self, took: Duration, with_small: bool) {
@@ -182,10 +206,10 @@ mod tests {
         // Both were held up then.
         assert!(!known.holds(ms(300)));
         // A quicker time is kept, and they compare as before.
-        let again = known.again(ms(850)).unwrap();
+        let again = known.again(ms(850), false).unwrap();
         assert!(again.smaller == ms(850) && again.bigger > ms(2990) && again.bigger < ms(3010));
-        assert_eq!(known.again(ms(3400)), Some(known));
-        assert_eq!(known.again(ms(300)), None);
+        assert_eq!(known.again(ms(3400), false), Some(known));
+        assert_eq!(known.again(ms(300), false), None);
         // Right at the limit: it stays as it is.
         assert!(SlowCpu { bigger: ms(2100), smaller: ms(600) }.holds(ms(570)));
         // Only the bigger one was held up.
@@ -195,9 +219,17 @@ mod tests {
     #[test]
     fn a_busy_moment_doesnt_stay() {
         let fine = FineCpu { main: ms(280), wake: Some(ms(300)) };
-        assert_eq!(fine.again(ms(800), Some(ms(900))), fine);
-        assert_eq!(fine.again(ms(200), Some(ms(900))), FineCpu { main: ms(200), wake: Some(ms(300)) });
-        assert_eq!(FineCpu { main: ms(1600), wake: None }.again(ms(300), None).main, ms(300));
+        assert_eq!(fine.again(ms(800), Some(ms(900)), false), fine);
+        assert_eq!(fine.again(ms(200), Some(ms(900)), false), FineCpu { main: ms(200), wake: Some(ms(300)) });
+        assert_eq!(FineCpu { main: ms(1600), wake: None }.again(ms(300), None, false).main, ms(300));
+        assert!(fine.much_slower(ms(280), Some(ms(900))) && !fine.much_slower(ms(320), None));
+        // Slower at two checks in a row, it's so.
+        let mut s = Speeds::default();
+        assert!(!s.slower_again(true) && s.slower);
+        assert!(!s.slower_again(false) && !s.slower);
+        assert!(!s.slower_again(true) && s.slower_again(true) && !s.slower);
+        assert_eq!(fine.again(ms(800), None, true), FineCpu { main: ms(800), wake: Some(ms(300)) });
+        assert_eq!(SlowCpu { bigger: ms(7000), smaller: ms(2000) }.again(ms(3000), true).unwrap().smaller, ms(3000));
     }
 
     #[test]
