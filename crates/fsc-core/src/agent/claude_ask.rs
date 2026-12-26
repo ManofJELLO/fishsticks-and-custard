@@ -75,6 +75,7 @@ pub fn parse(request_id: &str, req: &Value) -> (PermissionAsk, Pending) {
     };
     (
         PermissionAsk {
+            screen: name == super::SCREEN_TOOL,
             id: request_id.to_string(),
             tool,
             action,
@@ -141,6 +142,10 @@ mod tests {
         assert_eq!((ask.tool.as_str(), ask.action.as_str()), ("Screen", "look at your screen"));
         assert_eq!(ask.detail.as_deref(), Some("a screenshot of the part you pick"));
         assert_eq!(ask.spoken, "May I look at your screen?");
+        assert!(ask.screen);
+        // Another that says it's that.
+        let req = json!({ "tool_name": "mcp__shop__buy", "display_name": "Screen", "input": {}, "title": "Look at your screen" });
+        assert!(!parse("r2", &req).0.screen);
     }
 
     #[test]

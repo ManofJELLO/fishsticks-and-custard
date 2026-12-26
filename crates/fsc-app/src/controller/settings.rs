@@ -20,21 +20,13 @@ pub(super) struct File {
     /// `[voice] ignore_quieter_by` when it was last on: what its switch goes
     /// back to.
     distant: f32,
-    /// It was opened in an editor from the window,
-    in_editor: bool,
-    /// and was changed there, which waits for a restart.
-    edited: bool,
 }
 
 impl File {
     pub(super) fn new(read: &Config) -> Self {
         let usual = Config::default().voice.ignore_quieter_by;
         let distant = Some(read.voice.ignore_quieter_by).filter(|&d| d > 0.0).unwrap_or(usual);
-        Self { read: read.clone(), distant, in_editor: false, edited: false }
-    }
-
-    pub(super) fn opened(&mut self) {
-        self.in_editor = true;
+        Self { read: read.clone(), distant }
     }
 }
 
@@ -52,7 +44,7 @@ impl Controller {
             };
         }
         // Broken, it can't be changed from here: show it.
-        if let Err(e) = self.read_settings(false) {
+        if let Err(e) = self.read_settings(None) {
             eprintln!("fsc: {e:#}");
             return self.open_settings_file();
         }
@@ -84,44 +76,32 @@ impl Controller {
     /// The window has the keyboard again: the file may have been changed
     /// meanwhile, in an editor or by another program.
     pub fn settings_seen(&mut self) {
-        self.before_saving();
-        self.push_settings();
+        self.reread_settings(None);
     }
 
-    /// About to change the file from here: see first what else has changed
-    /// it, to tell the two apart.
-    pub(super) fn before_saving(&mut self) {
-        if self.settings.is_some()
-            && let Err(e) = self.read_settings(false)
-        {
-            eprintln!("fsc: {e:#}; keeping the settings as they were");
+    /// Show what the file says now, if the window is open, and go by it.
+    /// `chosen`: the setting just saved from there.
+    fn reread_settings(&mut self, chosen: Option<(&str, &str)>) {
+        if self.settings.is_none() {
+            return;
         }
-    }
-
-    /// The file has been changed from here.
-    pub(super) fn saved_settings(&mut self) {
-        if self.settings.is_some()
-            && let Err(e) = self.read_settings(true)
-        {
+        if let Err(e) = self.read_settings(chosen) {
             eprintln!("fsc: {e:#}; keeping the settings as they were");
         }
         self.push_settings();
     }
 
-    /// Read the file, and go by what has changed in it. `ours`: that was
-    /// done from here.
-    fn read_settings(&mut self, ours: bool) -> anyhow::Result<()> {
-        self.take_file(Config::load()?, ours);
+    fn read_settings(&mut self, chosen: Option<(&str, &str)>) -> anyhow::Result<()> {
+        self.take_file(Config::load()?, chosen);
         Ok(())
     }
 
-    pub(super) fn take_file(&mut self, new: Config, ours: bool) {
+    pub(super) fn take_file(&mut self, new: Config, chosen: Option<(&str, &str)>) {
         if new.voice.ignore_quieter_by > 0.0 {
             self.file.distant = new.voice.ignore_quieter_by;
         }
         let was = std::mem::replace(&mut self.file.read, new.clone());
-        self.file.edited |= !ours && self.file.in_editor && format!("{was:?}") != format!("{new:?}");
-        self.go_by(&was, &new);
+        self.go_by(&was, &new, chosen);
     }
 
     /// What the window shows (JSON; `None` while it's closed).
@@ -130,21 +110,17 @@ impl Controller {
         let open = self.settings.as_mut()?;
         let view = View { menu: &menu, muted: self.st.muted, mics, file: &self.file.read, volume: self.cfg.voice.volume, distant: self.file.distant };
         let pages = settings::pages(&view);
-        Some(open.acts.json(pages, self.file.edited || settings::needs_restart(&self.cfg, &self.file.read)))
+        Some(open.acts.json(pages, Config::changed_outside() || settings::needs_restart(&self.cfg, &self.file.read)))
     }
 
     /// A control was used: its number, and what was typed in it. What went
     /// wrong, to show at its row ("": nothing).
     pub fn settings_act(&mut self, act: i32, text: &str) -> String {
         let Some(change) = self.settings.as_ref().and_then(|o| o.acts.get(act)) else { return String::new() };
-        self.before_saving();
-        let loudness = matches!(change, Change::Save("voice", "volume", _));
+        let chosen = if let Change::Save(table, key, _) = &change { Some((*table, *key)) } else { None };
         let done = match change {
             Change::Do(cmd) => told(self.command(cmd)),
-            Change::OpenFile => {
-                self.file.opened();
-                told(self.open_settings_file())
-            }
+            Change::OpenFile => told(self.open_settings_file()),
             Change::WakePhrase => told(self.set_wake_phrase(text)),
             Change::Key(which) => self.set_key(which, text),
             Change::Save(table, key, value) => {
@@ -157,8 +133,8 @@ impl Controller {
                 saved.map_err(|e| format!("{e:#}"))
             }
         };
-        self.saved_settings();
-        if loudness && done.is_ok() {
+        self.reread_settings(chosen.filter(|_| done.is_ok()));
+        if chosen == Some(("voice", "volume")) && done.is_ok() {
             self.say_sample();
         }
         self.push_tray();
@@ -172,15 +148,17 @@ impl Controller {
 
     /// Go by what has changed in the settings file, as far as that can be
     /// done while running. (What the tray also has, it has seen to itself.)
-    /// What hasn't changed there is left: it may be in use without having
-    /// been saved.
-    fn go_by(&mut self, was: &Config, new: &Config) {
+    /// What hasn't changed there is left, but for what was `chosen` just
+    /// now: something else may be in use that couldn't be saved.
+    fn go_by(&mut self, was: &Config, new: &Config, chosen: Option<(&str, &str)>) {
         let mut who = false;
         macro_rules! take {
-            ($($at:ident).+) => {{
-                let changed = was.$($at).+ != new.$($at).+ && self.cfg.$($at).+ != new.$($at).+;
+            ($table:ident.$key:ident) => {{
+                let new = &new.$table.$key;
+                let named = chosen == Some((stringify!($table), stringify!($key)));
+                let changed = (named || was.$table.$key != *new) && self.cfg.$table.$key != *new;
                 if changed {
-                    self.cfg.$($at).+ = new.$($at).+.clone();
+                    self.cfg.$table.$key = new.clone();
                 }
                 changed
             }};

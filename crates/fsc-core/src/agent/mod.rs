@@ -1410,6 +1410,7 @@ mod tests {
         // Tools asked for in a hidden turn are refused without asking.
         let mut turn = Turn { active: true, internal: true, ..Default::default() };
         let ask = PermissionAsk {
+            screen: false,
             id: "p1".into(),
             tool: "Bash".into(),
             action: "run a command".into(),
@@ -1508,6 +1509,7 @@ mod tests {
                     "ask" | "auto" => {
                         self.pending.push(arg.into());
                         let ask = PermissionAsk {
+                            screen: false,
                             id: arg.into(),
                             tool: "Bash".into(),
                             action: "run a command".into(),

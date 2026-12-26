@@ -46,6 +46,7 @@ Window {
 
     function leave() {
         // What's still being typed counts, as it does when you click elsewhere.
+        Qt.inputMethod.commit()
         for (let i = 0; i < rowsOf.count; i++) rowsOf.itemAt(i).commit()
         win.visible = false
         // Not at once: this may be one of its own controls' doing.

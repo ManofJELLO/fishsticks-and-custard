@@ -144,8 +144,10 @@ Item {
                 if (field.text.trim() === field.put) {
                     if (line.problem !== "") line.settle("")
                     field.take()
-                } else if (line.act(line.row.act, field.text)) {
-                    field.take()
+                } else {
+                    // (It can be in use, though it couldn't be saved.)
+                    const was = field.value
+                    if (line.act(line.row.act, field.text) || field.value !== was) field.take()
                 }
             }
             Component.onCompleted: field.take()

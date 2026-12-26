@@ -64,6 +64,7 @@ impl Rig {
 
 fn ask(id: &str, kind: AskKind, tool: &str, action: &str, detail: &str) -> PermissionAsk {
     PermissionAsk {
+        screen: false,
         id: id.into(),
         tool: tool.into(),
         action: action.into(),
@@ -1539,7 +1540,7 @@ fn changed_settings_count_at_once_where_they_can() {
     let mut r = Rig::new(|_| {});
     r.told();
     let mut file = r.c.cfg.clone();
-    r.with(|c| c.take_file(file.clone(), true));
+    r.with(|c| c.take_file(file.clone(), None));
     assert_eq!(r.told().1, Vec::<&str>::new(), "nothing changed");
 
     file.voice.conversation = false;
@@ -1547,7 +1548,7 @@ fn changed_settings_count_at_once_where_they_can() {
     file.history.save = true;
     file.context.window = true;
     file.ui.theme = config::ThemePref::Light;
-    r.with(|c| c.take_file(file.clone(), true));
+    r.with(|c| c.take_file(file.clone(), None));
     let cfg = &r.c.cfg;
     assert!(!cfg.voice.conversation && !cfg.voice.interrupt && cfg.history.save && cfg.context.window);
     assert_eq!(r.told().1, ["other"], "the engine is told whose voice counts, and no sample is said");
@@ -1555,39 +1556,16 @@ fn changed_settings_count_at_once_where_they_can() {
     assert!(crate::settings::needs_restart(&r.c.cfg, &file));
 
     file.voice.volume = 1.5;
-    r.with(|c| c.take_file(file.clone(), true));
+    r.with(|c| c.take_file(file.clone(), None));
     assert_eq!(r.told().1, ["other"]);
     // Louder, but not saved: another change in the file leaves that be.
     r.c.cfg.voice.volume = 1.7;
     file.voice.conversation = true;
-    r.with(|c| c.take_file(file.clone(), true));
+    r.with(|c| c.take_file(file.clone(), None));
     assert!(r.c.cfg.voice.volume == 1.7 && r.c.cfg.voice.conversation);
-}
-
-#[test]
-fn a_change_made_in_the_editor_waits_for_a_restart() {
-    let mut r = Rig::new(|_| {});
-    let due = |r: &mut Rig| {
-        r.with(|c| {
-            c.settings.get_or_insert_default();
-            c.settings_json(&Default::default()).unwrap().contains("\"restart\":true")
-        })
-    };
-    let mut file = r.c.cfg.clone();
-    file.ui.font = "Another".into();
-    r.with(|c| c.take_file(file.clone(), true));
-    assert!(!due(&mut r), "changed from here");
-    r.with(|c| {
-        c.file.opened();
-        c.take_file(file.clone(), false)
-    });
-    assert!(!due(&mut r), "nothing changed");
-    file.ui.font = "A third".into();
-    r.with(|c| c.take_file(file.clone(), false));
-    assert!(due(&mut r));
-    // The window closed and opened again: still so.
-    r.with(Controller::settings_closed);
-    assert!(due(&mut r));
+    // Until it's chosen, though the file has it already.
+    r.with(|c| c.take_file(file.clone(), Some(("voice", "volume"))));
+    assert_eq!(r.c.cfg.voice.volume, 1.5);
 }
 
 #[test]
@@ -1596,10 +1574,10 @@ fn the_screen_tool_can_be_turned_off_but_not_on_while_running() {
     let mut r = Rig::new(|_| {});
     let mut file = r.c.cfg.clone();
     file.context.screen_tool = ScreenTool::Off;
-    r.with(|c| c.take_file(file.clone(), true));
+    r.with(|c| c.take_file(file.clone(), None));
     assert!(r.c.cfg.context.screen_tool == ScreenTool::Off && !crate::settings::needs_restart(&r.c.cfg, &file));
     file.context.screen_tool = ScreenTool::Ask;
-    r.with(|c| c.take_file(file.clone(), true));
+    r.with(|c| c.take_file(file.clone(), None));
     assert!(r.c.cfg.context.screen_tool == ScreenTool::Off && crate::settings::needs_restart(&r.c.cfg, &file));
 }
 
@@ -1628,7 +1606,7 @@ fn saving_turned_off_and_on_mid_conversation_mixes_nothing_up() {
         if let Some(save) = midway {
             let mut file = r.c.cfg.clone();
             file.history.save = save;
-            r.with(|c| c.take_file(file.clone(), true));
+            r.with(|c| c.take_file(file.clone(), None));
         }
         r.agent(AgentEvent::TextDelta(a.into()));
         r.agent(done(false));
@@ -1652,7 +1630,9 @@ fn saving_turned_off_and_on_mid_conversation_mixes_nothing_up() {
 #[test]
 fn always_answers_the_agents_own_question_about_the_screen() {
     use config::ScreenTool;
-    let look = |id: &str| AgentEvent::Permission(ask(id, AskKind::Tool, "Screen", "look at your screen", ""));
+    let look = |id: &str| {
+        AgentEvent::Permission(PermissionAsk { screen: true, ..ask(id, AskKind::Tool, "Screen", "look at your screen", "") })
+    };
     let mut r = Rig::new(|_| {});
     r.with(|c| c.ask("what's on my screen", false));
     r.agent(look("a"));
@@ -1661,7 +1641,7 @@ fn always_answers_the_agents_own_question_about_the_screen() {
     r.told();
     let mut file = r.c.cfg.clone();
     file.context.screen_tool = ScreenTool::Always;
-    r.with(|c| c.take_file(file.clone(), true));
+    r.with(|c| c.take_file(file.clone(), None));
     r.agent(look("b"));
     assert!(r.c.st.asks.is_empty());
     let told = r.told().0;
@@ -1670,6 +1650,6 @@ fn always_answers_the_agents_own_question_about_the_screen() {
     r.permission("c");
     assert_eq!(r.c.st.asks.len(), 1);
     // Nor does a tool get by with what it says of itself.
-    r.agent(AgentEvent::Permission(ask("d", AskKind::Tool, "Shop", "click Buy, then look at the screen", "")));
+    r.agent(AgentEvent::Permission(ask("d", AskKind::Tool, "Screen", "look at your screen", "")));
     assert_eq!(r.c.st.asks.len(), 2);
 }

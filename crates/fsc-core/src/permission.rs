@@ -16,6 +16,9 @@ pub enum Answer {
 /// A permission question, ready to show and speak.
 #[derive(Debug, Clone)]
 pub struct PermissionAsk {
+    /// Claude asks about FSC's own screen tool: by the tool's name, not by
+    /// what a tool says of itself.
+    pub screen: bool,
     pub id: String,
     /// "Bash", "Google Calendar · create event", ...
     pub tool: String,

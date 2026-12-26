@@ -876,9 +876,21 @@ impl Config {
         directories::BaseDirs::new().map(|d| d.config_dir().join("fsc").join("config.toml"))
     }
 
+    /// Whether something other than this program has changed the config file
+    /// since it was first read.
+    pub fn changed_outside() -> bool {
+        SEEN.lock().unwrap().changed
+    }
+
     pub fn load() -> Result<Self> {
         let Some(path) = Self::path() else { return Ok(Self::default()) };
-        match std::fs::read_to_string(&path) {
+        let text = std::fs::read_to_string(&path);
+        match &text {
+            Ok(s) => SEEN.lock().unwrap().read(s),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => SEEN.lock().unwrap().read(""),
+            Err(_) => {}
+        }
+        match text {
             Ok(s) => toml::from_str(&s).with_context(|| format!("parsing {}", path.display())),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
@@ -989,7 +1001,9 @@ impl Config {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        crate::paths::replace_file(&path, &new).with_context(|| format!("replacing {}", path.display()))
+        crate::paths::replace_file(&path, &new).with_context(|| format!("replacing {}", path.display()))?;
+        SEEN.lock().unwrap().wrote(&text, new);
+        Ok(())
     }
 
     /// Whether config.toml sets `key` in `table` (false if there's no file).
@@ -1034,6 +1048,31 @@ impl Config {
                 .map(|d| d.data_dir().join("fsc").join("home"))
                 .unwrap_or_else(|| PathBuf::from(".fsc-home")),
         }
+    }
+}
+
+/// The config file as this program last read or wrote it.
+struct Seen {
+    text: Option<String>,
+    changed: bool,
+}
+
+static SEEN: std::sync::Mutex<Seen> = std::sync::Mutex::new(Seen { text: None, changed: false });
+
+impl Seen {
+    fn read(&mut self, text: &str) {
+        if let Some(was) = self.text.as_deref().filter(|was| *was != text) {
+            // Not for a comment.
+            let says = |t: &str| toml::from_str::<Config>(t).map(|c| format!("{c:?}")).ok();
+            self.changed |= says(was) != says(text);
+        }
+        self.text = Some(text.to_string());
+    }
+
+    /// `before` was made into `after` here.
+    fn wrote(&mut self, before: &str, after: String) {
+        self.read(before);
+        self.text = Some(after);
     }
 }
 
@@ -1125,6 +1164,22 @@ fn expand_tilde(p: &std::path::Path, home: Option<&std::path::Path>) -> PathBuf 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_change_from_outside_is_one() {
+        let mut seen = Seen { text: None, changed: false };
+        seen.read("[ui]\nwidth = 600\n");
+        seen.wrote("[ui]\nwidth = 600\n", "[ui]\nwidth = 700\n".into());
+        seen.read("[ui]\nwidth = 700\n");
+        seen.read("# wide\n[ui]\nwidth = 700\n");
+        assert!(!seen.changed);
+        // Seen though this program writes it before reading it.
+        seen.wrote("[ui]\nwidth = 800\n", "[ui]\nwidth = 900\n".into());
+        assert!(seen.changed);
+        let mut seen = Seen { text: Some(String::new()), changed: false };
+        seen.read("[ui]\nwidth = 800\n");
+        assert!(seen.changed);
+    }
+
     #[test]
     fn windows_finds_a_bare_name_only_with_an_executable_ending() {
         use std::path::{Path, PathBuf};

@@ -2043,6 +2043,7 @@ impl Controller {
                     self.st.screen_ask = Some((id.clone(), reply));
                     self.st.screen_from = from;
                     let ask = PermissionAsk {
+                        screen: false,
                         id,
                         tool: "Screen".into(),
                         action: "look at your screen".into(),
@@ -2130,12 +2131,11 @@ impl Controller {
 
     /// ALWAYS to looking at the screen: don't ask again (`[context] screen_tool`).
     fn always_look(&mut self) {
-        self.before_saving();
         self.cfg.context.screen_tool = fsc_core::config::ScreenTool::Always;
         if let Err(e) = Config::save_value("context", "screen_tool", "always") {
             eprintln!("fsc: could not save [context] screen_tool: {e:#}");
         }
-        self.saved_settings();
+        self.settings_seen();
     }
 
     /// With `[history] save` on, add a question to the conversation being
@@ -3966,10 +3966,8 @@ impl Controller {
     /// buttons and, in a voice turn, ask out loud and listen for the answer.
     fn on_permission(&mut self, ask: PermissionAsk) {
         // Already answered: Claude was started before that was chosen, and
-        // it's only told then. Its own name for the tool, not what a tool
-        // says of itself (`is_screen_tool`): this one nobody sees.
-        let screen = ask.kind == lang::AskKind::Tool && ask.tool == "Screen" && ask.action == "look at your screen";
-        if self.cfg.context.screen_tool == fsc_core::config::ScreenTool::Always && self.st.agent == AgentKind::Claude && screen {
+        // it's only told then.
+        if ask.screen && self.cfg.context.screen_tool == fsc_core::config::ScreenTool::Always {
             if !self.answer_aside(&ask.id, Answer::Once) {
                 self.claude.answer(&ask.id, Answer::Once);
             }

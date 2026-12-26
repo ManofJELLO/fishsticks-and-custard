@@ -43,13 +43,24 @@ impl Keys {
 /// Whether the system has this key (a `Code`'s name). More are read than can
 /// be bound, and that's only told when binding them.
 fn can_bind(name: &str) -> bool {
-    const NAMED: [&str; 38] = [
+    // (`key_to_scancode` and `key_to_vk` in the global-hotkey crate.)
+    const NAMED: &[&str] = &[
         "Space", "Tab", "Enter", "Backspace", "Escape", "Delete", "Insert", "Home", "End", "PageUp", "PageDown", "ArrowUp",
         "ArrowDown", "ArrowLeft", "ArrowRight", "Backquote", "Backslash", "BracketLeft", "BracketRight", "Comma", "Equal",
-        "Minus", "Period", "Quote", "Semicolon", "Slash", "PrintScreen", "NumpadAdd", "NumpadDecimal", "NumpadDivide",
-        "NumpadEnter", "NumpadMultiply", "NumpadSubtract", "MediaPlayPause", "MediaTrackNext", "MediaTrackPrevious",
-        "AudioVolumeUp", "AudioVolumeDown",
+        "Minus", "Period", "Quote", "Semicolon", "Slash", "IntlBackslash", "IntlRo", "IntlYen", "PrintScreen", "CapsLock",
+        "NumLock", "Help", "NumpadAdd", "NumpadComma", "NumpadDecimal", "NumpadDivide", "NumpadEnter", "NumpadEqual",
+        "NumpadMultiply", "NumpadSubtract", "MediaPlayPause", "MediaTrackNext", "MediaTrackPrevious", "AudioVolumeUp",
+        "AudioVolumeDown", "AudioVolumeMute",
     ];
+    const HERE: &[&str] = if cfg!(windows) {
+        &[
+            "Pause", "ScrollLock", "ContextMenu", "Convert", "NonConvert", "KanaMode", "NumpadClear", "BrowserBack",
+            "BrowserFavorites", "BrowserForward", "BrowserHome", "BrowserRefresh", "BrowserSearch", "BrowserStop", "LaunchApp1",
+            "LaunchApp2", "LaunchMail", "MediaSelect", "MediaPlay", "MediaPause", "MediaStop", "Sleep",
+        ]
+    } else {
+        &["Lang1", "Lang2", "MediaFastForward", "MediaRewind"]
+    };
     let numbered = |kind: &str, upto: u8| name.strip_prefix(kind).and_then(|n| n.parse::<u8>().ok()).is_some_and(|n| n <= upto);
     let letter = name.strip_prefix("Key").is_some_and(|l| l.len() == 1);
     letter
@@ -57,7 +68,7 @@ fn can_bind(name: &str) -> bool {
         || numbered("Numpad", 9)
         || numbered("F", if cfg!(windows) { 24 } else { 20 })
         || NAMED.contains(&name)
-        || (cfg!(windows) && ["Pause", "ScrollLock"].contains(&name))
+        || HERE.contains(&name)
 }
 
 /// Register the keys. Call on the main thread, before its event loop runs

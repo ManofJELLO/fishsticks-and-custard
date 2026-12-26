@@ -903,6 +903,7 @@ fn describe_tool(id: &str, call: &Value, can_always: bool) -> PermissionAsk {
         _ => (AskKind::Tool, "Tool", title.map(phrase).unwrap_or_else(|| "use a tool".into()), None),
     };
     PermissionAsk {
+        screen: false,
         id: id.to_string(),
         tool: tool.into(),
         kind,
