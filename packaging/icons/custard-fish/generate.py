@@ -59,6 +59,10 @@ HL=["M-29,-27 C-19,-13 -19,10 -30,26","M-62,-1 L-52,0"]
 HS=["M-12,-29 C-5,-26 -5,-16 -12,-13","M-11,-8 C-4,-5 -4,5 -11,8","M-12,13 C-5,16 -5,25 -12,28"]
 TL=["M39,-18 C41,-28 45,-36 50,-42","M43,-12 C47,-18 52,-21 57,-22","M39,18 C41,28 45,36 50,42","M43,12 C47,18 52,21 57,22"]
 TS=["M12,-28 C19,-25 19,-15 12,-12","M12,-8 C19,-5 19,5 12,8","M12,12 C19,15 19,25 12,28","M24,-18 C31,-15 31,-5 24,-2","M24,2 C31,5 31,15 24,18"]
+# Clear all the way through where the halves meet, or they look like one fish.
+# From above the back, along the tear, to between the custards.
+TEAR="M0,-90 L0,-54 Q0,-50 1,-47 Q4,-42 1,-37 Q-3,-31 1,-25 Q4,-20 0,-14 L0,90"
+TEAR_W=(4.6,7)   # its width: large sizes, tray sizes
 TURN=39   # degrees clockwise: here the fish is as tall as it is wide
 def build(small):
     w=5.4 if small else 3.8
@@ -74,7 +78,11 @@ def build(small):
     A,B=30,-36; off=(13*cw-1 if small else 14.5)
     # both halves pivot at the top of the tear; custard faces just touch there
     H=lambda p:tr(p,A,-off,0); T=lambda p:tr(p,B,off,0)
-    ps=dict(head=H(HEAD),tail=T(TAIL),hcus=H(hcus),tcus=T(tcus),hcut=H(hc),tcut=T(tc))
+    # each half only on its own side of the tear, and a gap between them
+    tear=stroke(P(TEAR),TEAR_W[small])
+    left,right=(D(P(f"{TEAR} L{x},90 L{x},-90 Z"),tear) for x in(-200,200))
+    H1=lambda p:op(H(p),left,PathOp.INTERSECTION); T1=lambda p:op(T(p),right,PathOp.INTERSECTION)
+    ps=dict(head=H1(HEAD),tail=T1(TAIL),hcus=H1(hcus),tcus=T1(tcus),hcut=H(hc),tcut=T(tc))
     ps={k:tr(p,TURN,0,0) for k,p in ps.items()}
     bs=[ps[k].bounds for k in('head','tail','hcus','tcus')]
     x0,y0,x1,y1=min(b[0]for b in bs),min(b[1]for b in bs),max(b[2]for b in bs),max(b[3]for b in bs)
